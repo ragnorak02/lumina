@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 
 const BASE_DIR = path.resolve(__dirname, '..');
+const GAMES_DIR = path.join(BASE_DIR, 'games');
 const NON_GAME_DIRS = new Set([
     '.claude', '.git', 'css', 'js', 'refImages', 'scripts',
     'node_modules', 'screenshots', 'docs'
@@ -30,14 +31,15 @@ const TESTING_STATUSES = new Set(['unknown', 'pass', 'fail', 'error']);
 
 function discoverGameFolders() {
     var folders = [];
-    var entries = fs.readdirSync(BASE_DIR, { withFileTypes: true });
+    if (!fs.existsSync(GAMES_DIR)) return folders;
+    var entries = fs.readdirSync(GAMES_DIR, { withFileTypes: true });
     for (var i = 0; i < entries.length; i++) {
         var entry = entries[i];
         if (!entry.isDirectory()) continue;
         if (NON_GAME_DIRS.has(entry.name)) continue;
         if (entry.name.startsWith('.')) continue;
 
-        var dirPath = path.join(BASE_DIR, entry.name);
+        var dirPath = path.join(GAMES_DIR, entry.name);
         var hasConfig = fs.existsSync(path.join(dirPath, 'game.config.json'));
         var hasClaudeMd = fs.existsSync(path.join(dirPath, 'claude.md'))
             || fs.existsSync(path.join(dirPath, 'CLAUDE.md'));
@@ -52,7 +54,7 @@ function discoverGameFolders() {
 
 function validateStatus(folderName) {
     var errors = [];
-    var statusPath = path.join(BASE_DIR, folderName, 'project_status.json');
+    var statusPath = path.join(GAMES_DIR, folderName, 'project_status.json');
 
     if (!fs.existsSync(statusPath)) {
         return { folder: folderName, valid: false, errors: ['project_status.json not found'] };

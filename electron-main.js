@@ -21,7 +21,7 @@ function createWindow() {
         height: 960,
         minWidth: 1024,
         minHeight: 600,
-        title: 'LUMINA \u2014 Studio OS',
+        title: '\uD83D\uDC8E Lumina \u2014 Studio Dashboard',
         icon: path.join(__dirname, 'lumina-crystal.ico'),
         backgroundColor: '#0a0a12',
         show: false,                  // show after ready-to-show
@@ -51,10 +51,42 @@ function createWindow() {
         mainWindow.focus();
     });
 
-    // Open external links in default browser
+    // Allow detached tab popups, open other links externally
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+        if (url.includes('detach=')) {
+            return {
+                action: 'allow',
+                overrideBrowserWindowOptions: {
+                    width: 1200,
+                    height: 800,
+                    backgroundColor: '#0a0a12',
+                    icon: path.join(__dirname, 'lumina-crystal.ico'),
+                    autoHideMenuBar: true,
+                    webPreferences: {
+                        nodeIntegration: false,
+                        contextIsolation: true
+                    }
+                }
+            };
+        }
         shell.openExternal(url);
         return { action: 'deny' };
+    });
+
+    // Style child windows (detached tabs)
+    mainWindow.webContents.on('did-create-window', (childWindow) => {
+        if (process.platform === 'win32') {
+            try {
+                childWindow.setTitleBarOverlay && childWindow.setTitleBarOverlay({
+                    color: '#0a0a12',
+                    symbolColor: '#d4af37'
+                });
+            } catch (_) {}
+        }
+        childWindow.webContents.setWindowOpenHandler(({ url }) => {
+            shell.openExternal(url);
+            return { action: 'deny' };
+        });
     });
 
     mainWindow.on('closed', () => {

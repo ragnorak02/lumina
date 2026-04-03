@@ -14,12 +14,24 @@ const os = require('os');
 const { exec, execFile, execSync } = require('child_process');
 const assetSync = require('./scripts/asset_sync.js');
 const assetScanner = require('./scanners/asset_scanner.js');
+const ClaudeMonitor = require('./scripts/claude-monitor.js');
+const TaskManager = require('./scripts/task-manager.js');
+const TokenStore = require('./scripts/token-store.js');
+const MobileServer = require('./scripts/mobile-server.js');
+const { sendInputToProcess } = require('./scripts/input-injector.js');
 
 const PORT = 3001;
 const IS_PKG = typeof process.pkg !== 'undefined';
+
 const BASE_DIR = IS_PKG ? path.dirname(process.execPath) : __dirname;
+
+/* ---- Claude Count subsystem ---- */
+const claudeMonitor = new ClaudeMonitor();
+const taskManager = new TaskManager(BASE_DIR);
+const tokenStore = new TokenStore(BASE_DIR);
+const mobileServer = new MobileServer(claudeMonitor, taskManager, tokenStore, { sendInputToProcess });
 const LAUNCHER_DIR = BASE_DIR;
-const GAMES_DIR = BASE_DIR;
+const GAMES_DIR = path.join(BASE_DIR, 'games');
 const GODOT_EXE = String.raw`C:\Users\nick\Downloads\Godot_v4.6-stable_win64.exe\Godot_v4.6-stable_win64.exe`;
 const GODOT_CONSOLE_EXE = String.raw`Z:\Godot\Godot_v4.6-stable_win64_console.exe`;
 const SCREENSHOTS_DIR = path.join(GAMES_DIR, 'screenshots');
@@ -32,7 +44,7 @@ const SCREENSHOTS_DIR = path.join(GAMES_DIR, 'screenshots');
 const NON_GAME_DIRS = new Set([
     '.claude', '.git', 'css', 'js', 'refImages', 'scripts',
     'node_modules', 'screenshots', 'docs', 'shared_assets', 'game assets',
-    'indexes', 'scanners', 'assets'
+    'indexes', 'scanners', 'assets', 'pipeline', 'mobile', 'data'
 ]);
 
 function discoverGameFolders() {
@@ -501,7 +513,9 @@ function getGames(res) {
                 lastCodeFile: lastCodeFile,
                 lastCommitMsg: lastCommitMsg,
                 recentCommits: recentCommits,
-                lastStatusUpdate: ps.lastUpdated || null
+                lastStatusUpdate: ps.lastUpdated || null,
+                lastGameplayUpdate: meta.lastGameplayUpdate || null,
+                lastArtUpdate: meta.lastArtUpdate || null
             },
             featureFlags: featureFlags,
             categoryCompletion: { graphics: null, gameplay: null, menus: null, controls: null, music: null },
@@ -553,6 +567,11 @@ function getGames(res) {
             },
             // Shared asset packages subscription
             sharedAssetPackages: (config.sharedAssets && config.sharedAssets.packages) || [],
+            // Phase 2 progress fields
+            subphase: projectStatus ? (projectStatus.subphaseIndex || (projectStatus.phase && projectStatus.phase.subphaseIndex) || null) : null,
+            currentGoal: projectStatus ? ((projectStatus.phase && projectStatus.phase.currentGoal) || projectStatus.currentGoal || null) : null,
+            currentTask: projectStatus ? ((projectStatus.phase && projectStatus.phase.currentTask) || projectStatus.currentTask || null) : null,
+            workMode: projectStatus ? ((projectStatus.phase && projectStatus.phase.status) || projectStatus.workMode || null) : null,
             // Fields from project_status.json
             features: projectStatus ? projectStatus.features : null,
             milestones: projectStatus ? projectStatus.milestones : null,
@@ -927,7 +946,7 @@ function readBody(req, callback) {
 /* ============================================================
    HTTP Server
    ============================================================ */
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${PORT}`);
     const pathname = url.pathname;
     const method = req.method;
@@ -996,6 +1015,179 @@ const server = http.createServer((req, res) => {
             if (err) console.error(`[CLAUDE] Error launching for ${target}:`, err.message);
         });
         jsonResponse(res, 200, { status: 'launched', target: target });
+        return;
+    }
+
+    /* ============================================================
+       Claude Count API Endpoints
+       ============================================================ */
+
+    // GET /api/claude/agents — List all detected Claude agents
+    if (pathname === '/api/claude/agents' && method === 'GET') {
+        jsonResponse(res, 200, claudeMonitor.getAgents());
+        return;
+    }
+
+    // GET /api/claude/agents/:pid — Single agent detail
+    const agentDetailMatch = pathname.match(/^\/api\/claude\/agents\/(\d+)$/);
+    if (agentDetailMatch && method === 'GET') {
+        const pid = parseInt(agentDetailMatch[1], 10);
+        const agent = claudeMonitor.getAgentByPid(pid);
+        if (!agent) { jsonResponse(res, 404, { error: 'Agent not found' }); return; }
+        jsonResponse(res, 200, agent);
+        return;
+    }
+
+    // GET /api/claude/agents/:pid/logs — Full JSONL conversation history
+    const agentLogsMatch = pathname.match(/^\/api\/claude\/agents\/(\d+)\/logs$/);
+    if (agentLogsMatch && method === 'GET') {
+        const pid = parseInt(agentLogsMatch[1], 10);
+        jsonResponse(res, 200, claudeMonitor.getAgentLogs(pid));
+        return;
+    }
+
+    // POST /api/claude/agents/:pid/kill — Kill a Claude process
+    const agentKillMatch = pathname.match(/^\/api\/claude\/agents\/(\d+)\/kill$/);
+    if (agentKillMatch && method === 'POST') {
+        const pid = parseInt(agentKillMatch[1], 10);
+        const result = await claudeMonitor.killAgent(pid);
+        jsonResponse(res, result.ok ? 200 : 500, result);
+        return;
+    }
+
+    // POST /api/claude/agents/:pid/focus — Bring terminal window to foreground
+    const agentFocusMatch = pathname.match(/^\/api\/claude\/agents\/(\d+)\/focus$/);
+    if (agentFocusMatch && method === 'POST') {
+        const pid = parseInt(agentFocusMatch[1], 10);
+        jsonResponse(res, 200, claudeMonitor.focusAgent(pid));
+        return;
+    }
+
+    // POST /api/claude/agents/:pid/archive — Remove from display
+    const agentArchiveMatch = pathname.match(/^\/api\/claude\/agents\/(\d+)\/archive$/);
+    if (agentArchiveMatch && method === 'POST') {
+        const pid = parseInt(agentArchiveMatch[1], 10);
+        jsonResponse(res, 200, claudeMonitor.archiveAgent(pid));
+        return;
+    }
+
+    // POST /api/claude/agents/:pid/input — Inject text input into Claude terminal
+    const agentInputMatch = pathname.match(/^\/api\/claude\/agents\/(\d+)\/input$/);
+    if (agentInputMatch && method === 'POST') {
+        const pid = parseInt(agentInputMatch[1], 10);
+        readBody(req, async (body) => {
+            const text = body.text;
+            if (!text || typeof text !== 'string' || !text.trim()) {
+                jsonResponse(res, 400, { ok: false, error: 'Text is required' });
+                return;
+            }
+            const result = await sendInputToProcess(pid, text.trim());
+            jsonResponse(res, result.ok ? 200 : 500, result);
+        });
+        return;
+    }
+
+    // POST /api/claude/refresh — Force immediate process re-scan
+    if (pathname === '/api/claude/refresh' && method === 'POST') {
+        const result = await claudeMonitor.refresh();
+        jsonResponse(res, 200, result);
+        return;
+    }
+
+    // GET /api/claude/events — SSE endpoint for real-time agent updates
+    if (pathname === '/api/claude/events' && method === 'GET') {
+        res.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            'Connection': 'keep-alive',
+            'Access-Control-Allow-Origin': '*',
+        });
+        claudeMonitor.addSSEClient(res);
+        // Heartbeat to keep connection alive
+        const heartbeat = setInterval(() => {
+            try { res.write(': heartbeat\n\n'); } catch { clearInterval(heartbeat); }
+        }, 15000);
+        req.on('close', () => clearInterval(heartbeat));
+        return;
+    }
+
+    // --- Claude Count Task Endpoints ---
+
+    // GET /api/claude/tasks — List all tasks
+    if (pathname === '/api/claude/tasks' && method === 'GET') {
+        jsonResponse(res, 200, taskManager.getAll());
+        return;
+    }
+
+    // POST /api/claude/tasks — Create task
+    if (pathname === '/api/claude/tasks' && method === 'POST') {
+        readBody(req, (body) => {
+            const result = taskManager.create(body);
+            jsonResponse(res, result.ok ? 201 : 400, result);
+        });
+        return;
+    }
+
+    // PUT /api/claude/tasks/:id — Update task
+    const taskUpdateMatch = pathname.match(/^\/api\/claude\/tasks\/([a-f0-9-]+)$/);
+    if (taskUpdateMatch && method === 'PUT') {
+        readBody(req, (body) => {
+            const result = taskManager.update(taskUpdateMatch[1], body);
+            jsonResponse(res, result.ok ? 200 : 404, result);
+        });
+        return;
+    }
+
+    // DELETE /api/claude/tasks/:id — Delete task
+    const taskDeleteMatch = pathname.match(/^\/api\/claude\/tasks\/([a-f0-9-]+)$/);
+    if (taskDeleteMatch && method === 'DELETE') {
+        const result = taskManager.delete(taskDeleteMatch[1]);
+        jsonResponse(res, result.ok ? 200 : 404, result);
+        return;
+    }
+
+    // POST /api/claude/tasks/:id/assign — Assign agent to task
+    const taskAssignMatch = pathname.match(/^\/api\/claude\/tasks\/([a-f0-9-]+)\/assign$/);
+    if (taskAssignMatch && method === 'POST') {
+        readBody(req, (body) => {
+            const result = taskManager.assignAgent(taskAssignMatch[1], body.agentPid);
+            jsonResponse(res, result.ok ? 200 : 404, result);
+        });
+        return;
+    }
+
+    // --- Claude Count Mobile Server Endpoints ---
+
+    // GET /api/claude/mobile/status
+    if (pathname === '/api/claude/mobile/status' && method === 'GET') {
+        jsonResponse(res, 200, mobileServer.getStatus());
+        return;
+    }
+
+    // POST /api/claude/mobile/start
+    if (pathname === '/api/claude/mobile/start' && method === 'POST') {
+        mobileServer.start();
+        jsonResponse(res, 200, { ok: true, status: mobileServer.getStatus() });
+        return;
+    }
+
+    // POST /api/claude/mobile/stop
+    if (pathname === '/api/claude/mobile/stop' && method === 'POST') {
+        mobileServer.stop();
+        jsonResponse(res, 200, { ok: true });
+        return;
+    }
+
+    // POST /api/claude/mobile/token/regen — Regenerate access token
+    if (pathname === '/api/claude/mobile/token/regen' && method === 'POST') {
+        const newToken = tokenStore.regenerate();
+        jsonResponse(res, 200, { ok: true, token: newToken });
+        return;
+    }
+
+    // GET /api/claude/mobile/token — Get current token
+    if (pathname === '/api/claude/mobile/token' && method === 'GET') {
+        jsonResponse(res, 200, { token: tokenStore.getToken() });
         return;
     }
 
@@ -1205,13 +1397,20 @@ const server = http.createServer((req, res) => {
 
     // ---- File Browser APIs ----
 
-    // GET /api/browse?dir=relative/path — list directory contents
+    // GET /api/browse?dir=relative/path&root=project|development — list directory contents
     if (pathname === '/api/browse' && method === 'GET') {
+        const rootParam = url.searchParams.get('root') || 'project';
+        const BROWSE_ROOTS = {
+            'project': BASE_DIR,
+            'development': path.dirname(BASE_DIR),
+            'comfyui': 'Z:\\ComfyUI-Hunyuan',
+        };
+        const rootDir = BROWSE_ROOTS[rootParam] || BASE_DIR;
         const dir = url.searchParams.get('dir') || '';
-        const absDir = path.resolve(BASE_DIR, dir);
+        const absDir = path.resolve(rootDir, dir);
 
-        // Security: must be within BASE_DIR
-        if (!absDir.startsWith(path.resolve(BASE_DIR))) {
+        // Security: must be within the selected root
+        if (!absDir.startsWith(path.resolve(rootDir))) {
             jsonResponse(res, 403, { error: 'Access denied' });
             return;
         }
@@ -1221,7 +1420,12 @@ const server = http.createServer((req, res) => {
             const entries = fs.readdirSync(absDir, { withFileTypes: true });
             const result = entries
                 .filter(e => {
-                    if (e.name.startsWith('.') && e.isDirectory() && SKIP_DIRS.has(e.name)) return false;
+                    // Follow symlinks/junctions to determine actual type for skip check
+                    let isDir = e.isDirectory();
+                    if (e.isSymbolicLink()) {
+                        try { isDir = fs.statSync(path.join(absDir, e.name)).isDirectory(); } catch (_) { return false; }
+                    }
+                    if (e.name.startsWith('.') && isDir && SKIP_DIRS.has(e.name)) return false;
                     return true;
                 })
                 .map(e => {
@@ -1229,20 +1433,30 @@ const server = http.createServer((req, res) => {
                     const full = path.join(absDir, e.name);
                     let size = null;
                     let mtime = null;
-                    if (e.isFile()) {
+                    let isDir = e.isDirectory();
+
+                    // Follow symlinks/junctions to get real type
+                    if (e.isSymbolicLink()) {
                         try {
                             const st = fs.statSync(full);
-                            size = st.size;
-                            mtime = st.mtime.toISOString();
-                        } catch (_) {}
+                            isDir = st.isDirectory();
+                        } catch (_) { isDir = false; }
                     }
+
+                    // Get stats for all entries (files get size, dirs get mtime for sorting)
+                    try {
+                        const st = fs.statSync(full);
+                        mtime = st.mtime.toISOString();
+                        if (!isDir) size = st.size;
+                    } catch (_) {}
+
                     return {
                         name: e.name,
-                        type: e.isDirectory() ? 'dir' : 'file',
+                        type: isDir ? 'dir' : 'file',
                         path: entryPath.replace(/\\/g, '/'),
                         size: size,
                         mtime: mtime,
-                        ext: e.isFile() ? path.extname(e.name).toLowerCase() : null
+                        ext: !isDir ? path.extname(e.name).toLowerCase() : null
                     };
                 })
                 .sort((a, b) => {
@@ -1301,6 +1515,69 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    // POST /api/assets/delete — delete file(s) within allowed directories
+    if (pathname === '/api/assets/delete' && method === 'POST') {
+        readBody(req, (body) => {
+            let payload;
+            try { payload = JSON.parse(body); } catch (e) {
+                jsonResponse(res, 400, { error: 'Invalid JSON' });
+                return;
+            }
+            const paths = Array.isArray(payload.paths) ? payload.paths : (payload.path ? [payload.path] : []);
+            if (paths.length === 0) {
+                jsonResponse(res, 400, { error: 'No paths provided' });
+                return;
+            }
+
+            // Resolve the root directory based on browse root
+            const DELETE_ROOTS = {
+                'project': BASE_DIR,
+                'development': path.dirname(BASE_DIR),
+                'comfyui': 'Z:\\ComfyUI-Hunyuan',
+            };
+            const rootParam = payload.root || 'project';
+            const rootDir = DELETE_ROOTS[rootParam];
+            if (!rootDir) {
+                jsonResponse(res, 400, { error: 'Invalid root: ' + rootParam });
+                return;
+            }
+
+            const results = [];
+            for (const p of paths) {
+                const normalized = path.normalize(p).replace(/\\/g, '/');
+                if (normalized.indexOf('..') !== -1) {
+                    results.push({ path: p, error: 'Path traversal not allowed' });
+                    continue;
+                }
+                const absPath = path.resolve(rootDir, normalized);
+                if (!absPath.startsWith(path.resolve(rootDir))) {
+                    results.push({ path: p, error: 'Access denied' });
+                    continue;
+                }
+                // Safety: only allow deletion within assets/ or output/ directories
+                if (!normalized.startsWith('assets/') && !normalized.startsWith('output/')) {
+                    results.push({ path: p, error: 'Deletion only allowed within assets/ or output/ directories' });
+                    continue;
+                }
+                try {
+                    const st = fs.statSync(absPath);
+                    if (st.isDirectory()) {
+                        fs.rmSync(absPath, { recursive: true, force: true });
+                    } else {
+                        fs.unlinkSync(absPath);
+                    }
+                    results.push({ path: p, status: 'deleted' });
+                } catch (e) {
+                    results.push({ path: p, error: e.message });
+                }
+            }
+            const deleted = results.filter(r => r.status === 'deleted').length;
+            const errors = results.filter(r => r.error).length;
+            jsonResponse(res, 200, { deleted, errors, results });
+        });
+        return;
+    }
+
     // POST /api/open-path — open any path in Explorer
     if (pathname === '/api/open-path' && method === 'POST') {
         readBody(req, (body) => {
@@ -1322,6 +1599,1129 @@ const server = http.createServer((req, res) => {
                 exec(`explorer "${absPath}"`, (err) => { if (err) console.error('[OPEN]', err.message); });
             }
             jsonResponse(res, 200, { status: 'opened', path: targetPath });
+        });
+        return;
+    }
+
+    // GET /api/browse-file?path=relative/path&root=comfyui — serve a file from any browse root
+    if (pathname === '/api/browse-file' && method === 'GET') {
+        const rootParam = url.searchParams.get('root') || 'project';
+        const BROWSE_ROOTS = {
+            'project': BASE_DIR,
+            'development': path.dirname(BASE_DIR),
+            'comfyui': 'Z:\\ComfyUI-Hunyuan',
+        };
+        const rootDir = BROWSE_ROOTS[rootParam] || BASE_DIR;
+        const filePath = url.searchParams.get('path') || '';
+        const absPath = path.resolve(rootDir, filePath);
+
+        if (!absPath.startsWith(path.resolve(rootDir))) {
+            jsonResponse(res, 403, { error: 'Access denied' });
+            return;
+        }
+
+        const ext = path.extname(absPath).toLowerCase();
+        fs.readFile(absPath, (err, data) => {
+            if (err) {
+                res.writeHead(404);
+                res.end('Not found');
+                return;
+            }
+            res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+            res.end(data);
+        });
+        return;
+    }
+
+    // ---- Pipeline Asset Tracker APIs ----
+
+    const PIPELINE_DIR = path.join(BASE_DIR, 'pipeline');
+    const TRACKER_PATH = path.join(PIPELINE_DIR, 'tracker.json');
+    const CONCEPTS_UNAPPROVED = path.join(PIPELINE_DIR, 'concepts', 'unapproved');
+    const CONCEPTS_APPROVED = path.join(PIPELINE_DIR, 'concepts', 'approved');
+    const CONCEPTS_REJECTED = path.join(PIPELINE_DIR, 'concepts', 'rejected');
+    const CONCEPTS_GENERATED = path.join(PIPELINE_DIR, 'concepts', 'generated');
+    const COMFYUI_OUTPUT = path.join(BASE_DIR, 'assets', 'models', 'hunyuan', 'comfyui-output');
+    const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+
+    /** Scan generated folder for images — checks both flat files and subfolders */
+    function scanGeneratedImages(dir) {
+        const results = []; // [{filename, actualPath, subfolder}]
+        try {
+            const entries = fs.readdirSync(dir, { withFileTypes: true });
+            for (const entry of entries) {
+                if (entry.isFile() && IMAGE_EXTS.includes(path.extname(entry.name).toLowerCase())) {
+                    results.push({ filename: entry.name, actualPath: path.join(dir, entry.name), subfolder: null });
+                } else if (entry.isDirectory()) {
+                    try {
+                        for (const sf of fs.readdirSync(path.join(dir, entry.name))) {
+                            if (IMAGE_EXTS.includes(path.extname(sf).toLowerCase())) {
+                                results.push({ filename: sf, actualPath: path.join(dir, entry.name, sf), subfolder: entry.name });
+                            }
+                        }
+                    } catch {}
+                }
+            }
+        } catch {}
+        return results;
+    }
+
+    /** Find matching GLB for a concept name — checks subfolder first, then ComfyUI output */
+    function findModelForConcept(baseName) {
+        const candidates = [baseName + '.glb', baseName + '_1.glb'];
+        const subDir = path.join(CONCEPTS_GENERATED, baseName);
+        // Check subfolder first
+        if (fs.existsSync(subDir)) {
+            for (const c of candidates) {
+                const p = path.join(subDir, c);
+                if (fs.existsSync(p)) return { glbFile: c, glbPath: p, location: 'subfolder' };
+            }
+        }
+        // Fall back to ComfyUI output
+        for (const c of candidates) {
+            const p = path.join(COMFYUI_OUTPUT, c);
+            if (fs.existsSync(p)) return { glbFile: c, glbPath: p, location: 'comfyui' };
+        }
+        return null;
+    }
+
+    const PIPELINE_STAGES = [
+        'concept', 'curated', 'queued', 'converting', 'raw',
+        'modeling', 'rigging', 'review', 'approved', 'synced'
+    ];
+
+    function readTracker() {
+        try {
+            return JSON.parse(fs.readFileSync(TRACKER_PATH, 'utf8'));
+        } catch {
+            return { schemaVersion: 1, stages: PIPELINE_STAGES, assets: {} };
+        }
+    }
+
+    function writeTracker(tracker) {
+        fs.writeFileSync(TRACKER_PATH, JSON.stringify(tracker, null, 2));
+    }
+
+    // ---- Concept Metadata (per-image flags: starred, games, packages) ----
+    const METADATA_PATH = path.join(PIPELINE_DIR, 'concepts', 'metadata.json');
+    const CONCEPT_STAGE_ORDER = { unapproved: 0, approved: 1, generated: 2, rejected: -1 };
+    const CONCEPT_FOLDER_MAP = {
+        'unapproved': CONCEPTS_UNAPPROVED,
+        'approved': CONCEPTS_APPROVED,
+        'rejected': CONCEPTS_REJECTED,
+        'generated': CONCEPTS_GENERATED
+    };
+
+    function readConceptMeta() {
+        try {
+            return JSON.parse(fs.readFileSync(METADATA_PATH, 'utf8'));
+        } catch {
+            return { schemaVersion: 1, images: {}, packages: {} };
+        }
+    }
+
+    function writeConceptMeta(meta) {
+        fs.writeFileSync(METADATA_PATH, JSON.stringify(meta, null, 2));
+    }
+
+    function getImageMeta(meta, filename) {
+        return meta.images[filename] || { starred: false, games: [], packages: [], farthestStage: 'unapproved' };
+    }
+
+    function updateFarthestStage(meta, filename, newFolder) {
+        const entry = meta.images[filename] || { starred: false, games: [], packages: [], farthestStage: 'unapproved' };
+        const currentOrd = CONCEPT_STAGE_ORDER[entry.farthestStage] || 0;
+        const newOrd = CONCEPT_STAGE_ORDER[newFolder] || 0;
+        if (newOrd > currentOrd) {
+            entry.farthestStage = newFolder;
+        }
+        meta.images[filename] = entry;
+    }
+
+    // GET /api/pipeline — list all assets with optional stage filter
+    if (pathname === '/api/pipeline' && method === 'GET') {
+        const tracker = readTracker();
+        const stageFilter = url.searchParams.get('stage');
+        let assets = Object.values(tracker.assets);
+        if (stageFilter) {
+            assets = assets.filter(a => a.stage === stageFilter);
+        }
+        jsonResponse(res, 200, { stages: tracker.stages, assets, total: assets.length });
+        return;
+    }
+
+    // GET /api/pipeline/stats — stage counts
+    if (pathname === '/api/pipeline/stats' && method === 'GET') {
+        const tracker = readTracker();
+        const counts = {};
+        for (const stage of PIPELINE_STAGES) counts[stage] = 0;
+        for (const asset of Object.values(tracker.assets)) {
+            if (counts[asset.stage] !== undefined) counts[asset.stage]++;
+        }
+        jsonResponse(res, 200, { counts, total: Object.keys(tracker.assets).length });
+        return;
+    }
+
+    // GET /api/pipeline/:id — single asset (excludes reserved sub-routes)
+    const pipelineGetMatch = pathname.match(/^\/api\/pipeline\/(?!concepts|stats)([a-z0-9_-]+)$/i);
+    if (pipelineGetMatch && method === 'GET') {
+        const tracker = readTracker();
+        const asset = tracker.assets[pipelineGetMatch[1]];
+        if (!asset) { jsonResponse(res, 404, { error: 'Asset not found' }); return; }
+        jsonResponse(res, 200, asset);
+        return;
+    }
+
+    // POST /api/pipeline — create asset
+    if (pathname === '/api/pipeline' && method === 'POST') {
+        readBody(req, (body) => {
+            try {
+                const data = JSON.parse(body);
+                if (!data.id || !data.name) {
+                    jsonResponse(res, 400, { error: 'id and name are required' });
+                    return;
+                }
+                const tracker = readTracker();
+                if (tracker.assets[data.id]) {
+                    jsonResponse(res, 409, { error: 'Asset already exists' });
+                    return;
+                }
+                const now = new Date().toISOString();
+                tracker.assets[data.id] = {
+                    id: data.id,
+                    name: data.name,
+                    stage: data.stage || 'concept',
+                    priority: data.priority || 2,
+                    targetGame: data.targetGame || null,
+                    category: data.category || 'uncategorized',
+                    conceptImage: data.conceptImage || null,
+                    conceptPrompt: data.conceptPrompt || null,
+                    conceptSource: data.conceptSource || null,
+                    rejectionNote: null,
+                    comfyWorkflow: data.comfyWorkflow || null,
+                    rawModel: null,
+                    blendFile: null,
+                    exportedModel: null,
+                    approvedPath: null,
+                    notes: data.notes || null,
+                    history: [
+                        { from: null, to: data.stage || 'concept', at: now }
+                    ]
+                };
+                writeTracker(tracker);
+                jsonResponse(res, 201, tracker.assets[data.id]);
+            } catch (e) {
+                jsonResponse(res, 400, { error: 'Invalid JSON: ' + e.message });
+            }
+        });
+        return;
+    }
+
+    // PUT /api/pipeline/:id — update asset (stage change, fields, notes)
+    const pipelinePutMatch = pathname.match(/^\/api\/pipeline\/(?!concepts|stats)([a-z0-9_-]+)$/i);
+    if (pipelinePutMatch && method === 'PUT') {
+        readBody(req, (body) => {
+            try {
+                const data = JSON.parse(body);
+                const tracker = readTracker();
+                const asset = tracker.assets[pipelinePutMatch[1]];
+                if (!asset) { jsonResponse(res, 404, { error: 'Asset not found' }); return; }
+
+                const now = new Date().toISOString();
+
+                // Stage transition
+                if (data.stage && data.stage !== asset.stage) {
+                    if (!PIPELINE_STAGES.includes(data.stage)) {
+                        jsonResponse(res, 400, { error: 'Invalid stage: ' + data.stage });
+                        return;
+                    }
+                    asset.history.push({
+                        from: asset.stage,
+                        to: data.stage,
+                        at: now,
+                        note: data.transitionNote || null
+                    });
+                    asset.stage = data.stage;
+                }
+
+                // Update allowed fields
+                const updatable = [
+                    'name', 'priority', 'targetGame', 'category',
+                    'conceptImage', 'conceptPrompt', 'conceptSource',
+                    'rejectionNote', 'comfyWorkflow', 'rawModel',
+                    'blendFile', 'exportedModel', 'approvedPath', 'notes'
+                ];
+                for (const key of updatable) {
+                    if (data[key] !== undefined) asset[key] = data[key];
+                }
+
+                writeTracker(tracker);
+                jsonResponse(res, 200, asset);
+            } catch (e) {
+                jsonResponse(res, 400, { error: 'Invalid JSON: ' + e.message });
+            }
+        });
+        return;
+    }
+
+    // DELETE /api/pipeline/:id — remove asset
+    const pipelineDelMatch = pathname.match(/^\/api\/pipeline\/(?!concepts|stats)([a-z0-9_-]+)$/i);
+    if (pipelineDelMatch && method === 'DELETE') {
+        const tracker = readTracker();
+        const id = pipelineDelMatch[1];
+        if (!tracker.assets[id]) { jsonResponse(res, 404, { error: 'Asset not found' }); return; }
+        delete tracker.assets[id];
+        writeTracker(tracker);
+        jsonResponse(res, 200, { deleted: id });
+        return;
+    }
+
+    // ---- Concept Image Management APIs ----
+
+    // GET /api/pipeline/concepts?folder=unapproved|approved|generated|rejected — list images
+    if (pathname === '/api/pipeline/concepts' && method === 'GET') {
+        const folder = url.searchParams.get('folder') || 'unapproved';
+        const folderMap = {
+            'unapproved': CONCEPTS_UNAPPROVED,
+            'approved': CONCEPTS_APPROVED,
+            'rejected': CONCEPTS_REJECTED,
+            'generated': CONCEPTS_GENERATED
+        };
+        const targetDir = folderMap[folder];
+        if (!targetDir) { jsonResponse(res, 400, { error: 'Invalid folder' }); return; }
+
+        try {
+            // Build file list — generated folder supports subfolders
+            let fileEntries;
+            if (folder === 'generated') {
+                fileEntries = scanGeneratedImages(targetDir);
+            } else {
+                fileEntries = fs.readdirSync(targetDir)
+                    .filter(f => IMAGE_EXTS.includes(path.extname(f).toLowerCase()))
+                    .map(f => ({ filename: f, actualPath: path.join(targetDir, f), subfolder: null }));
+            }
+            const images = fileEntries.map(fe => {
+                const stat = fs.statSync(fe.actualPath);
+                const entry = {
+                    filename: fe.filename,
+                    folder: folder,
+                    size: stat.size,
+                    modified: stat.mtime.toISOString(),
+                    url: `/api/pipeline/concepts/image?folder=${folder}&file=${encodeURIComponent(fe.filename)}`
+                };
+                // For generated folder, find matching 3D model
+                if (folder === 'generated') {
+                    const baseName = fe.filename.replace(/\.[^.]+$/, '');
+                    const model = findModelForConcept(baseName);
+                    if (model) {
+                        entry.hasModel = true;
+                        entry.modelFile = model.glbFile;
+                        const thumbPath = path.join(path.dirname(model.glbPath), model.glbFile + '.png');
+                        entry.hasModelThumb = fs.existsSync(thumbPath);
+                        try { entry.modelSize = fs.statSync(model.glbPath).size; } catch (_) {}
+                    } else {
+                        entry.hasModel = false;
+                        entry.modelFile = baseName + '.glb';
+                        entry.hasModelThumb = false;
+                    }
+                }
+                return entry;
+            }).sort((a, b) => new Date(b.modified) - new Date(a.modified));
+
+            // Also get counts for all folders
+            const counts = {};
+            for (const [name, dir] of Object.entries(folderMap)) {
+                try {
+                    if (name === 'generated') {
+                        counts[name] = scanGeneratedImages(dir).length;
+                    } else {
+                        counts[name] = fs.readdirSync(dir).filter(f => IMAGE_EXTS.includes(path.extname(f).toLowerCase())).length;
+                    }
+                } catch { counts[name] = 0; }
+            }
+
+            // Merge per-image metadata
+            const meta = readConceptMeta();
+            for (const img of images) {
+                const m = getImageMeta(meta, img.filename);
+                img.starred = m.starred;
+                img.games = m.games;
+                img.packages = m.packages;
+                img.farthestStage = m.farthestStage;
+            }
+            // Count starred across all folders
+            let starredCount = 0;
+            let allCount = 0;
+            for (const [name, dir] of Object.entries(folderMap)) {
+                try {
+                    const ff = name === 'generated'
+                        ? scanGeneratedImages(dir).map(e => e.filename)
+                        : fs.readdirSync(dir).filter(f => IMAGE_EXTS.includes(path.extname(f).toLowerCase()));
+                    allCount += ff.length;
+                    for (const f of ff) { if (meta.images[f] && meta.images[f].starred) starredCount++; }
+                } catch {}
+            }
+            counts.__starred = starredCount;
+            counts.__all = allCount;
+
+            jsonResponse(res, 200, { folder, images, counts, packages: meta.packages || {} });
+        } catch (e) {
+            jsonResponse(res, 200, { folder, images: [], counts: { unapproved: 0, approved: 0, generated: 0, rejected: 0, __starred: 0, __all: 0 }, packages: {} });
+        }
+        return;
+    }
+
+    // GET /api/pipeline/concepts/find-art?name=baseName — find concept art across all folders
+    // Handles case differences and number variants (mermanknightFemale3 → mermanKnightFemale1.png)
+    if (pathname === '/api/pipeline/concepts/find-art' && method === 'GET') {
+        const name = url.searchParams.get('name');
+        if (!name) { res.writeHead(400); res.end('name required'); return; }
+        const exts = ['.png', '.jpg', '.jpeg', '.webp'];
+        const nameLower = name.toLowerCase();
+        // Strip trailing digits to get the "class" prefix for fuzzy matching
+        const namePrefix = nameLower.replace(/\d+$/, '');
+
+        // Phase 1: Try exact name match across all folders
+        const searchDirs = [CONCEPTS_GENERATED, CONCEPTS_APPROVED, CONCEPTS_UNAPPROVED];
+        let found = null;
+        for (const dir of searchDirs) {
+            for (const ext of exts) {
+                // Exact match (flat file)
+                const flat = path.join(dir, name + ext);
+                if (fs.existsSync(flat)) { found = flat; break; }
+                // Exact match (subfolder)
+                const sub = path.join(dir, name, name + ext);
+                if (fs.existsSync(sub)) { found = sub; break; }
+            }
+            if (found) break;
+        }
+
+        // Phase 2: Case-insensitive + number-variant fuzzy match
+        if (!found) {
+            for (const dir of searchDirs) {
+                try {
+                    const entries = fs.readdirSync(dir);
+                    // Sort so exact-length matches come first, then shorter names
+                    const candidates = entries.filter(f => {
+                        const fLower = f.toLowerCase().replace(/\.[^.]+$/, '');
+                        return fLower === nameLower || fLower.replace(/\d+$/, '') === namePrefix;
+                    }).sort((a, b) => {
+                        // Prefer case-insensitive exact match, then closest number
+                        const aLower = a.toLowerCase().replace(/\.[^.]+$/, '');
+                        const bLower = b.toLowerCase().replace(/\.[^.]+$/, '');
+                        if (aLower === nameLower) return -1;
+                        if (bLower === nameLower) return 1;
+                        return a.localeCompare(b);
+                    });
+                    for (const c of candidates) {
+                        const cPath = path.join(dir, c);
+                        const stat = fs.statSync(cPath);
+                        if (stat.isFile() && exts.includes(path.extname(c).toLowerCase())) {
+                            found = cPath; break;
+                        } else if (stat.isDirectory()) {
+                            // Check inside subfolder
+                            try {
+                                for (const sf of fs.readdirSync(cPath)) {
+                                    if (exts.includes(path.extname(sf).toLowerCase())) {
+                                        found = path.join(cPath, sf); break;
+                                    }
+                                }
+                            } catch {}
+                        }
+                        if (found) break;
+                    }
+                } catch {}
+                if (found) break;
+            }
+        }
+
+        if (!found) { res.writeHead(404); res.end('No concept art found'); return; }
+        const ext = path.extname(found).toLowerCase();
+        fs.readFile(found, (err, data) => {
+            if (err) { res.writeHead(404); res.end('Read error'); return; }
+            res.writeHead(200, { 'Content-Type': MIME[ext] || 'image/png' });
+            res.end(data);
+        });
+        return;
+    }
+
+    // GET /api/pipeline/concepts/image?folder=...&file=... — serve actual image
+    if (pathname === '/api/pipeline/concepts/image' && method === 'GET') {
+        const folder = url.searchParams.get('folder') || 'unapproved';
+        const file = url.searchParams.get('file');
+        const folderMap = {
+            'unapproved': CONCEPTS_UNAPPROVED,
+            'approved': CONCEPTS_APPROVED,
+            'rejected': CONCEPTS_REJECTED,
+            'generated': CONCEPTS_GENERATED
+        };
+        const targetDir = folderMap[folder];
+        if (!targetDir || !file) { res.writeHead(400); res.end('Bad request'); return; }
+
+        let absPath = path.resolve(targetDir, file);
+        if (!absPath.startsWith(path.resolve(targetDir))) {
+            res.writeHead(403); res.end('Access denied'); return;
+        }
+        // For generated folder, try subfolder path if flat file not found
+        if (folder === 'generated' && !fs.existsSync(absPath)) {
+            const baseName = file.replace(/\.[^.]+$/, '');
+            const subPath = path.resolve(targetDir, baseName, file);
+            if (subPath.startsWith(path.resolve(targetDir)) && fs.existsSync(subPath)) {
+                absPath = subPath;
+            }
+        }
+
+        const ext = path.extname(absPath).toLowerCase();
+        fs.readFile(absPath, (err, data) => {
+            if (err) { res.writeHead(404); res.end('Not found'); return; }
+            res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+            res.end(data);
+        });
+        return;
+    }
+
+    // GET /api/pipeline/concepts/model-thumb?file=modelName.glb — serve 3D model thumbnail
+    if (pathname === '/api/pipeline/concepts/model-thumb' && method === 'GET') {
+        const file = url.searchParams.get('file');
+        if (!file) { res.writeHead(400); res.end('file required'); return; }
+        // Derive concept name from model file (strip .glb and _1 suffix)
+        const conceptName = file.replace(/\.glb$/, '').replace(/_1$/, '');
+        // Try generated subfolder first, then comfyui-output
+        const subThumb = path.resolve(CONCEPTS_GENERATED, conceptName, file + '.png');
+        const comfyThumb = path.resolve(COMFYUI_OUTPUT, file + '.png');
+        const thumbPath = (subThumb.startsWith(path.resolve(CONCEPTS_GENERATED)) && fs.existsSync(subThumb))
+            ? subThumb : comfyThumb;
+        if (!thumbPath.startsWith(path.resolve(CONCEPTS_GENERATED)) && !thumbPath.startsWith(path.resolve(COMFYUI_OUTPUT))) {
+            res.writeHead(403); res.end('Access denied'); return;
+        }
+        fs.readFile(thumbPath, (err, data) => {
+            if (err) { res.writeHead(404); res.end('No thumbnail'); return; }
+            res.writeHead(200, { 'Content-Type': 'image/png' });
+            res.end(data);
+        });
+        return;
+    }
+
+    // GET /api/pipeline/concepts/metadata — return full concept metadata
+    if (pathname === '/api/pipeline/concepts/metadata' && method === 'GET') {
+        const meta = readConceptMeta();
+        jsonResponse(res, 200, { images: meta.images || {}, packages: meta.packages || {} });
+        return;
+    }
+
+    // PUT /api/pipeline/concepts/metadata/:filename — update single image metadata
+    const metaMatch = pathname.match(/^\/api\/pipeline\/concepts\/metadata\/(.+)$/);
+    if (metaMatch && method === 'PUT') {
+        readBody(req, (body) => {
+            try {
+                const updates = JSON.parse(body);
+                const filename = decodeURIComponent(metaMatch[1]);
+                const meta = readConceptMeta();
+                const entry = meta.images[filename] || { starred: false, games: [], packages: [], farthestStage: 'unapproved' };
+                if (typeof updates.starred === 'boolean') entry.starred = updates.starred;
+                if (Array.isArray(updates.games)) entry.games = updates.games;
+                if (Array.isArray(updates.packages)) entry.packages = updates.packages;
+                meta.images[filename] = entry;
+                writeConceptMeta(meta);
+                jsonResponse(res, 200, { ok: true, metadata: entry });
+            } catch (e) {
+                jsonResponse(res, 400, { error: 'Invalid JSON: ' + e.message });
+            }
+        });
+        return;
+    }
+
+    // GET /api/pipeline/concepts/all — list images from ALL folders with metadata
+    if (pathname === '/api/pipeline/concepts/all' && method === 'GET') {
+        try {
+            const meta = readConceptMeta();
+            const allImages = [];
+            const counts = { __starred: 0, __all: 0 };
+            for (const [folder, dir] of Object.entries(CONCEPT_FOLDER_MAP)) {
+                try {
+                    const fileEntries = folder === 'generated'
+                        ? scanGeneratedImages(dir)
+                        : fs.readdirSync(dir).filter(f => IMAGE_EXTS.includes(path.extname(f).toLowerCase()))
+                            .map(f => ({ filename: f, actualPath: path.join(dir, f), subfolder: null }));
+                    counts[folder] = fileEntries.length;
+                    for (const fe of fileEntries) {
+                        const stat = fs.statSync(fe.actualPath);
+                        const m = getImageMeta(meta, fe.filename);
+                        const entry = {
+                            filename: fe.filename, folder, size: stat.size,
+                            modified: stat.mtime.toISOString(),
+                            url: `/api/pipeline/concepts/image?folder=${folder}&file=${encodeURIComponent(fe.filename)}`,
+                            starred: m.starred, games: m.games, packages: m.packages, farthestStage: m.farthestStage
+                        };
+                        if (folder === 'generated') {
+                            const baseName = fe.filename.replace(/\.[^.]+$/, '');
+                            const model = findModelForConcept(baseName);
+                            if (model) {
+                                entry.hasModel = true;
+                                entry.modelFile = model.glbFile;
+                                entry.hasModelThumb = fs.existsSync(path.join(path.dirname(model.glbPath), model.glbFile + '.png'));
+                                try { entry.modelSize = fs.statSync(model.glbPath).size; } catch {}
+                            } else {
+                                entry.hasModel = false;
+                                entry.modelFile = baseName + '.glb';
+                                entry.hasModelThumb = false;
+                            }
+                        }
+                        if (m.starred) counts.__starred++;
+                        counts.__all++;
+                        allImages.push(entry);
+                    }
+                } catch { counts[folder] = 0; }
+            }
+            allImages.sort((a, b) => new Date(b.modified) - new Date(a.modified));
+            jsonResponse(res, 200, { images: allImages, counts, packages: meta.packages || {} });
+        } catch (e) {
+            jsonResponse(res, 500, { error: e.message });
+        }
+        return;
+    }
+
+    // POST /api/pipeline/concepts/sync-models — restructure generated folder + copy models from ComfyUI
+    if (pathname === '/api/pipeline/concepts/sync-models' && method === 'POST') {
+        try {
+            const results = { migrated: 0, modelsFound: 0, modelsCopied: 0, errors: [] };
+            const entries = fs.readdirSync(CONCEPTS_GENERATED, { withFileTypes: true });
+
+            // Phase 1: Migrate flat PNGs into subfolders
+            for (const entry of entries) {
+                if (!entry.isFile() || !IMAGE_EXTS.includes(path.extname(entry.name).toLowerCase())) continue;
+                const baseName = entry.name.replace(/\.[^.]+$/, '');
+                const subDir = path.join(CONCEPTS_GENERATED, baseName);
+                try {
+                    if (!fs.existsSync(subDir)) fs.mkdirSync(subDir, { recursive: true });
+                    const src = path.join(CONCEPTS_GENERATED, entry.name);
+                    const dest = path.join(subDir, entry.name);
+                    if (!fs.existsSync(dest)) {
+                        fs.renameSync(src, dest);
+                        results.migrated++;
+                    }
+                } catch (e) {
+                    results.errors.push({ file: entry.name, phase: 'migrate', error: e.message });
+                }
+            }
+
+            // Phase 2: For each concept subfolder, find and copy matching models from ComfyUI output
+            const subDirs = fs.readdirSync(CONCEPTS_GENERATED, { withFileTypes: true }).filter(e => e.isDirectory());
+            for (const dir of subDirs) {
+                const baseName = dir.name;
+                const subDir = path.join(CONCEPTS_GENERATED, baseName);
+                // Check if GLB already exists in subfolder
+                const existingGlbs = fs.readdirSync(subDir).filter(f => f.endsWith('.glb'));
+                if (existingGlbs.length > 0) { results.modelsFound++; continue; }
+
+                // Search ComfyUI output for matching GLB
+                const candidates = [baseName + '.glb', baseName + '_1.glb'];
+                for (const candidate of candidates) {
+                    const comfySrc = path.join(COMFYUI_OUTPUT, candidate);
+                    if (fs.existsSync(comfySrc)) {
+                        results.modelsFound++;
+                        try {
+                            // Copy GLB
+                            fs.copyFileSync(comfySrc, path.join(subDir, candidate));
+                            results.modelsCopied++;
+                            // Copy thumbnail if exists
+                            const thumbSrc = comfySrc + '.png';
+                            if (fs.existsSync(thumbSrc)) {
+                                fs.copyFileSync(thumbSrc, path.join(subDir, candidate + '.png'));
+                            }
+                        } catch (e) {
+                            results.errors.push({ file: candidate, phase: 'copy-model', error: e.message });
+                        }
+                        break; // stop after first match
+                    }
+                }
+            }
+
+            jsonResponse(res, 200, {
+                ok: true,
+                migrated: results.migrated,
+                modelsFound: results.modelsFound,
+                modelsCopied: results.modelsCopied,
+                errors: results.errors,
+                totalConcepts: subDirs.length
+            });
+        } catch (e) {
+            jsonResponse(res, 500, { error: e.message });
+        }
+        return;
+    }
+
+    // POST /api/pipeline/concepts/move — move image(s) between any folders
+    if (pathname === '/api/pipeline/concepts/move' && method === 'POST') {
+        readBody(req, (body) => {
+            try {
+                const { files, from, to } = JSON.parse(body);
+                if (!files || !Array.isArray(files) || !from || !to) {
+                    jsonResponse(res, 400, { error: 'files array, from, and to required' });
+                    return;
+                }
+                const srcDir = CONCEPT_FOLDER_MAP[from];
+                const destDir = CONCEPT_FOLDER_MAP[to];
+                if (!srcDir || !destDir) { jsonResponse(res, 400, { error: 'Invalid folder name' }); return; }
+                const meta = readConceptMeta();
+                const results = [];
+                for (const file of files) {
+                    let src = path.resolve(srcDir, file);
+                    // For generated folder, check subfolder path
+                    if (from === 'generated' && !fs.existsSync(src)) {
+                        const baseName = file.replace(/\.[^.]+$/, '');
+                        const subSrc = path.resolve(srcDir, baseName, file);
+                        if (subSrc.startsWith(path.resolve(srcDir)) && fs.existsSync(subSrc)) src = subSrc;
+                    }
+                    const dest = path.resolve(destDir, file);
+                    if (!src.startsWith(path.resolve(srcDir))) {
+                        results.push({ file, ok: false, error: 'invalid path' });
+                        continue;
+                    }
+                    try {
+                        // When moving TO generated, create subfolder structure
+                        if (to === 'generated') {
+                            const baseName = file.replace(/\.[^.]+$/, '');
+                            const subDir = path.join(destDir, baseName);
+                            if (!fs.existsSync(subDir)) fs.mkdirSync(subDir, { recursive: true });
+                            const subDest = path.join(subDir, file);
+                            fs.renameSync(src, subDest);
+                        } else {
+                            fs.renameSync(src, dest);
+                        }
+                        updateFarthestStage(meta, file, to);
+                        results.push({ file, ok: true, action: 'moved', from, to });
+                    } catch (e) {
+                        results.push({ file, ok: false, error: e.message });
+                    }
+                }
+                writeConceptMeta(meta);
+                jsonResponse(res, 200, { results });
+            } catch (e) {
+                jsonResponse(res, 400, { error: 'Invalid JSON: ' + e.message });
+            }
+        });
+        return;
+    }
+
+    // POST /api/pipeline/concepts/packages — create a concept art package
+    if (pathname === '/api/pipeline/concepts/packages' && method === 'POST') {
+        readBody(req, (body) => {
+            try {
+                const { name, color } = JSON.parse(body);
+                if (!name) { jsonResponse(res, 400, { error: 'name required' }); return; }
+                const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+                const meta = readConceptMeta();
+                if (!meta.packages) meta.packages = {};
+                if (meta.packages[id]) { jsonResponse(res, 409, { error: 'Package already exists' }); return; }
+                meta.packages[id] = { id, name, color: color || '#a78bfa', created: new Date().toISOString() };
+                writeConceptMeta(meta);
+                jsonResponse(res, 201, { ok: true, package: meta.packages[id] });
+            } catch (e) {
+                jsonResponse(res, 400, { error: 'Invalid JSON: ' + e.message });
+            }
+        });
+        return;
+    }
+
+    // DELETE /api/pipeline/concepts/packages/:id — delete a package
+    const pkgDelMatch = pathname.match(/^\/api\/pipeline\/concepts\/packages\/([a-z0-9-]+)$/);
+    if (pkgDelMatch && method === 'DELETE') {
+        const pkgId = pkgDelMatch[1];
+        const meta = readConceptMeta();
+        if (!meta.packages || !meta.packages[pkgId]) { jsonResponse(res, 404, { error: 'Package not found' }); return; }
+        delete meta.packages[pkgId];
+        // Remove from all images
+        for (const fn of Object.keys(meta.images)) {
+            const img = meta.images[fn];
+            if (img.packages) img.packages = img.packages.filter(p => p !== pkgId);
+        }
+        writeConceptMeta(meta);
+        jsonResponse(res, 200, { ok: true, deleted: pkgId });
+        return;
+    }
+
+    // POST /api/pipeline/concepts/approve — move image(s) from output to pre-render
+    if (pathname === '/api/pipeline/concepts/approve' && method === 'POST') {
+        readBody(req, (body) => {
+            try {
+                const { files } = JSON.parse(body);
+                if (!files || !Array.isArray(files) || files.length === 0) {
+                    jsonResponse(res, 400, { error: 'files array required' });
+                    return;
+                }
+                const meta = readConceptMeta();
+                const results = [];
+                for (const file of files) {
+                    const src = path.resolve(CONCEPTS_UNAPPROVED, file);
+                    const dest = path.resolve(CONCEPTS_APPROVED, file);
+                    if (!src.startsWith(path.resolve(CONCEPTS_UNAPPROVED))) {
+                        results.push({ file, ok: false, error: 'invalid path' });
+                        continue;
+                    }
+                    try {
+                        fs.renameSync(src, dest);
+                        updateFarthestStage(meta, file, 'approved');
+                        results.push({ file, ok: true, action: 'approved' });
+                    } catch (e) {
+                        results.push({ file, ok: false, error: e.message });
+                    }
+                }
+                writeConceptMeta(meta);
+                jsonResponse(res, 200, { results });
+            } catch (e) {
+                jsonResponse(res, 400, { error: 'Invalid JSON: ' + e.message });
+            }
+        });
+        return;
+    }
+
+    // POST /api/pipeline/concepts/reject — move image(s) from output to rejected
+    if (pathname === '/api/pipeline/concepts/reject' && method === 'POST') {
+        readBody(req, (body) => {
+            try {
+                const { files, note } = JSON.parse(body);
+                if (!files || !Array.isArray(files) || files.length === 0) {
+                    jsonResponse(res, 400, { error: 'files array required' });
+                    return;
+                }
+                const results = [];
+                for (const file of files) {
+                    const src = path.resolve(CONCEPTS_UNAPPROVED, file);
+                    const dest = path.resolve(CONCEPTS_REJECTED, file);
+                    if (!src.startsWith(path.resolve(CONCEPTS_UNAPPROVED))) {
+                        results.push({ file, ok: false, error: 'invalid path' });
+                        continue;
+                    }
+                    try {
+                        fs.renameSync(src, dest);
+                        results.push({ file, ok: true, action: 'rejected', note: note || null });
+                    } catch (e) {
+                        results.push({ file, ok: false, error: e.message });
+                    }
+                }
+                jsonResponse(res, 200, { results });
+            } catch (e) {
+                jsonResponse(res, 400, { error: 'Invalid JSON: ' + e.message });
+            }
+        });
+        return;
+    }
+
+    // ---- ComfyUI Generation API ----
+
+    const COMFYUI_URL = 'http://127.0.0.1:8189';
+    const WORKFLOW_PATH = path.join(PIPELINE_DIR, 'workflows', 'hunyuan_character.json');
+    const FACE_PRESETS = { npc: 20000, player: 85000 };
+
+    // POST /api/pipeline/generate — queue a 3D generation job in ComfyUI
+    if (pathname === '/api/pipeline/generate' && method === 'POST') {
+        readBody(req, (body) => {
+            try {
+                const data = JSON.parse(body);
+                const modelName = data.modelName;
+                const faceCount = data.faceCount || FACE_PRESETS.npc;
+                const imageFile = data.imageFile; // filename in pre-render folder
+
+                if (!modelName || !imageFile) {
+                    jsonResponse(res, 400, { error: 'modelName and imageFile are required' });
+                    return;
+                }
+
+                // Read workflow template
+                let workflow;
+                try {
+                    workflow = JSON.parse(fs.readFileSync(WORKFLOW_PATH, 'utf8'));
+                } catch (e) {
+                    jsonResponse(res, 500, { error: 'Workflow template not found: ' + e.message });
+                    return;
+                }
+
+                // Swap values in workflow
+                workflow['32'].inputs.string = modelName;       // String Constant — model name
+                workflow['30'].inputs.value = faceCount;         // INT Constant — face count
+                workflow['14'].inputs.image = imageFile;         // Load Image — concept art
+
+                // Randomize seeds so we don't get cached results
+                workflow['37'].inputs.seed = Math.floor(Math.random() * 9999999999999);
+                workflow['20'].inputs.seed = Math.floor(Math.random() * 9999999999999);
+
+                // Step 1: Upload the image to ComfyUI
+                const imagePath = path.join(CONCEPTS_APPROVED, imageFile);
+                if (!fs.existsSync(imagePath)) {
+                    jsonResponse(res, 400, { error: 'Image not found in pre-render: ' + imageFile });
+                    return;
+                }
+
+                const imageBuffer = fs.readFileSync(imagePath);
+                const boundary = '----LuminaUpload' + Date.now();
+                const uploadBody = Buffer.concat([
+                    Buffer.from(
+                        `--${boundary}\r\n` +
+                        `Content-Disposition: form-data; name="image"; filename="${imageFile}"\r\n` +
+                        `Content-Type: image/png\r\n\r\n`
+                    ),
+                    imageBuffer,
+                    Buffer.from(`\r\n--${boundary}--\r\n`)
+                ]);
+
+                const uploadUrl = new URL(COMFYUI_URL + '/upload/image');
+                const uploadReq = http.request({
+                    hostname: uploadUrl.hostname,
+                    port: uploadUrl.port,
+                    path: uploadUrl.pathname,
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'multipart/form-data; boundary=' + boundary,
+                        'Content-Length': uploadBody.length
+                    }
+                }, (uploadRes) => {
+                    let uploadData = '';
+                    uploadRes.on('data', chunk => { uploadData += chunk; });
+                    uploadRes.on('end', () => {
+                        if (uploadRes.statusCode !== 200) {
+                            jsonResponse(res, 502, { error: 'ComfyUI image upload failed', detail: uploadData });
+                            return;
+                        }
+
+                        // Step 2: Queue the workflow
+                        const promptBody = JSON.stringify({ prompt: workflow });
+                        const promptUrl = new URL(COMFYUI_URL + '/prompt');
+                        const promptReq = http.request({
+                            hostname: promptUrl.hostname,
+                            port: promptUrl.port,
+                            path: promptUrl.pathname,
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Content-Length': Buffer.byteLength(promptBody)
+                            }
+                        }, (promptRes) => {
+                            let promptData = '';
+                            promptRes.on('data', chunk => { promptData += chunk; });
+                            promptRes.on('end', () => {
+                                try {
+                                    const result = JSON.parse(promptData);
+                                    // Update or create tracker entry — links 2D concept to 3D model
+                                    const tracker = readTracker();
+                                    const now = new Date().toISOString();
+                                    if (tracker.assets[modelName]) {
+                                        // Existing asset — update stage and link
+                                        const prev = tracker.assets[modelName].stage;
+                                        tracker.assets[modelName].stage = 'converting';
+                                        tracker.assets[modelName].conceptImage = 'pipeline/concepts/generated/' + imageFile;
+                                        tracker.assets[modelName].rawModel = 'output/' + modelName + '.glb';
+                                        tracker.assets[modelName].history.push({
+                                            from: prev,
+                                            to: 'converting',
+                                            at: now,
+                                            note: 'ComfyUI generation queued (' + faceCount + ' faces)'
+                                        });
+                                    } else {
+                                        // Auto-create tracker entry with 2D→3D link
+                                        tracker.assets[modelName] = {
+                                            id: modelName,
+                                            name: modelName,
+                                            stage: 'converting',
+                                            priority: faceCount >= 85000 ? 1 : 2,
+                                            targetGame: null,
+                                            category: 'uncategorized',
+                                            conceptImage: 'pipeline/concepts/generated/' + imageFile,
+                                            conceptPrompt: null,
+                                            conceptSource: 'chatgpt',
+                                            rejectionNote: null,
+                                            comfyWorkflow: 'workflows/hunyuan_character.json',
+                                            rawModel: 'output/' + modelName + '.glb',
+                                            blendFile: null,
+                                            exportedModel: null,
+                                            approvedPath: null,
+                                            faceCount: faceCount,
+                                            notes: null,
+                                            history: [
+                                                { from: null, to: 'converting', at: now, note: 'ComfyUI generation queued (' + faceCount + ' faces) from ' + imageFile }
+                                            ]
+                                        };
+                                    }
+                                    writeTracker(tracker);
+
+                                    // Move concept image from pre-render to generated
+                                    const srcImg = path.join(CONCEPTS_APPROVED, imageFile);
+                                    const destImg = path.join(CONCEPTS_GENERATED, imageFile);
+                                    try {
+                                        if (fs.existsSync(srcImg)) fs.renameSync(srcImg, destImg);
+                                    } catch (moveErr) {
+                                        // Non-fatal — image stays in pre-render
+                                    }
+
+                                    jsonResponse(res, 200, {
+                                        ok: true,
+                                        promptId: result.prompt_id,
+                                        modelName: modelName,
+                                        faceCount: faceCount,
+                                        imageFile: imageFile
+                                    });
+                                } catch (e) {
+                                    jsonResponse(res, 502, { error: 'ComfyUI prompt failed', detail: promptData });
+                                }
+                            });
+                        });
+                        promptReq.on('error', (e) => {
+                            jsonResponse(res, 502, { error: 'ComfyUI connection failed: ' + e.message });
+                        });
+                        promptReq.write(promptBody);
+                        promptReq.end();
+                    });
+                });
+                uploadReq.on('error', (e) => {
+                    jsonResponse(res, 502, { error: 'ComfyUI not reachable: ' + e.message });
+                });
+                uploadReq.write(uploadBody);
+                uploadReq.end();
+
+            } catch (e) {
+                jsonResponse(res, 400, { error: 'Invalid JSON: ' + e.message });
+            }
+        });
+        return;
+    }
+
+    // GET /api/pipeline/generate/queue — check ComfyUI queue status
+    if (pathname === '/api/pipeline/generate/queue' && method === 'GET') {
+        const queueUrl = new URL(COMFYUI_URL + '/queue');
+        http.get({ hostname: queueUrl.hostname, port: queueUrl.port, path: queueUrl.pathname }, (queueRes) => {
+            let data = '';
+            queueRes.on('data', chunk => { data += chunk; });
+            queueRes.on('end', () => {
+                try {
+                    jsonResponse(res, 200, JSON.parse(data));
+                } catch {
+                    jsonResponse(res, 502, { error: 'Invalid response from ComfyUI' });
+                }
+            });
+        }).on('error', (e) => {
+            jsonResponse(res, 502, { error: 'ComfyUI not reachable: ' + e.message });
+        });
+        return;
+    }
+
+    // GET /api/pipeline/generate/presets — return face count presets
+    if (pathname === '/api/pipeline/generate/presets' && method === 'GET') {
+        jsonResponse(res, 200, { presets: FACE_PRESETS });
+        return;
+    }
+
+    // POST /api/pipeline/generate/resolve-names — auto-assign model names for selected concepts
+    if (pathname === '/api/pipeline/generate/resolve-names' && method === 'POST') {
+        readBody(req, (body) => {
+            try {
+                const { files } = JSON.parse(body);
+                if (!Array.isArray(files) || files.length === 0) {
+                    jsonResponse(res, 400, { error: 'files array required' });
+                    return;
+                }
+
+                // Collect all existing model base names from every source
+                const existingNames = new Set();
+
+                // 1. Recursively scan assets/models/hunyuan/ for .glb files
+                const hunyuanDir = path.join(BASE_DIR, 'assets', 'models', 'hunyuan');
+                (function scanDir(dir) {
+                    try {
+                        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                            const fullPath = path.join(dir, entry.name);
+                            // Handle symlinks/junctions (common on Windows)
+                            const isDir = entry.isDirectory() || (entry.isSymbolicLink() && fs.statSync(fullPath).isDirectory());
+                            if (isDir) scanDir(fullPath);
+                            else if (entry.name.endsWith('.glb')) {
+                                existingNames.add(entry.name.replace(/\.glb$/, '').toLowerCase());
+                            }
+                        }
+                    } catch (_) {}
+                })(hunyuanDir);
+
+                // 2. Pipeline tracker model IDs
+                const tracker = readTracker();
+                for (const id of Object.keys(tracker.assets || {})) {
+                    existingNames.add(id.toLowerCase());
+                }
+
+                // 3. Generated concepts folder (already sent for generation)
+                try {
+                    for (const f of fs.readdirSync(CONCEPTS_GENERATED)) {
+                        existingNames.add(f.replace(/\.[^.]+$/, '').toLowerCase());
+                    }
+                } catch (_) {}
+
+                // 4. Approved concepts folder (queued but not yet generated)
+                try {
+                    for (const f of fs.readdirSync(CONCEPTS_APPROVED)) {
+                        existingNames.add(f.replace(/\.[^.]+$/, '').toLowerCase());
+                    }
+                } catch (_) {}
+
+                // 5. Unapproved concepts folder (pending review)
+                try {
+                    for (const f of fs.readdirSync(CONCEPTS_UNAPPROVED)) {
+                        existingNames.add(f.replace(/\.[^.]+$/, '').toLowerCase());
+                    }
+                } catch (_) {}
+
+                // Build map of used numbers per className+gender prefix
+                const usedNumbers = {};
+                existingNames.forEach(name => {
+                    const m = name.match(/^([a-z]+?)(male|female)(\d+)/i);
+                    if (m) {
+                        const key = m[1].toLowerCase() + m[2].charAt(0).toUpperCase() + m[2].slice(1).toLowerCase();
+                        if (!usedNumbers[key]) usedNumbers[key] = new Set();
+                        usedNumbers[key].add(parseInt(m[3]));
+                    }
+                });
+
+                // Assign lowest-available model name to each file
+                const assignments = [];
+                for (const file of files) {
+                    const base = file.replace(/\.[^.]+$/, '');
+                    const m = base.match(/^([a-z]+?)(Male|Female)/i);
+                    if (m) {
+                        const className = m[1].toLowerCase();
+                        const gender = m[2].charAt(0).toUpperCase() + m[2].slice(1).toLowerCase();
+                        const key = className + gender;
+                        if (!usedNumbers[key]) usedNumbers[key] = new Set();
+
+                        let n = 1;
+                        while (usedNumbers[key].has(n)) n++;
+                        usedNumbers[key].add(n); // reserve for subsequent files in batch
+
+                        assignments.push({
+                            file: file,
+                            modelName: className + gender + n,
+                            className: className,
+                            gender: gender,
+                            number: n
+                        });
+                    } else {
+                        // Non-standard name — use base, add suffix if collision
+                        let candidate = base;
+                        let suffix = 1;
+                        while (existingNames.has(candidate.toLowerCase())) {
+                            candidate = base + '_' + suffix;
+                            suffix++;
+                        }
+                        existingNames.add(candidate.toLowerCase());
+                        assignments.push({
+                            file: file,
+                            modelName: candidate,
+                            className: '',
+                            gender: '',
+                            number: 0
+                        });
+                    }
+                }
+
+                jsonResponse(res, 200, { assignments });
+            } catch (e) {
+                jsonResponse(res, 400, { error: 'Invalid request: ' + e.message });
+            }
         });
         return;
     }
@@ -1352,11 +2752,24 @@ const server = http.createServer((req, res) => {
     });
 });
 
+server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+        console.error(`\n  \u26A0 Port ${PORT} is already in use.`);
+        console.error(`  Kill the other process or use a different port.\n`);
+    } else {
+        console.error('Server error:', err);
+    }
+    process.exit(1);
+});
+
 server.listen(PORT, () => {
-    console.log(`\n  \uD83D\uDD25 LUMINA running at http://localhost:${PORT}\n`);
+    console.log(`\n  \uD83D\uDC8E Lumina — Studio Dashboard running at http://localhost:${PORT}\n`);
     if (IS_PKG) {
         exec(`start http://localhost:${PORT}`);
     }
+    // Start Claude Count subsystem
+    claudeMonitor.start();
+    console.log('  \u2699  Claude Count monitor started (polling every 3s)');
 });
 
 module.exports = { server, PORT };

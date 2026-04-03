@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>LUMINA — Claude Count Mobile</title>
+  <link rel="stylesheet" href="/mobile.css">
+  <link rel="icon" href="/lumina-crystal.ico" type="image/x-icon">
+</head>
+<body>
+  <header id="header">
+    <div class="header-brand">
+      <span class="header-icon">&#9670;</span>
+      <span class="header-title">LUMINA</span>
+    </div>
+    <div class="header-subtitle">Claude Count</div>
+  </header>
+
+  <div id="status-bar">
+    <div class="stat"><span class="stat-value" id="stat-active">0</span><span class="stat-label">Active</span></div>
+    <div class="stat"><span class="stat-value" id="stat-tokens">0</span><span class="stat-label">Tokens</span></div>
+    <div class="stat"><span class="stat-value" id="stat-attention">0</span><span class="stat-label">Attention</span></div>
+  </div>
+
+  <div id="tabs">
+    <button class="tab active" data-tab="agents">Agents</button>
+    <button class="tab" data-tab="tasks">Tasks</button>
+  </div>
+
+  <main id="content">
+    <div id="agents-view" class="view active"></div>
+    <div id="tasks-view" class="view"></div>
+  </main>
+
+  <!-- Input modal -->
+  <div id="input-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <span id="modal-title">Send Input</span>
+        <button id="modal-close" class="modal-close-btn">&times;</button>
+      </div>
+      <div id="modal-question" class="modal-question"></div>
+      <div id="modal-options" class="modal-options"></div>
+      <textarea id="modal-input" rows="3" placeholder="Type your response..."></textarea>
+      <button id="modal-send" class="btn btn-primary">Send</button>
+    </div>
+  </div>
+
+  <div id="connection-status" class="connected">Connected</div>
+
+  <script src="/mobile.js"></script>
+</body>
+</html>

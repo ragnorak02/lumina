@@ -1,0 +1,384 @@
+/* ============================================================
+   LUMINA Claude Count — Mobile Companion Stylesheet
+   ============================================================ */
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #0d1117;
+  --bg-card: #161b22;
+  --bg-header: #10151c;
+  --border: #30363d;
+  --text: #c9d1d9;
+  --text-dim: #8b949e;
+  --gold: #d4af37;
+  --green: #22c55e;
+  --yellow: #eab308;
+  --orange: #f0883e;
+  --red: #ef4444;
+  --cyan: #00d4ff;
+  --purple: #a78bfa;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---- Header ---- */
+#header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+.header-brand { display: flex; align-items: center; gap: 8px; }
+.header-icon { color: var(--gold); font-size: 18px; }
+.header-title { font-weight: 700; font-size: 16px; letter-spacing: 3px; color: var(--gold); }
+.header-subtitle { font-size: 12px; color: var(--text-dim); }
+
+/* ---- Status Bar ---- */
+#status-bar {
+  display: flex;
+  gap: 1px;
+  padding: 8px 16px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border);
+}
+.stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.stat-value { font-size: 20px; font-weight: 700; color: var(--gold); }
+.stat-label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px; }
+
+/* ---- Tabs ---- */
+#tabs {
+  display: flex;
+  padding: 0 16px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border);
+}
+.tab {
+  flex: 1;
+  padding: 10px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-dim);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.tab.active {
+  color: var(--gold);
+  border-bottom-color: var(--gold);
+}
+
+/* ---- Main Content ---- */
+#content {
+  padding: 12px 16px 80px;
+}
+.view { display: none; }
+.view.active { display: block; }
+
+/* ---- Agent Cards ---- */
+.agent-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+  transition: border-color 0.2s;
+}
+.agent-card.attention {
+  border-color: var(--orange);
+}
+.agent-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.agent-name {
+  font-weight: 600;
+  font-size: 15px;
+}
+.agent-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-weight: 500;
+}
+.agent-status.active { background: rgba(34,197,94,0.15); color: var(--green); }
+.agent-status.idle, .agent-status.inactive { background: rgba(234,179,8,0.15); color: var(--yellow); }
+.agent-status.waiting_input, .agent-status.waiting_permission { background: rgba(240,136,62,0.15); color: var(--orange); }
+.agent-status.terminated, .agent-status.ended { background: rgba(139,148,158,0.15); color: var(--text-dim); }
+.agent-status.running { background: rgba(0,212,255,0.15); color: var(--cyan); }
+
+.status-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  display: inline-block;
+}
+.status-dot.active, .status-dot.running { background: var(--green); }
+.status-dot.idle, .status-dot.inactive { background: var(--yellow); }
+.status-dot.waiting_input, .status-dot.waiting_permission { background: var(--orange); animation: pulse 1.5s infinite; }
+.status-dot.terminated, .status-dot.ended { background: var(--text-dim); }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.agent-model {
+  font-size: 11px;
+  color: var(--cyan);
+  margin-bottom: 6px;
+}
+.agent-output {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.4;
+  margin-bottom: 8px;
+  max-height: 60px;
+  overflow: hidden;
+}
+.agent-context {
+  height: 4px;
+  background: #21262d;
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.agent-context-fill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.3s;
+}
+.agent-tokens {
+  font-size: 11px;
+  color: var(--text-dim);
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.agent-actions {
+  display: flex;
+  gap: 8px;
+}
+.agent-actions .btn {
+  flex: 1;
+}
+
+/* ---- Buttons ---- */
+.btn {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.btn:active {
+  transform: scale(0.96);
+}
+.btn-primary {
+  background: var(--gold);
+  color: #000;
+  border-color: var(--gold);
+  font-weight: 600;
+}
+.btn-danger {
+  border-color: var(--red);
+  color: var(--red);
+}
+.btn-sm {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+/* ---- Task Cards ---- */
+.task-section {
+  margin-bottom: 16px;
+}
+.task-section-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.task-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.task-section-count {
+  font-size: 11px;
+  background: var(--border);
+  padding: 1px 6px;
+  border-radius: 8px;
+  color: var(--text-dim);
+}
+.task-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  margin-bottom: 6px;
+}
+.task-title {
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+.task-desc {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* ---- Modal ---- */
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.7);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 200;
+  transition: opacity 0.2s;
+}
+.modal.hidden {
+  display: none;
+}
+.modal-content {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px 12px 0 0;
+  width: 100%;
+  max-width: 500px;
+  padding: 16px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+#modal-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+.modal-close-btn {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 24px;
+  cursor: pointer;
+}
+.modal-question {
+  font-size: 13px;
+  color: var(--text);
+  margin-bottom: 10px;
+  line-height: 1.4;
+}
+.modal-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.modal-option {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.2s;
+}
+.modal-option:active {
+  border-color: var(--gold);
+}
+#modal-input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+  resize: none;
+  margin-bottom: 10px;
+}
+#modal-input:focus {
+  outline: none;
+  border-color: var(--gold);
+}
+#modal-send {
+  width: 100%;
+}
+
+/* ---- Connection Status ---- */
+#connection-status {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  text-align: center;
+  padding: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  transition: all 0.3s;
+}
+#connection-status.connected {
+  background: rgba(34,197,94,0.15);
+  color: var(--green);
+}
+#connection-status.disconnected {
+  background: rgba(239,68,68,0.15);
+  color: var(--red);
+}
+#connection-status.connecting {
+  background: rgba(234,179,8,0.15);
+  color: var(--yellow);
+}
+
+/* ---- Empty State ---- */
+.empty-state {
+  text-align: center;
+  padding: 40px 20px;
+  color: var(--text-dim);
+}
+.empty-state-icon {
+  font-size: 36px;
+  margin-bottom: 12px;
+  opacity: 0.4;
+}
+.empty-state-text {
+  font-size: 14px;
+}

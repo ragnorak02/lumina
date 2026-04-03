@@ -24,7 +24,8 @@ const PACKAGES_PATH = path.join(SHARED_ASSETS_DIR, 'packages.json');
 
 const NON_GAME_DIRS = new Set([
     '.claude', '.git', 'css', 'js', 'refImages', 'scripts',
-    'node_modules', 'screenshots', 'docs', 'shared_assets', 'game assets'
+    'node_modules', 'screenshots', 'docs', 'shared_assets', 'game assets',
+    'games', 'indexes', 'scanners', 'assets', 'pipeline', 'mobile', 'data'
 ]);
 
 /* ============================================================
@@ -149,14 +150,16 @@ function resolvePackageAssets(catalog, packageIds, excludeIds) {
 
 function discoverGames() {
     const games = [];
-    const entries = fs.readdirSync(BASE_DIR, { withFileTypes: true });
+    const gamesDir = path.join(BASE_DIR, 'games');
+    if (!fs.existsSync(gamesDir)) return games;
+    const entries = fs.readdirSync(gamesDir, { withFileTypes: true });
 
     for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         if (NON_GAME_DIRS.has(entry.name)) continue;
         if (entry.name.startsWith('.')) continue;
 
-        const dirPath = path.join(BASE_DIR, entry.name);
+        const dirPath = path.join(gamesDir, entry.name);
         const configPath = path.join(dirPath, 'game.config.json');
         const hasClaudeMd = fs.existsSync(path.join(dirPath, 'CLAUDE.md'))
             || fs.existsSync(path.join(dirPath, 'claude.md'));

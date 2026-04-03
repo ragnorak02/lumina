@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LUMINA — Studio Dashboard</title>
+<title>💎 Lumina — Studio Dashboard</title>
 <link rel="icon" href="lumina-crystal.ico" type="image/x-icon">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -25,6 +25,24 @@
     --orange: #f97316;
     --red: #ef4444;
     --purple: #a78bfa;
+
+    /* Sizing scale — overridden by media queries */
+    --font-base: 15px;
+    --font-table: 1rem;
+    --font-table-header-group: 0.82rem;
+    --font-table-header-col: 0.85rem;
+    --font-table-cell: 0.95rem;
+    --font-table-cell-dim: 0.85rem;
+    --font-stat-value: 2rem;
+    --font-stat-label: 0.85rem;
+    --font-chip: 0.85rem;
+    --font-toolbar-btn: 0.88rem;
+    --font-toolbar-input: 0.95rem;
+    --font-sort-arrow: 0.62rem;
+    --pad-section: 2rem;
+    --table-header-row2-top: 34px;
+    --cbar-width: 44px;
+    --cbar-height: 6px;
   }
 
   body {
@@ -32,7 +50,7 @@
     background: var(--bg);
     color: var(--text);
     height: 100vh;
-    font-size: 14px;
+    font-size: var(--font-base);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -54,12 +72,12 @@
     flex-shrink: 0;
   }
   #shell-left { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-  #shell-crystal { width: 36px; height: 36px; cursor: pointer; filter: drop-shadow(0 0 8px rgba(212,175,55,0.4)); transition: transform 0.3s, filter 0.3s; flex-shrink: 0; }
-  #shell-crystal:hover { transform: scale(1.12); filter: drop-shadow(0 0 16px rgba(212,175,55,0.6)); }
+  #shell-crystal { width: 36px; height: 36px; cursor: pointer; filter: drop-shadow(0 0 8px rgba(74,144,217,0.4)); transition: transform 0.3s, filter 0.3s; flex-shrink: 0; }
+  #shell-crystal:hover { transform: scale(1.12); filter: drop-shadow(0 0 16px rgba(74,144,217,0.6)); }
   #shell-crystal svg { width: 100%; height: 100%; overflow: visible; }
   #shell-title { font-size: 1.1rem; font-weight: 700; letter-spacing: 0.3em; text-transform: uppercase; color: var(--gold); margin-right: 8px; flex-shrink: 0; }
   #mode-tabs { display: flex; align-items: center; gap: 2px; }
-  .mode-tab { background: none; border: none; font-family: inherit; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: #6a6450; cursor: pointer; padding: 6px 14px; border-radius: 4px; transition: color 0.2s, background 0.2s; position: relative; }
+  .mode-tab { background: none; border: none; font-family: inherit; font-size: 0.85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: #6a6450; cursor: pointer; padding: 8px 16px; border-radius: 4px; transition: color 0.2s, background 0.2s; position: relative; }
   .mode-tab:hover { color: #b8b0a0; background: rgba(255,255,255,0.03); }
   .mode-tab.active { color: var(--gold-light); background: rgba(240,200,80,0.08); text-shadow: 0 0 8px rgba(240,200,80,0.3); }
   .mode-tab.active::after { content: ''; position: absolute; bottom: 0; left: 20%; right: 20%; height: 2px; border-radius: 1px; background: var(--gold-light); }
@@ -78,6 +96,51 @@
   .shell-launcher { display: flex; align-items: center; gap: 5px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 5px; padding: 5px 10px; color: #8a8470; font-family: inherit; font-size: 0.6rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; cursor: pointer; transition: all 0.2s; }
   .shell-launcher:hover { background: rgba(240,200,80,0.08); border-color: rgba(240,200,80,0.25); color: var(--gold-light); }
   .shell-launcher svg { flex-shrink: 0; }
+  .shell-btn { display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 5px; padding: 6px; color: #8a84a0; cursor: pointer; transition: all 0.2s; }
+  .shell-btn:hover { background: rgba(240,200,80,0.08); border-color: rgba(240,200,80,0.25); color: var(--gold-light); }
+  .shell-btn:active { transform: scale(0.92); }
+  .shell-btn.capturing { opacity: 0.5; pointer-events: none; }
+  .tab-detach { display: inline-flex; align-items: center; margin-left: 4px; opacity: 0; transition: opacity 0.2s; color: #6a6450; vertical-align: middle; }
+  .mode-tab:hover .tab-detach { opacity: 0.6; }
+  .tab-detach:hover { opacity: 1 !important; color: #6ab0ff; }
+  .mode-tab.detached { color: #3a3530; font-style: italic; pointer-events: none; opacity: 0.5; }
+  .mode-tab.detached .tab-detach { display: none; }
+  .detached-header { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; background: linear-gradient(180deg, #0c0b18 0%, #0a0916 100%); border-bottom: 1px solid rgba(212,175,55,0.12); flex-shrink: 0; }
+  .detached-header .detached-title { font-size: 0.9rem; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
+
+  /* ---- Dock Panel ---- */
+  .dock-layout { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+  .dock-main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+  .dock-panel { display: none; flex-direction: column; width: 420px; min-width: 280px; max-width: 60vw; border-left: 1px solid rgba(212,175,55,0.15); background: #0c0b14; position: relative; }
+  .dock-panel.open { display: flex; }
+  .dock-resize-handle { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 20; }
+  .dock-resize-handle:hover, .dock-resize-handle.active { background: rgba(74,144,217,0.3); }
+  .dock-slot { flex: 1; display: flex; flex-direction: column; min-height: 80px; border-bottom: 1px solid rgba(212,175,55,0.1); position: relative; }
+  .dock-slot:last-child { border-bottom: none; }
+  .dock-slot-header { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; background: #111020; border-bottom: 1px solid rgba(255,255,255,0.06); flex-shrink: 0; }
+  .dock-slot-title { font-size: 0.65rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); flex: 1; }
+  .dock-slot-btn { background: none; border: none; color: #6a6450; cursor: pointer; font-size: 0.7rem; padding: 2px 4px; transition: color 0.15s; }
+  .dock-slot-btn:hover { color: var(--gold-light); }
+  .dock-slot-btn.close-btn:hover { color: var(--red); }
+  .dock-slot-content { flex: 1; min-height: 0; }
+  .dock-slot-content iframe { width: 100%; height: 100%; border: none; background: #0a0a12; }
+  .dock-slot-empty { display: flex; align-items: center; justify-content: center; flex: 1; }
+  .dock-add-btn { background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.1); border-radius: 6px; color: #3a3530; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; padding: 10px 18px; cursor: pointer; transition: all 0.2s; }
+  .dock-add-btn:hover { background: rgba(240,200,80,0.06); border-color: rgba(240,200,80,0.2); color: #6a6450; }
+  .dock-menu { position: absolute; top: 28px; right: 4px; background: #1a1730; border: 1px solid rgba(212,175,55,0.2); border-radius: 6px; padding: 4px 0; z-index: 100; min-width: 140px; box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
+  .dock-menu-item { display: block; width: 100%; background: none; border: none; color: var(--text-dim); font-size: 0.72rem; padding: 6px 14px; cursor: pointer; text-align: left; transition: background 0.1s; }
+  .dock-menu-item:hover { background: rgba(240,200,80,0.08); color: var(--text); }
+  .dock-toggle { display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 5px; padding: 5px 8px; color: #8a84a0; cursor: pointer; transition: all 0.2s; font-size: 0.6rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-family: inherit; gap: 4px; }
+  .dock-toggle:hover { background: rgba(240,200,80,0.08); border-color: rgba(240,200,80,0.25); color: var(--gold-light); }
+  .dock-toggle.active { background: rgba(240,200,80,0.12); border-color: rgba(240,200,80,0.3); color: var(--gold-light); }
+
+  /* ---- Column Context Menu ---- */
+  .col-ctx-menu { position: fixed; background: #1a1730; border: 1px solid rgba(212,175,55,0.2); border-radius: 6px; padding: 4px 0; z-index: 2000; min-width: 160px; box-shadow: 0 4px 16px rgba(0,0,0,0.6); }
+  .col-ctx-item { display: block; width: 100%; background: none; border: none; color: var(--text-dim); font-size: 0.72rem; padding: 6px 14px; cursor: pointer; text-align: left; transition: background 0.1s; font-family: inherit; }
+  .col-ctx-item:hover { background: rgba(240,200,80,0.08); color: var(--text); }
+  .col-ctx-sep { height: 1px; background: rgba(255,255,255,0.06); margin: 3px 8px; }
+  th.col-range-selected { background: rgba(74,144,217,0.2) !important; box-shadow: inset 0 0 0 1px rgba(74,144,217,0.4); }
+  td.col-range-selected { background: rgba(74,144,217,0.08) !important; }
 
   /* ---- Mode content ---- */
   .mode-content { display: none; flex: 1; overflow: hidden; flex-direction: column; min-height: 0; }
@@ -108,26 +171,26 @@
     text-align: center;
     flex: 1;
   }
-  .stat-box .sv { font-size: 1.5rem; font-weight: 700; color: var(--gold-light); }
+  .stat-box .sv { font-size: var(--font-stat-value); font-weight: 700; color: var(--gold-light); }
   .stat-box .sl {
-    font-size: 0.68rem; text-transform: uppercase;
-    letter-spacing: 0.06em; color: var(--text-dim); margin-top: 0.1rem;
+    font-size: var(--font-stat-label); text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--text-dim); margin-top: 0.15rem;
   }
 
   /* ---- Toolbar ---- */
   .toolbar {
     display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;
-    padding: 0.6rem 2rem; max-width: 1800px; margin: 0 auto; flex-shrink: 0;
+    padding: 0.6rem 2rem; max-width: 2400px; margin: 0 auto; flex-shrink: 0;
   }
   .toolbar input[type="text"] {
     background: var(--header-bg); border: 1px solid var(--border);
-    color: var(--text); padding: 0.4rem 0.75rem; border-radius: 6px;
-    font-size: 0.8rem; width: 210px;
+    color: var(--text); padding: 0.45rem 0.85rem; border-radius: 6px;
+    font-size: var(--font-toolbar-input); width: 230px;
   }
   .toolbar input:focus { outline: none; border-color: var(--gold); }
 
   .chip {
-    padding: 0.25rem 0.6rem; border-radius: 999px; font-size: 0.68rem;
+    padding: 0.3rem 0.7rem; border-radius: 999px; font-size: var(--font-chip);
     font-weight: 600; cursor: pointer; border: 1px solid var(--border);
     background: var(--header-bg); color: var(--text-dim);
     transition: all 0.15s; user-select: none;
@@ -137,12 +200,12 @@
   .chip-sep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
 
   .toolbar-spacer { flex: 1; }
-  .game-count { font-size: 0.72rem; color: var(--text-dark); margin-left: 0.3rem; }
+  .game-count { font-size: var(--font-toolbar-btn); color: var(--text-dark); margin-left: 0.3rem; }
 
   .toolbar button {
     background: var(--header-bg); border: 1px solid var(--border);
-    color: var(--text-dim); padding: 0.4rem 0.85rem; border-radius: 6px;
-    font-size: 0.73rem; font-weight: 600; cursor: pointer; transition: all 0.15s;
+    color: var(--text-dim); padding: 0.45rem 0.9rem; border-radius: 6px;
+    font-size: var(--font-toolbar-btn); font-weight: 600; cursor: pointer; transition: all 0.15s;
   }
   .toolbar button:hover { border-color: var(--gold); color: var(--gold); }
   .toolbar button.primary { background: var(--gold); color: var(--bg); border-color: var(--gold); }
@@ -151,7 +214,7 @@
   /* ---- Table ---- */
   .table-wrap {
     overflow-x: auto; overflow-y: auto; padding: 0 2rem 2rem;
-    max-width: 1800px; margin: 0 auto; flex: 1; min-height: 0;
+    max-width: 2400px; margin: 0 auto; flex: 1; min-height: 0;
   }
   .table-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
   .table-wrap::-webkit-scrollbar-track { background: transparent; }
@@ -159,15 +222,15 @@
   .table-wrap::-webkit-scrollbar-thumb:hover { background: rgba(212,175,55,0.3); }
   table {
     width: 100%; border-collapse: collapse;
-    font-size: 0.8rem;
+    font-size: var(--font-table);
   }
 
   /* Sticky two-row header */
   thead tr:first-child th {
     position: sticky; top: 0; z-index: 11;
-    background: var(--header-bg); font-size: 0.6rem; font-weight: 600;
+    background: var(--header-bg); font-size: var(--font-table-header-group); font-weight: 600;
     text-transform: uppercase; letter-spacing: 0.05em;
-    padding: 0.3rem 0.3rem; text-align: center;
+    padding: 0.4rem 0.4rem; text-align: center;
     cursor: default; user-select: none; white-space: nowrap;
   }
   thead tr:first-child th.gc { border-bottom: 2px solid var(--gold); color: var(--gold); }
@@ -177,15 +240,15 @@
   thead tr:first-child th.gt { border-bottom: 2px solid var(--gold); color: var(--gold); }
 
   thead tr:nth-child(2) th {
-    position: sticky; top: 28px; z-index: 10;
+    position: sticky; top: var(--table-header-row2-top); z-index: 10;
     background: var(--header-bg); color: var(--text-dim);
-    font-size: 0.66rem; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.03em; padding: 0.35rem 0.25rem; text-align: center;
+    font-size: var(--font-table-header-col); font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.03em; padding: 0.4rem 0.35rem; text-align: center;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     border-bottom: 1px solid var(--border); cursor: pointer; user-select: none;
   }
   thead tr:nth-child(2) th:hover { color: var(--gold-light); }
-  thead tr:nth-child(2) th .sa { font-size: 0.58rem; margin-left: 1px; opacity: 0.4; }
+  thead tr:nth-child(2) th .sa { font-size: var(--font-sort-arrow); margin-left: 1px; opacity: 0.4; }
   thead tr:nth-child(2) th.sorted .sa { opacity: 1; color: var(--gold-light); }
   th.al { text-align: left; padding-left: 0.5rem; }
 
@@ -196,13 +259,13 @@
   tbody tr.game-row:hover { background: #1a1730; }
 
   tbody td {
-    padding: 0.4rem 0.25rem; text-align: center; white-space: nowrap;
+    padding: 0.45rem 0.35rem; text-align: center; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis;
-    border-bottom: 1px solid #1a1730; font-size: 0.78rem;
+    border-bottom: 1px solid #1a1730; font-size: var(--font-table-cell);
   }
   td.al { text-align: left; padding-left: 0.5rem; }
   td.cn { color: var(--gold-light); font-weight: 600; }
-  td.ci { color: var(--text-dark); font-size: 0.7rem; }
+  td.ci { color: var(--text-dark); font-size: var(--font-table-cell-dim); }
 
   /* ---- Status icons ---- */
   .ic { color: var(--green); }
@@ -212,16 +275,16 @@
 
   /* ---- Completion bar ---- */
   .cb { display: flex; align-items: center; gap: 3px; justify-content: center; }
-  .cbar { width: 38px; height: 5px; background: #1a1830; border-radius: 3px; overflow: hidden; flex-shrink: 0; }
+  .cbar { width: var(--cbar-width); height: var(--cbar-height); background: #1a1830; border-radius: 3px; overflow: hidden; flex-shrink: 0; }
   .cfill { height: 100%; border-radius: 3px; }
-  .ctxt { font-size: 0.7rem; min-width: 26px; text-align: right; }
+  .ctxt { font-size: 0.82rem; min-width: 26px; text-align: right; }
 
   /* ---- Category % ---- */
   .kbar { width: 30px; height: 4px; background: #1a1830; border-radius: 2px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 2px; }
   .kfill { height: 100%; border-radius: 2px; }
 
   /* ---- Compliance badge ---- */
-  .badge { display: inline-block; padding: 0.12rem 0.35rem; border-radius: 4px; font-size: 0.7rem; font-weight: 700; }
+  .badge { display: inline-block; padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.8rem; font-weight: 700; }
   .badge-g { background: rgba(34,197,94,0.15); color: var(--green); }
   .badge-y { background: rgba(234,179,8,0.15); color: var(--yellow); }
   .badge-r { background: rgba(239,68,68,0.15); color: var(--red); }
@@ -373,6 +436,7 @@
   .hide-feat .feat-col { display: none; }
   .hide-comp .comp-col { display: none; }
   .hide-cat .cat-col { display: none; }
+  .hide-prog .prog-col { display: none; }
   .hide-track .track-col { display: none; }
 
   /* ---- Group toggle circles ---- */
@@ -398,6 +462,8 @@
   .gtog-feat:not(.off) { background: rgba(0,212,255,0.15); }
   .gtog-comp { border-color: var(--orange); color: var(--orange); }
   .gtog-comp:not(.off) { background: rgba(249,115,22,0.15); }
+  .gtog-prog { border-color: #e879f9; color: #e879f9; }
+  .gtog-prog:not(.off) { background: rgba(232,121,249,0.15); }
   .gtog-cat { border-color: var(--purple); color: var(--purple); }
   .gtog-cat:not(.off) { background: rgba(167,139,250,0.15); }
   .gtog-track { border-color: var(--green); color: var(--green); }
@@ -516,6 +582,58 @@
   }
   .toolbar .btn-matrix:hover { background: rgba(167,139,250,0.25); border-color: var(--purple); }
   .toolbar .btn-matrix.active { background: var(--purple); color: var(--bg); border-color: var(--purple); }
+
+  /* ---- Responsive: Large screens (G8 ultrawide 3440x1440+) ---- */
+  @media (min-width: 2560px) {
+    :root {
+      --font-base: 16px;
+      --font-table: 1.05rem;
+      --font-table-header-group: 0.88rem;
+      --font-table-header-col: 0.92rem;
+      --font-table-cell: 1.02rem;
+      --font-table-cell-dim: 0.9rem;
+      --font-stat-value: 2.4rem;
+      --font-stat-label: 0.92rem;
+      --font-chip: 0.9rem;
+      --font-toolbar-btn: 0.92rem;
+      --font-toolbar-input: 1rem;
+      --font-sort-arrow: 0.68rem;
+      --table-header-row2-top: 38px;
+      --cbar-width: 52px;
+      --cbar-height: 7px;
+    }
+    #summaryBar { max-width: 2800px; }
+    .toolbar { max-width: 3200px; }
+    .table-wrap { max-width: 3200px; }
+    .stat-box { padding: 0.85rem 1.4rem; }
+    thead tr:first-child th { padding: 0.5rem 0.5rem; }
+    thead tr:nth-child(2) th { padding: 0.5rem 0.45rem; }
+    tbody td { padding: 0.55rem 0.45rem; }
+  }
+
+  /* ---- Responsive: Standard 1080p screens (HP 24f etc.) ---- */
+  @media (max-width: 1920px) {
+    :root {
+      --font-base: 13px;
+      --font-table: 0.88rem;
+      --font-table-header-group: 0.72rem;
+      --font-table-header-col: 0.76rem;
+      --font-table-cell: 0.85rem;
+      --font-table-cell-dim: 0.78rem;
+      --font-stat-value: 1.6rem;
+      --font-stat-label: 0.76rem;
+      --font-chip: 0.78rem;
+      --font-toolbar-btn: 0.8rem;
+      --font-toolbar-input: 0.85rem;
+      --font-sort-arrow: 0.55rem;
+      --table-header-row2-top: 30px;
+      --cbar-width: 36px;
+      --cbar-height: 5px;
+    }
+    #summaryBar { padding: 0.5rem 1.2rem; }
+    .toolbar { padding: 0.5rem 1.2rem; }
+    .table-wrap { padding: 0 1.2rem 1.2rem; }
+  }
 </style>
 </head>
 <body>
@@ -527,36 +645,42 @@
   <div id="shell-left">
     <div id="shell-crystal" title="LUMINA">
       <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-        <path d="M50 8 L35 28 L20 18 L28 42 L18 52 L32 54 L30 70 L42 62 L50 75 L58 62 L70 70 L68 54 L82 52 L72 42 L80 18 L65 28 L50 8Z" fill="#d4af37" opacity="0.95"/>
-        <path d="M25 30 Q20 20 28 15 Q24 25 30 28Z" fill="#f0c850" opacity="0.8"/>
-        <path d="M75 30 Q80 20 72 15 Q76 25 70 28Z" fill="#f0c850" opacity="0.8"/>
-        <path d="M50 8 Q45 -2 50 -5 Q55 -2 50 8Z" fill="#f0c850" opacity="0.75"/>
-        <circle cx="40" cy="42" r="3" fill="#ff6030" opacity="0.95"/>
-        <circle cx="60" cy="42" r="3" fill="#ff6030" opacity="0.95"/>
-        <circle cx="40" cy="41.5" r="1.2" fill="#fff" opacity="0.9"/>
-        <circle cx="60" cy="41.5" r="1.2" fill="#fff" opacity="0.9"/>
-        <path d="M45 52 L50 58 L55 52" fill="none" stroke="#d4af37" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M50 8 L35 28 L20 18 L28 42 L18 52 L32 54 L30 70 L42 62 L50 75 L58 62 L70 70 L68 54 L82 52 L72 42 L80 18 L65 28 L50 8Z" fill="#4a90d9" opacity="0.95"/>
+        <path d="M25 30 Q20 20 28 15 Q24 25 30 28Z" fill="#6ab0ff" opacity="0.8"/>
+        <path d="M75 30 Q80 20 72 15 Q76 25 70 28Z" fill="#6ab0ff" opacity="0.8"/>
+        <path d="M50 8 Q45 -2 50 -5 Q55 -2 50 8Z" fill="#6ab0ff" opacity="0.75"/>
+        <path d="M45 52 L50 58 L55 52" fill="none" stroke="#4a90d9" stroke-width="1.5" stroke-linecap="round"/>
       </svg>
     </div>
     <h1 id="shell-title">LUMINA</h1>
     <nav id="mode-tabs">
-      <button class="mode-tab active" data-mode="lumina">Lumina</button>
-      <button class="mode-tab" data-mode="claude">Claude</button>
-      <button class="mode-tab" data-mode="hunyuan">Hunyuan</button>
-      <button class="mode-tab" data-mode="audio">Audio</button>
+      <button class="mode-tab active" data-mode="lumina">Lumina<span class="tab-detach" data-detach="lumina" title="Open in new window"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></span></button>
+      <button class="mode-tab" data-mode="pipeline">Pipeline<span class="tab-detach" data-detach="pipeline" title="Open in new window"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></span></button>
+      <button class="mode-tab" data-mode="claude">Claude Count<span class="tab-detach" data-detach="claude" title="Open in new window"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></span></button>
+      <button class="mode-tab" data-mode="hunyuan">Hunyuan<span class="tab-detach" data-detach="hunyuan" title="Open in new window"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></span></button>
+      <button class="mode-tab" data-mode="audio">Audio<span class="tab-detach" data-detach="audio" title="Open in new window"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></span></button>
+      <button class="mode-tab" data-mode="kanban">Kanban<span class="tab-detach" data-detach="kanban" title="Open in new window"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></span></button>
     </nav>
   </div>
   <div id="shell-center">
     <div id="pin-tray"></div>
   </div>
   <div id="shell-right">
+    <div id="shell-pipeline-summary"></div>
+    <button class="shell-btn" id="btn-screenshot" title="Screenshot to clipboard">
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="4" width="12" height="9" rx="1.5"/>
+        <circle cx="8" cy="8.5" r="2.5"/>
+        <rect x="5.5" y="2.5" width="5" height="2" rx="0.5"/>
+      </svg>
+    </button>
     <button class="shell-launcher" id="launch-claude-lumina" title="Launch Claude (Lumina)">
-      <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 1v14M1 8h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <span>Claude</span>
+      <svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" fill="none"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>
+      <span>Lumina</span>
     </button>
     <button class="shell-launcher" id="launch-claude-hunyuan" title="Launch Claude (ComfyUI / Hunyuan)">
-      <svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 14L8 2l6 12H2z" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"/></svg>
-      <span>Hunyuan</span>
+      <svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" fill="none"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>
+      <span>混元3D</span>
     </button>
   </div>
 </header>
@@ -590,6 +714,7 @@
     <span class="gt-label">Columns</span>
     <div class="gtog gtog-core" data-group="core" title="Core">C</div>
     <div class="gtog gtog-feat off" data-group="feat" title="Features">F</div>
+    <div class="gtog gtog-prog off" data-group="prog" title="Progress">G</div>
     <div class="gtog gtog-comp off" data-group="comp" title="Compliance">P</div>
     <div class="gtog gtog-cat off" data-group="cat" title="Categories">K</div>
     <div class="gtog gtog-track" data-group="track" title="Tracking">T</div>
@@ -597,22 +722,29 @@
   <button id="matrixBtn" class="btn-matrix">Package Matrix</button>
   <button id="runAllBtn">Run All Tests</button>
   <button id="refreshBtn" class="primary">Refresh</button>
+  <button id="dockToggleBtn" class="dock-toggle" title="Toggle dock panel">
+    <svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1" y="1" width="12" height="12" rx="1.5"/><line x1="8.5" y1="1" x2="8.5" y2="13"/><line x1="8.5" y1="5" x2="13" y2="5"/></svg>
+    Dock
+  </button>
 </div>
 
 <div class="matrix-section" id="matrixSection">
   <div id="matrixContent"></div>
 </div>
 
+<div class="dock-layout">
+<div class="dock-main">
 <div class="table-wrap">
   <table>
     <thead>
       <tr>
         <th colspan="6"></th>
-        <th class="gc core-col" colspan="5">Core</th>
+        <th class="gc core-col" colspan="6">Core</th>
         <th class="gf feat-col" colspan="6">Features</th>
+        <th class="gm prog-col" colspan="3" style="color:#e879f9;border-color:rgba(232,121,249,0.3)">Progress</th>
         <th class="gp comp-col" colspan="5">Compliance</th>
         <th class="gk cat-col" colspan="5">Categories</th>
-        <th class="gt track-col" colspan="2">Tracking</th>
+        <th class="gt track-col" colspan="4">Tracking</th>
       </tr>
       <tr id="sortRow">
         <th data-sort="index" style="width:26px">#</th>
@@ -623,6 +755,7 @@
         <th data-sort="lastUpdated" style="width:90px">Updated <span class="sa"></span></th>
         <th data-sort="engine" class="core-col" style="width:70px">Engine <span class="sa"></span></th>
         <th data-sort="phase" class="core-col" style="width:65px">Phase <span class="sa"></span></th>
+        <th data-sort="subphase" class="core-col" style="width:52px">Sub#</th>
         <th data-sort="completion" class="core-col" style="width:72px">Comp% <span class="sa"></span></th>
         <th data-sort="status" class="core-col" style="width:46px">Status</th>
         <th class="al core-col" style="width:80px">Next Step</th>
@@ -632,6 +765,9 @@
         <th data-sort="testingScripts" class="feat-col" style="width:42px">Tests</th>
         <th data-sort="documentationComplete" class="feat-col" style="width:42px">Docs</th>
         <th class="feat-col" style="width:46px">Assets</th>
+        <th class="al prog-col" style="width:130px">Goal</th>
+        <th class="al prog-col" style="width:120px">Task</th>
+        <th data-sort="workMode" class="prog-col" style="width:58px">Mode</th>
         <th data-sort="complianceScore" class="comp-col" style="width:46px">Score <span class="sa"></span></th>
         <th class="comp-col" style="width:40px">CL</th>
         <th class="comp-col" style="width:40px">Dir</th>
@@ -644,13 +780,24 @@
         <th class="cat-col" style="width:48px">Music</th>
         <th data-sort="lastEditFile" class="al track-col" style="width:110px">Last Edit <span class="sa"></span></th>
         <th class="al track-col" style="width:160px">Last Change</th>
+        <th data-sort="lastGameplay" class="track-col" style="width:80px">Gameplay</th>
+        <th data-sort="lastArt" class="track-col" style="width:80px">Art</th>
       </tr>
     </thead>
     <tbody id="tBody">
-      <tr><td colspan="29" class="loading">Loading game data...</td></tr>
+      <tr><td colspan="35" class="loading">Loading game data...</td></tr>
     </tbody>
   </table>
 </div>
+</div><!-- /dock-main -->
+
+<div id="dockPanel" class="dock-panel">
+  <div class="dock-resize-handle" id="dockResizeHandle"></div>
+  <div class="dock-slot" id="dockSlot0">
+    <div class="dock-slot-empty"><button class="dock-add-btn" data-slot="0">+ Add Module</button></div>
+  </div>
+</div>
+</div><!-- /dock-layout -->
 
 <div id="toast"></div>
 
@@ -670,12 +817,21 @@
 
 </div><!-- /mode-lumina -->
 
+<!-- MODE: PIPELINE -->
+<div id="mode-pipeline" class="mode-content">
+  <div class="mode-empty-state">
+    <div class="mode-empty-icon">&#9881;</div>
+    <h2>Asset Pipeline</h2>
+    <p>3D asset production kanban board</p>
+  </div>
+</div>
+
 <!-- MODE: CLAUDE -->
 <div id="mode-claude" class="mode-content">
   <div class="mode-empty-state">
     <div class="mode-empty-icon">&#9670;</div>
-    <h2>Claude Sessions</h2>
-    <p>Lumina-scoped ClaudeCount view</p>
+    <h2>Claude Count</h2>
+    <p>Live AI agent monitoring &amp; orchestration</p>
   </div>
 </div>
 
@@ -697,7 +853,19 @@
   </div>
 </div>
 
+<!-- MODE: KANBAN -->
+<div id="mode-kanban" class="mode-content">
+  <div class="mode-empty-state">
+    <div class="mode-empty-icon">&#9638;</div>
+    <h2>Asset Kanban</h2>
+    <p>Drag-and-drop asset pipeline board</p>
+  </div>
+</div>
+
 <!-- Tab modules -->
+<script src="js/html2canvas.min.js"></script>
+<script src="js/pipeline-tab.js"></script>
+<script src="js/concept-reviewer.js"></script>
 <script src="js/claude-tab.js"></script>
 <script src="js/hunyuan-tab.js"></script>
 <script src="js/audio-tab.js"></script>
@@ -729,7 +897,7 @@
       return data;
     }).catch(function(err) {
       console.error('[Dashboard] Fetch failed:', err);
-      tbody.innerHTML = '<tr><td colspan="29" style="text-align:center;padding:2rem;color:var(--red)">Failed to load games. Is the server running on this port?</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="35" style="text-align:center;padding:2rem;color:var(--red)">Failed to load games. Is the server running on this port?</td></tr>';
       return [];
     });
   }
@@ -844,6 +1012,26 @@
     if (!msg) return '<span class="iu">\u2014</span>';
     var short = msg.length > 28 ? msg.substring(0, 26) + '\u2026' : msg;
     return '<span style="font-size:0.66rem;color:var(--text-dim)" title="' + esc(msg) + '">' + esc(short) + '</span>';
+  }
+
+  function fmtDateOnly(d) {
+    if (!d) return '<span class="iu">\u2014</span>';
+    var dt = new Date(d);
+    if (isNaN(dt.getTime())) return '<span class="iu">\u2014</span>';
+    var now = Date.now();
+    var days = Math.floor((now - dt.getTime()) / 86400000);
+    var c = days <= 14 ? 'dg' : days <= 60 ? 'dy' : 'dr';
+    var mo = dt.getMonth() + 1;
+    var dy = dt.getDate();
+    return '<span class="' + c + '" title="' + d + '">' + mo + '/' + dy + '</span>';
+  }
+
+  function fmtWorkMode(mode) {
+    if (!mode) return '<span class="iu">\u2014</span>';
+    var m = mode.toLowerCase();
+    var c = m === 'in_progress' || m === 'active' ? 'dg' : m === 'feature' ? 'dy' : m === 'complete' || m === 'done' ? 'dg' : '';
+    var label = mode.length > 10 ? mode.substring(0, 8) + '\u2026' : mode;
+    return '<span class="' + c + '" style="font-size:0.72rem" title="' + esc(mode) + '">' + esc(label) + '</span>';
   }
 
   function assetBadge(g) {
@@ -978,7 +1166,7 @@
   function renderTable(games) {
     gcEl.textContent = games.length + ' game' + (games.length !== 1 ? 's' : '');
     if (!games.length) {
-      tbody.innerHTML = '<tr><td colspan="29" style="text-align:center;padding:2rem;color:var(--text-dark)">No games match your filters.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="35" style="text-align:center;padding:2rem;color:var(--text-dark)">No games match your filters.</td></tr>';
       return;
     }
     var h = '';
@@ -1006,6 +1194,7 @@
       /* Core */
       h += '<td class="core-col ' + engCls(g.engineType) + '">' + esc(g.engine) + '</td>';
       h += '<td class="core-col ' + phsCls(g.phase) + '">' + esc(g.phase) + '</td>';
+      h += '<td class="core-col ci">' + (g.subphase != null ? g.subphase : '<span style="color:var(--text-dark)">\u2014</span>') + '</td>';
       h += '<td class="core-col">' + compBar(g.completion || 0) + '</td>';
       h += '<td class="core-col"><span class="sa-' + g.status + '">' + esc(g.status) + '</span></td>';
       h += '<td class="al core-col" style="font-size:0.68rem;color:var(--text-dim)">' + nextStep(g) + '</td>';
@@ -1016,6 +1205,10 @@
       h += '<td class="feat-col">' + triIcon(f.testingScripts) + '</td>';
       h += '<td class="feat-col">' + triIcon(f.documentationComplete) + '</td>';
       h += '<td class="feat-col">' + assetBadge(g) + '</td>';
+      /* Progress */
+      h += '<td class="al prog-col" style="font-size:0.68rem;color:var(--text-dim);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(g.currentGoal || '') + '">' + esc(g.currentGoal || '\u2014') + '</td>';
+      h += '<td class="al prog-col" style="font-size:0.68rem;color:var(--text-dim);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(g.currentTask || '') + '">' + esc(g.currentTask || '\u2014') + '</td>';
+      h += '<td class="prog-col">' + fmtWorkMode(g.workMode) + '</td>';
       /* Compliance */
       h += '<td class="comp-col">' + cBadge(c.complianceScore || 0, c.complianceTotal || 8) + '</td>';
       h += '<td class="comp-col">' + boolIcon(c.hasClaudeMd) + '</td>';
@@ -1031,6 +1224,8 @@
       /* Tracking */
       h += '<td class="al track-col">' + fmtEditFile(dt.lastCodeFile) + '</td>';
       h += '<td class="al track-col">' + fmtCommitMsg(dt.lastCommitMsg) + '</td>';
+      h += '<td class="track-col">' + fmtDateOnly(dt.lastGameplayUpdate) + '</td>';
+      h += '<td class="track-col">' + fmtDateOnly(dt.lastArtUpdate) + '</td>';
       h += '</tr>';
 
       if (ex) h += buildExpand(g);
@@ -1046,7 +1241,7 @@
     var tech = g.tech || {};
     var ts = g.testingStatus || {};
 
-    var h = '<tr class="expand-row"><td colspan="29"><div class="ex-content">';
+    var h = '<tr class="expand-row"><td colspan="35"><div class="ex-content">';
 
     /* Art panel */
     h += buildArtPanel(g);
@@ -1173,6 +1368,10 @@
       case 'status': return g.status || '';
       case 'complianceScore': return d.compliance ? d.compliance.complianceScore : 0;
       case 'lastUpdated': return d.dates && d.dates.lastCodeUpdate ? d.dates.lastCodeUpdate : '';
+      case 'subphase': return g.subphase != null ? g.subphase : -1;
+      case 'workMode': return (g.workMode || '').toLowerCase();
+      case 'lastGameplay': return d.dates && d.dates.lastGameplayUpdate ? d.dates.lastGameplayUpdate : '';
+      case 'lastArt': return d.dates && d.dates.lastArtUpdate ? d.dates.lastArtUpdate : '';
       case 'lastEditFile': return d.dates && d.dates.lastCodeFile ? d.dates.lastCodeFile.toLowerCase() : 'zzz';
       case 'controllerSupport':
       case 'firstVisualUpgrade':
@@ -1328,6 +1527,7 @@
   // Categories, Features, Compliance hidden by default
   tableWrap.classList.add('hide-cat');
   tableWrap.classList.add('hide-feat');
+  tableWrap.classList.add('hide-prog');
   tableWrap.classList.add('hide-comp');
 
   var gtogs = document.querySelectorAll('.gtog');
@@ -1393,7 +1593,7 @@
 
   /* ---- Refresh ---- */
   document.getElementById('refreshBtn').addEventListener('click', function() {
-    tbody.innerHTML = '<tr><td colspan="29" class="loading">Refreshing...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="35" class="loading">Refreshing...</td></tr>';
     loadData().then(function(games) { allGames = games; filterAndRender(); });
   });
 
@@ -1453,6 +1653,7 @@
     t.className = (type || 'info') + ' show';
     setTimeout(function() { t.classList.remove('show'); }, 4000);
   }
+  window.showToast = showToast;
 
   /* ---- Package Modal ---- */
   var pkgModalEl = document.getElementById('pkgModal');
@@ -1599,37 +1800,631 @@
     filterAndRender();
     updateSortUI();
     initColumnResize();
+    initDockPanel();
+    initColumnContextMenu();
   }).catch(function(err) {
     console.error('[Dashboard] Init error:', err);
   });
+
+  /* ============================================================
+     DOCK PANEL — Slot modules into the right side of dashboard
+     ============================================================ */
+  function initDockPanel() {
+    var dockPanel = document.getElementById('dockPanel');
+    var dockToggle = document.getElementById('dockToggleBtn');
+    var dockResize = document.getElementById('dockResizeHandle');
+    if (!dockPanel || !dockToggle) return;
+
+    var dockSlots = []; // { mode, iframe } per occupied slot
+    var maxSlots = 3;
+    var DOCK_MODES = ['pipeline', 'claude', 'hunyuan', 'audio', 'kanban'];
+
+    // Restore saved dock width
+    var savedWidth = localStorage.getItem('lumina-dock-width');
+    if (savedWidth) dockPanel.style.width = savedWidth + 'px';
+
+    // Toggle dock panel
+    dockToggle.addEventListener('click', function() {
+      dockPanel.classList.toggle('open');
+      dockToggle.classList.toggle('active', dockPanel.classList.contains('open'));
+    });
+
+    // Resize handle
+    var resizing = false;
+    dockResize.addEventListener('mousedown', function(e) {
+      e.preventDefault();
+      resizing = true;
+      dockResize.classList.add('active');
+      var startX = e.clientX;
+      var startW = dockPanel.offsetWidth;
+      function onMove(e2) {
+        var diff = startX - e2.clientX;
+        var newW = Math.max(280, Math.min(window.innerWidth * 0.6, startW + diff));
+        dockPanel.style.width = newW + 'px';
+      }
+      function onUp() {
+        resizing = false;
+        dockResize.classList.remove('active');
+        localStorage.setItem('lumina-dock-width', dockPanel.offsetWidth);
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+      }
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+
+    // Build slot HTML
+    function renderSlots() {
+      var html = '<div class="dock-resize-handle" id="dockResizeHandle"></div>';
+      for (var i = 0; i < dockSlots.length; i++) {
+        var s = dockSlots[i];
+        html += '<div class="dock-slot" data-slot-idx="' + i + '">' +
+          '<div class="dock-slot-header">' +
+          '<span class="dock-slot-title">' + s.mode.toUpperCase() + '</span>' +
+          '<button class="dock-slot-btn" data-action="popout" data-idx="' + i + '" title="Pop out to window">' +
+          '<svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>' +
+          '</button>' +
+          '<button class="dock-slot-btn close-btn" data-action="close" data-idx="' + i + '" title="Close">&times;</button>' +
+          '</div>' +
+          '<div class="dock-slot-content">' +
+          '<iframe src="lumina%20dashboard.html?detach=' + s.mode + '&docked=true"></iframe>' +
+          '</div>' +
+          '</div>';
+      }
+      // Add empty slot if room
+      if (dockSlots.length < maxSlots) {
+        html += '<div class="dock-slot" data-slot-idx="' + dockSlots.length + '">' +
+          '<div class="dock-slot-empty"><button class="dock-add-btn" data-slot="' + dockSlots.length + '">+ Add Module</button></div>' +
+          '</div>';
+      }
+      dockPanel.innerHTML = html;
+      wireSlotEvents();
+      // Re-wire resize handle
+      var newHandle = dockPanel.querySelector('.dock-resize-handle');
+      if (newHandle) {
+        newHandle.addEventListener('mousedown', function(e) {
+          dockResize.dispatchEvent(new MouseEvent('mousedown', e));
+        });
+      }
+    }
+
+    function wireSlotEvents() {
+      // Close / Popout buttons
+      dockPanel.querySelectorAll('.dock-slot-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          var idx = parseInt(btn.dataset.idx);
+          var action = btn.dataset.action;
+          if (action === 'close') {
+            dockSlots.splice(idx, 1);
+            renderSlots();
+            if (dockSlots.length === 0) {
+              dockPanel.classList.remove('open');
+              dockToggle.classList.remove('active');
+            }
+          } else if (action === 'popout') {
+            var mode = dockSlots[idx].mode;
+            dockSlots.splice(idx, 1);
+            renderSlots();
+            window.open('lumina%20dashboard.html?detach=' + mode, 'lumina-detach-' + mode, 'width=1200,height=800');
+            if (dockSlots.length === 0) {
+              dockPanel.classList.remove('open');
+              dockToggle.classList.remove('active');
+            }
+          }
+        });
+      });
+      // Add buttons
+      dockPanel.querySelectorAll('.dock-add-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+          showDockMenu(btn, parseInt(btn.dataset.slot));
+        });
+      });
+    }
+
+    function showDockMenu(anchor, slotIdx) {
+      // Remove existing menu
+      var old = document.querySelector('.dock-menu');
+      if (old) old.remove();
+      var menu = document.createElement('div');
+      menu.className = 'dock-menu';
+      var usedModes = dockSlots.map(function(s) { return s.mode; });
+      var available = DOCK_MODES.filter(function(m) { return usedModes.indexOf(m) === -1; });
+      if (available.length === 0) {
+        menu.innerHTML = '<div class="dock-menu-item" style="color:#6a6450;cursor:default">All modules docked</div>';
+      } else {
+        for (var i = 0; i < available.length; i++) {
+          var item = document.createElement('button');
+          item.className = 'dock-menu-item';
+          item.textContent = available[i].charAt(0).toUpperCase() + available[i].slice(1);
+          item.dataset.mode = available[i];
+          item.addEventListener('click', function() {
+            var mode = this.dataset.mode;
+            dockSlots.push({ mode: mode });
+            menu.remove();
+            renderSlots();
+          });
+          menu.appendChild(item);
+        }
+      }
+      anchor.parentElement.appendChild(menu);
+      // Close on outside click
+      setTimeout(function() {
+        document.addEventListener('click', function closer(e2) {
+          if (!menu.contains(e2.target)) { menu.remove(); document.removeEventListener('click', closer); }
+        });
+      }, 0);
+    }
+
+    // Expose dock function for tab detach icons
+    window.luminaDockTab = function(mode) {
+      if (dockSlots.length >= maxSlots) return false;
+      var usedModes = dockSlots.map(function(s) { return s.mode; });
+      if (usedModes.indexOf(mode) !== -1) return false;
+      dockSlots.push({ mode: mode });
+      dockPanel.classList.add('open');
+      dockToggle.classList.add('active');
+      renderSlots();
+      return true;
+    };
+
+    // Initial render
+    renderSlots();
+  }
+
+  /* ============================================================
+     COLUMN CONTEXT MENU — Right-click to hide, shift-click range
+     ============================================================ */
+  function initColumnContextMenu() {
+    var sortRow = document.getElementById('sortRow');
+    if (!sortRow) return;
+    var headerCells = Array.from(sortRow.children);
+    var hiddenCols = new Set();
+    var rangeStart = -1;
+    var styleEl = document.createElement('style');
+    styleEl.id = 'col-hide-style';
+    document.head.appendChild(styleEl);
+
+    // Restore hidden columns from localStorage
+    try {
+      var saved = JSON.parse(localStorage.getItem('lumina-hidden-cols') || '[]');
+      saved.forEach(function(idx) { hiddenCols.add(idx); });
+      applyHiddenCols();
+    } catch(e) {}
+
+    function saveHiddenCols() {
+      localStorage.setItem('lumina-hidden-cols', JSON.stringify(Array.from(hiddenCols)));
+    }
+
+    function applyHiddenCols() {
+      // Build CSS rules for hidden columns (1-indexed for nth-child)
+      var rules = '';
+      hiddenCols.forEach(function(idx) {
+        var n = idx + 1;
+        rules += 'thead tr:nth-child(2) th:nth-child(' + n + '), tbody td:nth-child(' + n + ') { display: none; }\n';
+      });
+      styleEl.textContent = rules;
+      // Update group header colspans
+      updateGroupColspans();
+    }
+
+    function updateGroupColspans() {
+      var groupRow = sortRow.previousElementSibling;
+      if (!groupRow) return;
+      // Define column ranges for each group (0-indexed in headerCells)
+      var groups = [
+        { start: 0, end: 5, th: 0 },    // static cols (colspan=6)
+        { start: 6, end: 11, th: 1 },   // core-col (colspan=6)
+        { start: 12, end: 17, th: 2 },  // feat-col (colspan=6)
+        { start: 18, end: 20, th: 3 },  // prog-col (colspan=3)
+        { start: 21, end: 25, th: 4 },  // comp-col (colspan=5)
+        { start: 26, end: 30, th: 5 },  // cat-col (colspan=5)
+        { start: 31, end: 34, th: 6 },  // track-col (colspan=4)
+      ];
+      var groupThs = groupRow.children;
+      for (var g = 0; g < groups.length; g++) {
+        var grp = groups[g];
+        if (grp.th >= groupThs.length) continue;
+        var visible = 0;
+        for (var c = grp.start; c <= grp.end; c++) {
+          if (!hiddenCols.has(c)) visible++;
+        }
+        groupThs[grp.th].colSpan = Math.max(1, visible);
+        groupThs[grp.th].style.display = visible === 0 ? 'none' : '';
+      }
+    }
+
+    // Shift-click for range selection
+    sortRow.addEventListener('click', function(e) {
+      if (!e.shiftKey) { clearRangeSelection(); return; }
+      var th = e.target.closest('th');
+      if (!th) return;
+      var idx = headerCells.indexOf(th);
+      if (idx < 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (rangeStart < 0) {
+        rangeStart = idx;
+        th.classList.add('col-range-selected');
+        // Also highlight column data cells
+        highlightColumnRange(idx, idx);
+      } else {
+        var start = Math.min(rangeStart, idx);
+        var end = Math.max(rangeStart, idx);
+        clearRangeHighlight();
+        highlightColumnRange(start, end);
+      }
+    }, true);
+
+    function highlightColumnRange(start, end) {
+      // Highlight header cells
+      for (var i = start; i <= end; i++) {
+        if (headerCells[i]) headerCells[i].classList.add('col-range-selected');
+      }
+      // Highlight data cells
+      var rows = document.querySelectorAll('#tBody tr');
+      rows.forEach(function(row) {
+        var cells = row.children;
+        for (var i = start; i <= end && i < cells.length; i++) {
+          cells[i].classList.add('col-range-selected');
+        }
+      });
+    }
+
+    function clearRangeHighlight() {
+      document.querySelectorAll('.col-range-selected').forEach(function(el) {
+        el.classList.remove('col-range-selected');
+      });
+    }
+
+    function clearRangeSelection() {
+      rangeStart = -1;
+      clearRangeHighlight();
+    }
+
+    // Right-click context menu
+    sortRow.addEventListener('contextmenu', function(e) {
+      var th = e.target.closest('th');
+      if (!th) return;
+      e.preventDefault();
+      var idx = headerCells.indexOf(th);
+      if (idx < 0) return;
+
+      // Remove existing context menu
+      var old = document.querySelector('.col-ctx-menu');
+      if (old) old.remove();
+
+      var menu = document.createElement('div');
+      menu.className = 'col-ctx-menu';
+      menu.style.left = e.clientX + 'px';
+      menu.style.top = e.clientY + 'px';
+
+      // Check if there's a range selection
+      var selectedCols = [];
+      var selectedThs = sortRow.querySelectorAll('.col-range-selected');
+      selectedThs.forEach(function(selTh) {
+        var si = headerCells.indexOf(selTh);
+        if (si >= 0) selectedCols.push(si);
+      });
+
+      if (selectedCols.length > 1) {
+        // Range selection mode
+        var hideRange = document.createElement('button');
+        hideRange.className = 'col-ctx-item';
+        hideRange.textContent = 'Hide ' + selectedCols.length + ' selected columns';
+        hideRange.addEventListener('click', function() {
+          selectedCols.forEach(function(ci) { hiddenCols.add(ci); });
+          applyHiddenCols();
+          saveHiddenCols();
+          clearRangeSelection();
+          menu.remove();
+        });
+        menu.appendChild(hideRange);
+      } else {
+        // Single column mode
+        var colName = th.textContent.replace(/[▲▼]/g, '').trim() || 'Column ' + (idx + 1);
+        var hideCol = document.createElement('button');
+        hideCol.className = 'col-ctx-item';
+        hideCol.textContent = 'Hide "' + colName + '"';
+        hideCol.addEventListener('click', function() {
+          hiddenCols.add(idx);
+          applyHiddenCols();
+          saveHiddenCols();
+          clearRangeSelection();
+          menu.remove();
+        });
+        menu.appendChild(hideCol);
+      }
+
+      // Show all hidden columns option
+      if (hiddenCols.size > 0) {
+        var sep = document.createElement('div');
+        sep.className = 'col-ctx-sep';
+        menu.appendChild(sep);
+        var showAll = document.createElement('button');
+        showAll.className = 'col-ctx-item';
+        showAll.textContent = 'Show all hidden columns (' + hiddenCols.size + ')';
+        showAll.addEventListener('click', function() {
+          hiddenCols.clear();
+          applyHiddenCols();
+          saveHiddenCols();
+          clearRangeSelection();
+          menu.remove();
+        });
+        menu.appendChild(showAll);
+      }
+
+      document.body.appendChild(menu);
+
+      // Keep menu in viewport
+      var rect = menu.getBoundingClientRect();
+      if (rect.right > window.innerWidth) menu.style.left = (window.innerWidth - rect.width - 4) + 'px';
+      if (rect.bottom > window.innerHeight) menu.style.top = (window.innerHeight - rect.height - 4) + 'px';
+
+      // Close on outside click
+      setTimeout(function() {
+        document.addEventListener('click', function closer(e2) {
+          if (!menu.contains(e2.target)) { menu.remove(); document.removeEventListener('click', closer); }
+        });
+      }, 0);
+    });
+
+    // Close context menu on scroll
+    document.querySelector('.table-wrap').addEventListener('scroll', function() {
+      var old = document.querySelector('.col-ctx-menu');
+      if (old) old.remove();
+    });
+  }
+
 })();
 </script>
 
 <script>
-/* ---- App Shell: Mode switching, Pin tray, Launchers ---- */
+/* ---- App Shell: Mode switching, Pin tray, Launchers, Detach ---- */
 (function() {
+  var urlParams = new URLSearchParams(window.location.search);
+  var detachedMode = urlParams.get('detach');
+  var isDetachedWindow = !!detachedMode;
+  var detachedWindows = {};
+  var channel = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('lumina-tabs') : null;
+
+  var isDocked = urlParams.get('docked') === 'true';
+
+  // ---- Detached/Docked window setup ----
+  if (isDetachedWindow) {
+    var appShell = document.getElementById('app-shell');
+    if (isDocked) {
+      // Docked in iframe — hide header entirely
+      if (appShell) appShell.style.display = 'none';
+      document.body.style.background = '#0a0a12';
+    } else if (appShell) {
+      var crystalSvg = document.getElementById('shell-crystal');
+      var crystalHtml = crystalSvg ? crystalSvg.outerHTML : '';
+      appShell.innerHTML = '<div class="detached-header">' +
+        crystalHtml +
+        '<span class="detached-title">' + detachedMode.toUpperCase() + '</span>' +
+        '</div>';
+      appShell.style.height = '36px';
+      appShell.style.padding = '0';
+      appShell.style.display = 'block';
+    }
+    // Show only the target mode content
+    document.querySelectorAll('.mode-content').forEach(function(el) {
+      el.classList.toggle('active', el.id === 'mode-' + detachedMode);
+    });
+    var modeLabel = detachedMode.charAt(0).toUpperCase() + detachedMode.slice(1);
+    document.title = modeLabel + ' \u2014 LUMINA';
+    // Notify parent on close
+    if (channel) {
+      window.addEventListener('beforeunload', function() {
+        channel.postMessage({ type: 'tab-reattached', mode: detachedMode });
+      });
+    }
+  }
+
+  // ---- Parent window: listen for reattach ----
+  if (!isDetachedWindow && channel) {
+    channel.addEventListener('message', function(ev) {
+      if (ev.data && ev.data.type === 'tab-reattached') {
+        var mode = ev.data.mode;
+        var tab = document.querySelector('.mode-tab[data-mode="' + mode + '"]');
+        if (tab) tab.classList.remove('detached');
+        delete detachedWindows[mode];
+      }
+    });
+    // Fallback poll for closed windows
+    setInterval(function() {
+      for (var mode in detachedWindows) {
+        if (detachedWindows[mode] && detachedWindows[mode].closed) {
+          var tab = document.querySelector('.mode-tab[data-mode="' + mode + '"]');
+          if (tab) tab.classList.remove('detached');
+          delete detachedWindows[mode];
+        }
+      }
+    }, 2000);
+  }
+
   var currentMode = 'lumina';
+
+  // Skip tab switching and detach setup in detached windows
+  if (isDetachedWindow) {
+    // Only continue to init the relevant tab module below
+  } else {
 
   // Mode tabs
   document.querySelectorAll('.mode-tab').forEach(function(tab) {
     tab.addEventListener('click', function() {
+      if (tab.classList.contains('detached')) return;
       if (tab.dataset.mode === currentMode) return;
+
+      // If leaving pipeline tab, move HunYuan content back to standalone container
+      if (currentMode === 'pipeline') {
+        var plHy = document.getElementById('pl-hunyuan-container');
+        var stdHy = document.getElementById('mode-hunyuan');
+        if (plHy && stdHy && plHy.children.length > 0) {
+          while (plHy.firstChild) stdHy.appendChild(plHy.firstChild);
+        }
+      }
+
       currentMode = tab.dataset.mode;
       document.querySelectorAll('.mode-tab').forEach(function(t) { t.classList.toggle('active', t.dataset.mode === currentMode); });
       document.querySelectorAll('.mode-content').forEach(function(el) { el.classList.toggle('active', el.id === 'mode-' + currentMode); });
+
+      // If switching to standalone hunyuan tab, trigger resize for Three.js
+      if (currentMode === 'hunyuan') {
+        setTimeout(function() { window.dispatchEvent(new Event('resize')); }, 100);
+      }
+      // Clear shell pipeline summary (summary is now inline via toggle button)
+      var shellSummary = document.getElementById('shell-pipeline-summary');
+      if (shellSummary) shellSummary.innerHTML = '';
     });
   });
 
-  // Init tab modules
-  if (typeof ClaudeTab !== 'undefined') ClaudeTab.init();
-  if (typeof HunyuanTab !== 'undefined') HunyuanTab.init();
-  if (typeof AudioTab !== 'undefined') AudioTab.init();
+  // Detach/Dock tab click handlers — show dropdown menu
+  document.querySelectorAll('.tab-detach').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      e.preventDefault();
+      var mode = btn.dataset.detach;
+      if (!mode) return;
+
+      // Remove existing menu
+      var old = document.querySelector('.dock-menu');
+      if (old) old.remove();
+
+      var menu = document.createElement('div');
+      menu.className = 'dock-menu';
+      menu.style.position = 'fixed';
+      var rect = btn.getBoundingClientRect();
+      menu.style.left = rect.left + 'px';
+      menu.style.top = (rect.bottom + 4) + 'px';
+
+      // Dock Right option (only for non-lumina tabs)
+      if (mode !== 'lumina' && typeof window.luminaDockTab === 'function') {
+        var dockItem = document.createElement('button');
+        dockItem.className = 'dock-menu-item';
+        dockItem.textContent = 'Dock Right';
+        dockItem.addEventListener('click', function() {
+          menu.remove();
+          window.luminaDockTab(mode);
+        });
+        menu.appendChild(dockItem);
+      }
+
+      // New Window option
+      var winItem = document.createElement('button');
+      winItem.className = 'dock-menu-item';
+      winItem.textContent = 'New Window';
+      winItem.addEventListener('click', function() {
+        menu.remove();
+        var w = window.open(
+          'lumina%20dashboard.html?detach=' + mode,
+          'lumina-detach-' + mode,
+          'width=1200,height=800'
+        );
+        if (w) {
+          var tab = document.querySelector('.mode-tab[data-mode="' + mode + '"]');
+          if (tab) tab.classList.add('detached');
+          detachedWindows[mode] = w;
+          if (currentMode === mode) {
+            var fallback = document.querySelector('.mode-tab[data-mode="lumina"]:not(.detached)') ||
+                           document.querySelector('.mode-tab:not(.detached)');
+            if (fallback) fallback.click();
+          }
+        }
+      });
+      menu.appendChild(winItem);
+
+      document.body.appendChild(menu);
+
+      // Keep menu in viewport
+      var mRect = menu.getBoundingClientRect();
+      if (mRect.right > window.innerWidth) menu.style.left = (window.innerWidth - mRect.width - 4) + 'px';
+      if (mRect.bottom > window.innerHeight) menu.style.top = (rect.top - mRect.height - 4) + 'px';
+
+      // Close on outside click
+      setTimeout(function() {
+        document.addEventListener('click', function closer(e2) {
+          if (!menu.contains(e2.target)) { menu.remove(); document.removeEventListener('click', closer); }
+        });
+      }, 0);
+    });
+  });
+
+  } // end else (not detached window)
+
+  // Init tab modules (gated for detached windows)
+  if (!isDetachedWindow || detachedMode === 'lumina') {
+    // Lumina main dashboard inits from the first IIFE automatically
+  }
+  if (!isDetachedWindow || detachedMode === 'pipeline' || detachedMode === 'kanban') {
+    if (typeof PipelineTab !== 'undefined') PipelineTab.init();
+    if (typeof PipelineTab !== 'undefined') PipelineTab.initKanban();
+  }
+  if (!isDetachedWindow || detachedMode === 'claude') {
+    if (typeof ClaudeTab !== 'undefined') ClaudeTab.init();
+  }
+  if (!isDetachedWindow || detachedMode === 'hunyuan') {
+    if (typeof HunyuanTab !== 'undefined') HunyuanTab.init();
+  }
+  if (!isDetachedWindow || detachedMode === 'audio') {
+    if (typeof AudioTab !== 'undefined') AudioTab.init();
+  }
 
   // Launchers
   var launchLumina = document.getElementById('launch-claude-lumina');
   if (launchLumina) launchLumina.addEventListener('click', function() { fetch('/api/claude/lumina', { method: 'POST' }).catch(function(){}); });
   var launchHunyuan = document.getElementById('launch-claude-hunyuan');
   if (launchHunyuan) launchHunyuan.addEventListener('click', function() { fetch('/api/claude/hunyuan', { method: 'POST' }).catch(function(){}); });
+
+  // Screenshot button
+  var screenshotBtn = document.getElementById('btn-screenshot');
+  if (screenshotBtn) {
+    screenshotBtn.addEventListener('click', function() {
+      if (typeof html2canvas === 'undefined') {
+        if (typeof showToast === 'function') showToast('Screenshot library not loaded', 'error');
+        return;
+      }
+      screenshotBtn.classList.add('capturing');
+      html2canvas(document.body, {
+        backgroundColor: '#0a0a12',
+        scale: window.devicePixelRatio || 1,
+        useCORS: true,
+        logging: false
+      }).then(function(canvas) {
+        canvas.toBlob(function(blob) {
+          if (!blob) {
+            if (typeof showToast === 'function') showToast('Screenshot failed', 'error');
+            return;
+          }
+          if (navigator.clipboard && navigator.clipboard.write) {
+            navigator.clipboard.write([
+              new ClipboardItem({ 'image/png': blob })
+            ]).then(function() {
+              if (typeof showToast === 'function') showToast('Screenshot copied to clipboard', 'success');
+            }).catch(function(err) {
+              // Fallback: download as file
+              var a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = 'lumina-screenshot-' + Date.now() + '.png';
+              a.click();
+              if (typeof showToast === 'function') showToast('Screenshot saved as file', 'info');
+            });
+          } else {
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'lumina-screenshot-' + Date.now() + '.png';
+            a.click();
+            if (typeof showToast === 'function') showToast('Screenshot saved as file', 'info');
+          }
+        }, 'image/png');
+      }).catch(function(err) {
+        if (typeof showToast === 'function') showToast('Screenshot error: ' + err.message, 'error');
+      }).finally(function() {
+        screenshotBtn.classList.remove('capturing');
+      });
+    });
+  }
 
   // Pin tray
   var pinnedGames = [];

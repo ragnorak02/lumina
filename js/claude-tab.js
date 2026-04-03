@@ -1,97 +1,50 @@
 /* ============================================================
-   claude-tab.js — Claude Sessions tab for LUMINA
-   Mock/design-forward layout with fake session data.
+   claude-tab.js — Claude Count tab for LUMINA
+   Grid workspace with live chat panels, Kanban board,
+   mobile linking, and JSONL conversation viewer.
    Self-contained module: renders into #mode-claude.
    ============================================================ */
 
 var ClaudeTab = (function () {
     'use strict';
 
-    /* ---- Mock Data ---- */
-    var SESSIONS = [
-        {
-            id: 'ses-001',
-            name: 'Lumina Dashboard',
-            path: 'Z:\\Development\\lumina',
-            model: 'claude-opus-4-6',
-            tokens: 51000,
-            contextMax: 1000000,
-            status: 'active',
-            started: '2026-03-15T08:12:00Z',
-            lastActivity: '2026-03-15T14:47:00Z',
-            lastAction: 'Edited js/studio.js — renderToolbar refactor'
-        },
-        {
-            id: 'ses-002',
-            name: 'Project Ragnorak',
-            path: 'Z:\\Development\\lumina\\projectRagnorak',
-            model: 'claude-opus-4-6',
-            tokens: 234000,
-            contextMax: 1000000,
-            status: 'active',
-            started: '2026-03-15T06:30:00Z',
-            lastActivity: '2026-03-15T14:52:00Z',
-            lastAction: 'Implemented Phase 6 ATB gauge system'
-        },
-        {
-            id: 'ses-003',
-            name: 'Princess Yuna',
-            path: 'Z:\\Development\\lumina\\princessYuna',
-            model: 'claude-sonnet-4-6',
-            tokens: 12000,
-            contextMax: 200000,
-            status: 'idle',
-            started: '2026-03-15T10:05:00Z',
-            lastActivity: '2026-03-15T11:22:00Z',
-            lastAction: 'Fixed unicorn phase visual toggle'
-        },
-        {
-            id: 'ses-004',
-            name: 'Asset Pipeline',
-            path: 'Z:\\Development\\lumina',
-            model: 'claude-opus-4-6',
-            tokens: 89000,
-            contextMax: 1000000,
-            status: 'completed',
-            started: '2026-03-15T07:00:00Z',
-            lastActivity: '2026-03-15T09:48:00Z',
-            lastAction: 'Finished package matrix grid view'
-        },
-        {
-            id: 'ses-005',
-            name: 'Fishing Game',
-            path: 'Z:\\Development\\lumina\\fishing',
-            model: 'claude-haiku-4-5',
-            tokens: 5000,
-            contextMax: 200000,
-            status: 'completed',
-            started: '2026-03-14T22:15:00Z',
-            lastActivity: '2026-03-14T22:40:00Z',
-            lastAction: 'Scaffolded ship exploration scene'
-        }
-    ];
-
-    var SUMMARY = {
-        activeSessions: 2,
-        totalTokens: '847K',
-        pendingInput: 1,
-        completedToday: 7
-    };
-
     /* ---- State ---- */
-    var selectedSessionId = null;
+    var agents = [];
+    var tasks = [];
+    var selectedPid = null;
     var containerEl = null;
+    var eventSource = null;
+    var viewMode = localStorage.getItem('ct-view') || 'sessions';
+    var logEntries = [];
+    var logPid = null;
+    var mobileStatus = null;
+    var mobileToken = null;
+    var toastTimer = null;
 
-    /* ---- Helpers ---- */
+    /* Grid workspace state */
+    var gridPanels = JSON.parse(localStorage.getItem('ct-grid-panels') || '[]');
+    var gridLayout = localStorage.getItem('ct-grid-layout') || 'auto';
+    var sessionPickerOpen = true;
+    var panelLogs = {};
+    var panelAutoScroll = {};
+
+    /* ---- API Helpers ---- */
+    function apiFetch(path, opts) {
+        var options = opts || {};
+        if (options.body && typeof options.body === 'object') {
+            options.headers = options.headers || {};
+            options.headers['Content-Type'] = 'application/json';
+            options.body = JSON.stringify(options.body);
+        }
+        return fetch('/api/claude' + path, options).then(function (r) { return r.json(); });
+    }
+
     function escapeHtml(str) {
-        return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
+        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
     function formatTokens(n) {
+        if (!n) return '0';
         if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
         if (n >= 1000) return Math.round(n / 1000) + 'K';
         return String(n);
@@ -100,512 +53,587 @@ var ClaudeTab = (function () {
     function formatTime(iso) {
         if (!iso) return '--';
         var d = new Date(iso);
-        var h = d.getHours();
-        var m = d.getMinutes();
+        var h = d.getHours(), m = d.getMinutes();
         var ampm = h >= 12 ? 'PM' : 'AM';
         h = h % 12 || 12;
         return h + ':' + (m < 10 ? '0' : '') + m + ' ' + ampm;
     }
 
-    function statusColor(status) {
-        if (status === 'active') return '#22c55e';
-        if (status === 'idle') return '#eab308';
-        if (status === 'completed') return '#a78bfa';
-        if (status === 'error') return '#ef4444';
-        return '#6a6450';
+    function attentionColor(state) {
+        var map = { running: '#22c55e', active: '#22c55e', waiting_input: '#f0883e', waiting_permission: '#eab308', inactive: '#8b949e', idle: '#eab308', stalled: '#ef4444', ended: '#6a6450', terminated: '#6a6450', unknown: '#6a6450' };
+        return map[state] || '#6a6450';
     }
 
-    function statusLabel(status) {
-        return status.charAt(0).toUpperCase() + status.slice(1);
+    function attentionLabel(state) {
+        var map = { running: 'Running', active: 'Active', waiting_input: 'Needs Input', waiting_permission: 'Needs Approval', inactive: 'Idle', idle: 'Idle', stalled: 'Stalled', ended: 'Ended', terminated: 'Ended', unknown: 'Unknown' };
+        return map[state] || state || 'Unknown';
     }
 
-    function contextPercent(session) {
-        if (!session.contextMax || session.contextMax === 0) return 0;
-        return Math.min(100, Math.round((session.tokens / session.contextMax) * 100));
+    function contextPercent(a) {
+        if (!a.contextMax) return 0;
+        var used = a.contextUsed || a.tokens || 0;
+        return Math.min(100, Math.round((used / a.contextMax) * 100));
+    }
+
+    function contextBarColor(pct) {
+        if (pct < 50) return '#22c55e';
+        if (pct < 80) return '#d4af37';
+        return '#ef4444';
+    }
+
+    function shortModel(m) {
+        if (!m) return '';
+        if (m.includes('opus')) return 'opus';
+        if (m.includes('sonnet')) return 'sonnet';
+        if (m.includes('haiku')) return 'haiku';
+        return m.split('-').pop();
+    }
+
+    function showToast(msg, type) {
+        var existing = containerEl.querySelector('.ct-toast');
+        if (existing) existing.remove();
+        var toast = document.createElement('div');
+        toast.className = 'ct-toast ct-toast-' + (type || 'info');
+        toast.textContent = msg;
+        containerEl.appendChild(toast);
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toast.remove(); }, 3000);
+    }
+
+    function persistGrid() {
+        localStorage.setItem('ct-grid-panels', JSON.stringify(gridPanels));
+        localStorage.setItem('ct-grid-layout', gridLayout);
     }
 
     /* ============================================================
-       STYLES — injected once into <head>
+       STYLES
        ============================================================ */
     function injectStyles() {
         if (document.getElementById('claude-tab-styles')) return;
-        var style = document.createElement('style');
-        style.id = 'claude-tab-styles';
-        style.textContent =
-            /* Container */
-            '#claude-tab-root {' +
-                'display: flex;' +
-                'flex-direction: column;' +
-                'height: 100%;' +
-                'gap: 0;' +
-                'font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;' +
-                'color: #e0dcd0;' +
-            '}' +
+        var s = document.createElement('style');
+        s.id = 'claude-tab-styles';
+        s.textContent = [
+            '#claude-tab-root { display:flex; flex-direction:column; height:100%; font-family:"Segoe UI",Tahoma,Geneva,Verdana,sans-serif; color:#e0dcd0; }',
 
-            /* Summary Strip */
-            '.ct-summary-strip {' +
-                'display: flex;' +
-                'gap: 10px;' +
-                'padding: 10px 14px;' +
-                'border-bottom: 1px solid rgba(255,255,255,0.06);' +
-                'flex-shrink: 0;' +
-            '}' +
-            '.ct-stat-card {' +
-                'flex: 1;' +
-                'background: rgba(255,255,255,0.03);' +
-                'border: 1px solid rgba(255,255,255,0.06);' +
-                'border-radius: 6px;' +
-                'padding: 8px 12px;' +
-                'display: flex;' +
-                'flex-direction: column;' +
-                'gap: 2px;' +
-            '}' +
-            '.ct-stat-label {' +
-                'font-size: 0.6rem;' +
-                'text-transform: uppercase;' +
-                'letter-spacing: 0.08em;' +
-                'color: #6a6450;' +
-            '}' +
-            '.ct-stat-value {' +
-                'font-size: 1.1rem;' +
-                'font-weight: 600;' +
-                'color: #d4af37;' +
-            '}' +
+            /* Summary strip */
+            '.ct-summary-strip { display:flex; gap:10px; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.06); flex-shrink:0; }',
+            '.ct-stat-card { flex:1; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); border-radius:6px; padding:8px 12px; display:flex; flex-direction:column; gap:2px; }',
+            '.ct-stat-label { font-size:0.6rem; text-transform:uppercase; letter-spacing:0.08em; color:#6a6450; }',
+            '.ct-stat-value { font-size:1.1rem; font-weight:600; color:#d4af37; }',
 
-            /* Main body: session list + detail */
-            '.ct-body {' +
-                'display: flex;' +
-                'flex: 1;' +
-                'min-height: 0;' +
-                'overflow: hidden;' +
-            '}' +
+            /* Sub-tab bar */
+            '.ct-subtab-bar { display:flex; align-items:center; padding:0 14px; border-bottom:1px solid rgba(255,255,255,0.06); flex-shrink:0; }',
+            '.ct-subtab-left { display:flex; }',
+            '.ct-subtab { font-size:0.65rem; font-weight:600; padding:8px 14px; border:none; border-bottom:2px solid transparent; background:none; color:#6a6450; cursor:pointer; text-transform:uppercase; letter-spacing:0.06em; transition:color 0.15s,border-color 0.15s; }',
+            '.ct-subtab:hover { color:#e0dcd0; }',
+            '.ct-subtab.active { color:#d4af37; border-bottom-color:#d4af37; }',
+            '.ct-subtab-right { margin-left:auto; display:flex; gap:4px; align-items:center; }',
+            '.ct-layout-btn { font-size:0.55rem; padding:4px 8px; border:1px solid rgba(255,255,255,0.08); border-radius:3px; background:rgba(255,255,255,0.03); color:#6a6450; cursor:pointer; transition:all 0.15s; }',
+            '.ct-layout-btn:hover { border-color:rgba(212,175,55,0.3); color:#e0dcd0; }',
+            '.ct-layout-btn.active { color:#d4af37; border-color:rgba(212,175,55,0.3); background:rgba(212,175,55,0.08); }',
 
-            /* Session list column */
-            '.ct-session-col {' +
-                'flex: 1;' +
-                'display: flex;' +
-                'flex-direction: column;' +
-                'border-right: 1px solid rgba(255,255,255,0.06);' +
-                'min-width: 0;' +
-            '}' +
-            '.ct-session-list {' +
-                'flex: 1;' +
-                'overflow-y: auto;' +
-                'padding: 8px 10px;' +
-                'display: flex;' +
-                'flex-direction: column;' +
-                'gap: 6px;' +
-            '}' +
-            '.ct-session-list::-webkit-scrollbar {' +
-                'width: 4px;' +
-            '}' +
-            '.ct-session-list::-webkit-scrollbar-track {' +
-                'background: transparent;' +
-            '}' +
-            '.ct-session-list::-webkit-scrollbar-thumb {' +
-                'background: rgba(212,175,55,0.2);' +
-                'border-radius: 2px;' +
-            '}' +
+            /* Body */
+            '.ct-body { flex:1; min-height:0; overflow:hidden; display:flex; }',
+            '.ct-view { display:none; flex:1; overflow:hidden; }',
+            '.ct-view.active { display:flex; flex-direction:column; }',
 
-            /* Session card */
-            '.ct-session-card {' +
-                'background: rgba(255,255,255,0.025);' +
-                'border: 1px solid rgba(255,255,255,0.06);' +
-                'border-radius: 6px;' +
-                'padding: 10px 12px;' +
-                'cursor: pointer;' +
-                'transition: border-color 0.15s, background 0.15s;' +
-            '}' +
-            '.ct-session-card:hover {' +
-                'border-color: rgba(212,175,55,0.3);' +
-                'background: rgba(255,255,255,0.04);' +
-            '}' +
-            '.ct-session-card.selected {' +
-                'border-color: #d4af37;' +
-                'background: rgba(212,175,55,0.06);' +
-            '}' +
-            '.ct-card-header {' +
-                'display: flex;' +
-                'align-items: center;' +
-                'justify-content: space-between;' +
-                'margin-bottom: 4px;' +
-            '}' +
-            '.ct-card-name {' +
-                'font-size: 0.8rem;' +
-                'font-weight: 600;' +
-                'color: #e0dcd0;' +
-                'white-space: nowrap;' +
-                'overflow: hidden;' +
-                'text-overflow: ellipsis;' +
-            '}' +
-            '.ct-card-status {' +
-                'font-size: 0.6rem;' +
-                'font-weight: 600;' +
-                'text-transform: uppercase;' +
-                'letter-spacing: 0.06em;' +
-                'padding: 2px 6px;' +
-                'border-radius: 3px;' +
-                'flex-shrink: 0;' +
-            '}' +
-            '.ct-card-meta {' +
-                'display: flex;' +
-                'align-items: center;' +
-                'gap: 10px;' +
-                'font-size: 0.65rem;' +
-                'color: #6a6450;' +
-                'margin-bottom: 4px;' +
-            '}' +
-            '.ct-card-model {' +
-                'color: #00d4ff;' +
-            '}' +
-            '.ct-card-tokens {' +
-                'color: #d4af37;' +
-            '}' +
-            '.ct-card-path {' +
-                'overflow: hidden;' +
-                'text-overflow: ellipsis;' +
-                'white-space: nowrap;' +
-            '}' +
-            '.ct-card-action {' +
-                'font-size: 0.6rem;' +
-                'color: rgba(224,220,208,0.5);' +
-                'white-space: nowrap;' +
-                'overflow: hidden;' +
-                'text-overflow: ellipsis;' +
-            '}' +
+            /* Session picker */
+            '.ct-picker { padding:6px 10px; border-bottom:1px solid rgba(255,255,255,0.06); flex-shrink:0; display:flex; align-items:center; gap:6px; overflow-x:auto; }',
+            '.ct-picker::-webkit-scrollbar { height:3px; }',
+            '.ct-picker::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.2); border-radius:2px; }',
+            '.ct-picker-label { font-size:0.55rem; text-transform:uppercase; letter-spacing:0.06em; color:#6a6450; font-weight:700; white-space:nowrap; }',
+            '.ct-picker-chip { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border:1px solid rgba(255,255,255,0.08); border-radius:14px; font-size:0.6rem; cursor:pointer; white-space:nowrap; transition:all 0.15s; }',
+            '.ct-picker-chip:hover { border-color:rgba(212,175,55,0.4); }',
+            '.ct-picker-chip.in-grid { border-color:#d4af37; background:rgba(212,175,55,0.08); color:#d4af37; }',
+            '.ct-picker-model { font-size:0.5rem; color:#00d4ff; }',
 
-            /* Controls bar */
-            '.ct-controls-bar {' +
-                'display: flex;' +
-                'gap: 8px;' +
-                'padding: 8px 10px;' +
-                'border-top: 1px solid rgba(255,255,255,0.06);' +
-                'flex-shrink: 0;' +
-            '}' +
-            '.ct-ctrl-btn {' +
-                'font-size: 0.65rem;' +
-                'font-weight: 600;' +
-                'padding: 5px 12px;' +
-                'border: 1px solid rgba(255,255,255,0.08);' +
-                'border-radius: 4px;' +
-                'background: rgba(255,255,255,0.04);' +
-                'color: #e0dcd0;' +
-                'cursor: pointer;' +
-                'transition: border-color 0.15s, background 0.15s;' +
-            '}' +
-            '.ct-ctrl-btn:hover {' +
-                'border-color: rgba(212,175,55,0.4);' +
-                'background: rgba(212,175,55,0.08);' +
-            '}' +
-            '.ct-ctrl-btn.primary {' +
-                'border-color: rgba(212,175,55,0.3);' +
-                'color: #d4af37;' +
-            '}' +
+            /* Grid workspace */
+            '.ct-workspace-wrap { flex:1; display:flex; min-height:0; overflow:hidden; }',
+            '.ct-workspace { flex:1; display:grid; gap:6px; padding:6px; min-height:0; overflow:hidden; }',
+            '.ct-workspace.layout-auto { grid-template-columns:repeat(auto-fill,minmax(400px,1fr)); grid-auto-rows:1fr; }',
+            '.ct-workspace.layout-full { grid-template-columns:1fr; grid-template-rows:1fr; }',
+            '.ct-workspace.layout-split-h { grid-template-columns:1fr 1fr; grid-template-rows:1fr; }',
+            '.ct-workspace.layout-split-v { grid-template-columns:1fr; grid-template-rows:1fr 1fr; }',
+            '.ct-workspace.layout-quad { grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; }',
+            '.ct-workspace.layout-triple { grid-template-columns:1fr 1fr 1fr; grid-template-rows:1fr; }',
+
+            /* Workspace panel */
+            '.ct-ws-panel { display:flex; flex-direction:column; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); border-radius:6px; overflow:hidden; min-height:0; }',
+            '.ct-ws-panel.selected { border-color:#d4af37; }',
+            '.ct-ws-panel-header { display:flex; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid rgba(255,255,255,0.06); background:rgba(255,255,255,0.02); flex-shrink:0; cursor:pointer; }',
+            '.ct-ws-panel-header:hover { background:rgba(255,255,255,0.04); }',
+            '.ct-ws-hname { font-size:0.75rem; font-weight:600; }',
+            '.ct-ws-hmodel { font-size:0.5rem; color:#00d4ff; }',
+            '.ct-ws-htokens { font-size:0.5rem; color:#d4af37; }',
+            '.ct-ws-hbar { width:50px; height:3px; background:rgba(255,255,255,0.06); border-radius:2px; overflow:hidden; }',
+            '.ct-ws-hbar-fill { height:100%; border-radius:2px; }',
+            '.ct-ws-hclose { margin-left:auto; cursor:pointer; color:#6a6450; font-size:0.65rem; padding:2px 6px; border:none; background:none; border-radius:3px; }',
+            '.ct-ws-hclose:hover { color:#ef4444; background:rgba(239,68,68,0.1); }',
+
+            /* Panel chat body */
+            '.ct-ws-panel-body { flex:1; overflow-y:auto; padding:6px 8px; display:flex; flex-direction:column; gap:4px; min-height:0; }',
+            '.ct-ws-panel-body::-webkit-scrollbar { width:4px; }',
+            '.ct-ws-panel-body::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.15); border-radius:2px; }',
+
+            /* Chat entries (shared between workspace panels and logs view) */
+            '.ct-chat-entry { border-radius:4px; padding:6px 8px; font-size:0.6rem; line-height:1.45; }',
+            '.ct-chat-entry.user { background:rgba(0,212,255,0.06); border-left:2px solid #00d4ff; }',
+            '.ct-chat-entry.assistant { background:rgba(212,175,55,0.04); border-left:2px solid rgba(212,175,55,0.3); }',
+            '.ct-chat-role { font-size:0.5rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:2px; }',
+            '.ct-chat-role.user { color:#00d4ff; }',
+            '.ct-chat-role.assistant { color:#d4af37; }',
+            '.ct-chat-text { color:#e0dcd0; white-space:pre-wrap; word-break:break-word; max-height:120px; overflow:hidden; }',
+            '.ct-chat-tools { margin-top:3px; }',
+            '.ct-chat-tool { font-size:0.5rem; color:#a78bfa; padding:1px 5px; background:rgba(167,139,250,0.1); border-radius:3px; display:inline-block; margin:1px 3px 1px 0; }',
+            '.ct-chat-time { font-size:0.45rem; color:#6a6450; float:right; }',
+
+            /* Empty workspace */
+            '.ct-ws-empty { display:flex; align-items:center; justify-content:center; height:100%; color:#6a6450; font-size:0.7rem; text-align:center; flex-direction:column; gap:8px; }',
 
             /* Detail panel */
-            '.ct-detail-col {' +
-                'width: 320px;' +
-                'flex-shrink: 0;' +
-                'display: flex;' +
-                'flex-direction: column;' +
-                'overflow-y: auto;' +
-                'padding: 12px 14px;' +
-            '}' +
-            '.ct-detail-col::-webkit-scrollbar {' +
-                'width: 4px;' +
-            '}' +
-            '.ct-detail-col::-webkit-scrollbar-track {' +
-                'background: transparent;' +
-            '}' +
-            '.ct-detail-col::-webkit-scrollbar-thumb {' +
-                'background: rgba(212,175,55,0.2);' +
-                'border-radius: 2px;' +
-            '}' +
-            '.ct-detail-empty {' +
-                'display: flex;' +
-                'align-items: center;' +
-                'justify-content: center;' +
-                'height: 100%;' +
-                'color: #6a6450;' +
-                'font-size: 0.7rem;' +
-                'text-align: center;' +
-            '}' +
-            '.ct-detail-name {' +
-                'font-size: 0.95rem;' +
-                'font-weight: 700;' +
-                'color: #e0dcd0;' +
-                'margin-bottom: 2px;' +
-            '}' +
-            '.ct-detail-model {' +
-                'font-size: 0.65rem;' +
-                'color: #00d4ff;' +
-                'margin-bottom: 10px;' +
-            '}' +
-            '.ct-detail-section {' +
-                'margin-bottom: 12px;' +
-            '}' +
-            '.ct-detail-section-title {' +
-                'font-size: 0.6rem;' +
-                'text-transform: uppercase;' +
-                'letter-spacing: 0.08em;' +
-                'color: #6a6450;' +
-                'margin-bottom: 6px;' +
-            '}' +
-            '.ct-detail-row {' +
-                'display: flex;' +
-                'justify-content: space-between;' +
-                'align-items: center;' +
-                'font-size: 0.65rem;' +
-                'padding: 3px 0;' +
-            '}' +
-            '.ct-detail-row-label {' +
-                'color: #6a6450;' +
-            '}' +
-            '.ct-detail-row-value {' +
-                'color: #e0dcd0;' +
-                'font-weight: 500;' +
-            '}' +
+            '.ct-detail-col { width:280px; flex-shrink:0; display:flex; flex-direction:column; overflow-y:auto; padding:12px 14px; border-left:1px solid rgba(255,255,255,0.06); }',
+            '.ct-detail-col::-webkit-scrollbar { width:4px; }',
+            '.ct-detail-col::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.2); border-radius:2px; }',
+            '.ct-detail-empty { display:flex; align-items:center; justify-content:center; height:100%; color:#6a6450; font-size:0.7rem; text-align:center; }',
+            '.ct-detail-name { font-size:0.95rem; font-weight:700; color:#e0dcd0; margin-bottom:2px; }',
+            '.ct-detail-model { font-size:0.65rem; color:#00d4ff; margin-bottom:10px; }',
+            '.ct-detail-section { margin-bottom:12px; }',
+            '.ct-detail-section-title { font-size:0.6rem; text-transform:uppercase; letter-spacing:0.08em; color:#6a6450; margin-bottom:6px; }',
+            '.ct-detail-row { display:flex; justify-content:space-between; align-items:center; font-size:0.65rem; padding:3px 0; }',
+            '.ct-detail-row-label { color:#6a6450; }',
+            '.ct-detail-row-value { color:#e0dcd0; font-weight:500; }',
+            '.ct-context-bar-wrap { margin:8px 0 12px 0; }',
+            '.ct-context-bar-label { display:flex; justify-content:space-between; font-size:0.6rem; color:#6a6450; margin-bottom:3px; }',
+            '.ct-context-bar-track { width:100%; height:6px; background:rgba(255,255,255,0.06); border-radius:3px; overflow:hidden; }',
+            '.ct-context-bar-fill { height:100%; border-radius:3px; transition:width 0.3s; }',
 
-            /* Context bar */
-            '.ct-context-bar-wrap {' +
-                'margin: 8px 0 12px 0;' +
-            '}' +
-            '.ct-context-bar-label {' +
-                'display: flex;' +
-                'justify-content: space-between;' +
-                'font-size: 0.6rem;' +
-                'color: #6a6450;' +
-                'margin-bottom: 3px;' +
-            '}' +
-            '.ct-context-bar-track {' +
-                'width: 100%;' +
-                'height: 6px;' +
-                'background: rgba(255,255,255,0.06);' +
-                'border-radius: 3px;' +
-                'overflow: hidden;' +
-            '}' +
-            '.ct-context-bar-fill {' +
-                'height: 100%;' +
-                'border-radius: 3px;' +
-                'transition: width 0.3s;' +
-            '}' +
+            /* Action buttons */
+            '.ct-detail-actions { display:flex; flex-direction:column; gap:6px; margin-top:10px; }',
+            '.ct-action-btn { font-size:0.6rem; font-weight:600; padding:7px 0; border:1px solid rgba(255,255,255,0.06); border-radius:4px; background:rgba(255,255,255,0.03); color:#e0dcd0; cursor:pointer; text-align:center; transition:all 0.15s; }',
+            '.ct-action-btn:hover { border-color:rgba(212,175,55,0.35); background:rgba(212,175,55,0.07); color:#f0c850; }',
+            '.ct-action-btn.ct-action-primary { border-color:rgba(212,175,55,0.25); color:#d4af37; }',
+            '.ct-action-btn.ct-action-danger { border-color:rgba(239,68,68,0.25); color:#ef4444; }',
+            '.ct-action-btn.ct-action-danger:hover { background:rgba(239,68,68,0.1); }',
+            '.ct-action-link { font-size:0.55rem; color:#6a6450; cursor:pointer; text-align:center; padding:4px; }',
+            '.ct-action-link:hover { color:#d4af37; }',
 
-            /* Action buttons grid */
-            '.ct-detail-actions {' +
-                'display: grid;' +
-                'grid-template-columns: 1fr 1fr;' +
-                'gap: 6px;' +
-                'margin-top: 10px;' +
-            '}' +
-            '.ct-action-btn {' +
-                'font-size: 0.6rem;' +
-                'font-weight: 600;' +
-                'padding: 6px 0;' +
-                'border: 1px solid rgba(255,255,255,0.06);' +
-                'border-radius: 4px;' +
-                'background: rgba(255,255,255,0.03);' +
-                'color: #e0dcd0;' +
-                'cursor: pointer;' +
-                'text-align: center;' +
-                'transition: border-color 0.15s, background 0.15s, color 0.15s;' +
-            '}' +
-            '.ct-action-btn:hover {' +
-                'border-color: rgba(212,175,55,0.35);' +
-                'background: rgba(212,175,55,0.07);' +
-                'color: #f0c850;' +
-            '}' +
-            '.ct-action-btn.ct-action-primary {' +
-                'border-color: rgba(212,175,55,0.25);' +
-                'color: #d4af37;' +
-            '}';
+            /* Board view */
+            '.ct-board { display:flex; flex:1; overflow:hidden; }',
+            '.ct-board-main { flex:1; display:flex; flex-direction:column; overflow:hidden; }',
+            '.ct-board-columns { display:flex; flex:1; gap:10px; padding:10px; overflow-x:auto; min-height:0; }',
+            '.ct-board-col { flex:1; min-width:200px; display:flex; flex-direction:column; background:rgba(255,255,255,0.02); border-radius:6px; overflow:hidden; }',
+            '.ct-board-col-header { padding:8px 10px; font-size:0.65rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.06); }',
+            '.ct-board-col-count { font-size:0.55rem; background:rgba(255,255,255,0.06); padding:1px 6px; border-radius:8px; color:#6a6450; font-weight:500; }',
+            '.ct-board-col-body { flex:1; overflow-y:auto; padding:6px; display:flex; flex-direction:column; gap:6px; }',
+            '.ct-board-col-body::-webkit-scrollbar { width:3px; }',
+            '.ct-board-col-body::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.15); border-radius:2px; }',
+            '.ct-task-card { background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); border-radius:5px; padding:8px; cursor:grab; transition:border-color 0.15s; }',
+            '.ct-task-card:hover { border-color:rgba(212,175,55,0.3); }',
+            '.ct-task-card.dragging { opacity:0.5; }',
+            '.ct-task-title { font-size:0.7rem; font-weight:600; color:#e0dcd0; margin-bottom:3px; }',
+            '.ct-task-desc { font-size:0.6rem; color:#6a6450; max-height:30px; overflow:hidden; }',
+            '.ct-task-agent { font-size:0.55rem; color:#a78bfa; margin-top:4px; }',
+            '.ct-board-add-btn { font-size:0.6rem; padding:6px; border:1px dashed rgba(255,255,255,0.1); border-radius:5px; background:none; color:#6a6450; cursor:pointer; text-align:center; margin:4px 6px; }',
+            '.ct-board-add-btn:hover { border-color:rgba(212,175,55,0.3); color:#d4af37; }',
+            '.ct-agents-section { border-top:1px solid rgba(255,255,255,0.06); padding:10px; flex-shrink:0; }',
+            '.ct-agents-section-title { font-size:0.6rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#6a6450; margin-bottom:8px; display:flex; align-items:center; gap:6px; }',
+            '.ct-agents-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:8px; }',
+            '.ct-agent-mini { background:rgba(255,255,255,0.025); border:1px solid rgba(255,255,255,0.06); border-radius:5px; padding:8px; display:flex; align-items:center; gap:8px; font-size:0.65rem; }',
 
-        document.head.appendChild(style);
+            /* Mobile view */
+            '.ct-mobile-view { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:14px; }',
+            '.ct-mobile-card { background:rgba(255,255,255,0.025); border:1px solid rgba(255,255,255,0.06); border-radius:6px; padding:14px; }',
+            '.ct-mobile-card-title { font-size:0.7rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:#6a6450; margin-bottom:10px; }',
+            '.ct-mobile-row { display:flex; align-items:center; gap:10px; margin-bottom:8px; font-size:0.7rem; }',
+            '.ct-mobile-label { color:#6a6450; min-width:80px; }',
+            '.ct-mobile-value { color:#e0dcd0; font-family:monospace; flex:1; }',
+            '.ct-mobile-token { font-family:monospace; font-size:1.2rem; letter-spacing:4px; color:#d4af37; font-weight:700; }',
+            '.ct-mobile-actions { display:flex; gap:6px; margin-top:10px; }',
+            '.ct-mobile-status-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }',
+            '.ct-mobile-status-dot.on { background:#22c55e; }',
+            '.ct-mobile-status-dot.off { background:#ef4444; }',
+
+            /* Logs view */
+            '.ct-logs-view { flex:1; display:flex; flex-direction:column; overflow:hidden; }',
+            '.ct-logs-header { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.06); flex-shrink:0; }',
+            '.ct-logs-select { font-size:0.65rem; padding:4px 8px; border:1px solid rgba(255,255,255,0.08); border-radius:4px; background:rgba(255,255,255,0.04); color:#e0dcd0; }',
+            '.ct-logs-body { flex:1; overflow-y:auto; padding:10px 14px; display:flex; flex-direction:column; gap:8px; }',
+            '.ct-logs-body::-webkit-scrollbar { width:4px; }',
+            '.ct-logs-body::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.2); border-radius:2px; }',
+            '.ct-log-entry { border-radius:5px; padding:8px 10px; font-size:0.65rem; line-height:1.5; }',
+            '.ct-log-entry.user { background:rgba(0,212,255,0.06); border-left:3px solid #00d4ff; }',
+            '.ct-log-entry.assistant { background:rgba(212,175,55,0.04); border-left:3px solid rgba(212,175,55,0.3); }',
+            '.ct-log-role { font-size:0.55rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:4px; }',
+            '.ct-log-role.user { color:#00d4ff; }',
+            '.ct-log-role.assistant { color:#d4af37; }',
+            '.ct-log-text { color:#e0dcd0; white-space:pre-wrap; word-break:break-word; }',
+            '.ct-log-tools { margin-top:6px; }',
+            '.ct-log-tool { font-size:0.55rem; color:#a78bfa; padding:2px 6px; background:rgba(167,139,250,0.1); border-radius:3px; display:inline-block; margin:2px 4px 2px 0; }',
+            '.ct-log-time { font-size:0.5rem; color:#6a6450; float:right; }',
+            '.ct-log-empty { text-align:center; color:#6a6450; padding:40px; font-size:0.7rem; }',
+
+            /* Status dot */
+            '.ct-status-dot { width:6px; height:6px; border-radius:50%; display:inline-block; }',
+            '.ct-status-dot.pulse { animation:ct-pulse 1.5s infinite; }',
+            '@keyframes ct-pulse { 0%,100%{opacity:1;} 50%{opacity:0.3;} }',
+
+            /* Toast, Confirm, Modal */
+            '.ct-toast { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); padding:8px 16px; border-radius:6px; font-size:0.65rem; font-weight:600; z-index:100; animation:ct-toast-in 0.2s; }',
+            '.ct-toast-info { background:rgba(212,175,55,0.9); color:#000; }',
+            '.ct-toast-error { background:rgba(239,68,68,0.9); color:#fff; }',
+            '.ct-toast-success { background:rgba(34,197,94,0.9); color:#000; }',
+            '@keyframes ct-toast-in { from{opacity:0;transform:translateX(-50%) translateY(10px);} to{opacity:1;transform:translateX(-50%) translateY(0);} }',
+            '.ct-confirm { position:absolute; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:200; }',
+            '.ct-confirm-box { background:#1a1f2e; border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:20px; max-width:320px; text-align:center; }',
+            '.ct-confirm-msg { font-size:0.75rem; margin-bottom:14px; }',
+            '.ct-confirm-btns { display:flex; gap:8px; justify-content:center; }',
+            '.ct-modal { position:absolute; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:200; }',
+            '.ct-modal-box { background:#1a1f2e; border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:20px; min-width:300px; }',
+            '.ct-modal-title { font-size:0.8rem; font-weight:700; margin-bottom:12px; }',
+            '.ct-modal-field { margin-bottom:10px; }',
+            '.ct-modal-field label { display:block; font-size:0.6rem; color:#6a6450; margin-bottom:4px; text-transform:uppercase; }',
+            '.ct-modal-field input,.ct-modal-field textarea,.ct-modal-field select { width:100%; padding:6px 8px; border:1px solid rgba(255,255,255,0.08); border-radius:4px; background:rgba(255,255,255,0.04); color:#e0dcd0; font-size:0.7rem; font-family:inherit; }',
+            '.ct-modal-field textarea { resize:vertical; min-height:60px; }',
+            '.ct-modal-btns { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }',
+
+            /* Ctrl button */
+            '.ct-ctrl-btn { font-size:0.6rem; font-weight:600; padding:5px 12px; border:1px solid rgba(255,255,255,0.08); border-radius:4px; background:rgba(255,255,255,0.04); color:#e0dcd0; cursor:pointer; transition:all 0.15s; }',
+            '.ct-ctrl-btn:hover { border-color:rgba(212,175,55,0.4); background:rgba(212,175,55,0.08); }',
+            '.ct-ctrl-btn.primary { border-color:rgba(212,175,55,0.3); color:#d4af37; }',
+            '.ct-ctrl-btn.danger { border-color:rgba(239,68,68,0.3); color:#ef4444; }',
+            '.ct-ctrl-btn.danger:hover { background:rgba(239,68,68,0.1); }',
+        ].join('\n');
+        document.head.appendChild(s);
     }
 
     /* ============================================================
        RENDER — Summary Strip
        ============================================================ */
     function renderSummaryStrip() {
-        var html = '<div class="ct-summary-strip">';
+        var active = agents.filter(function (a) { return a.status === 'active'; }).length;
+        var totalTokens = agents.reduce(function (s, a) { return s + (a.tokens || 0); }, 0);
+        var pending = agents.filter(function (a) { return a.attentionState === 'waiting_input' || a.attentionState === 'waiting_permission'; }).length;
+        var today = new Date().toDateString();
+        var completed = agents.filter(function (a) { return a.status === 'terminated' && a.terminatedAt && new Date(a.terminatedAt).toDateString() === today; }).length;
 
-        html += '<div class="ct-stat-card">' +
-                    '<span class="ct-stat-label">Active Sessions</span>' +
-                    '<span class="ct-stat-value">' + SUMMARY.activeSessions + '</span>' +
-                '</div>';
-
-        html += '<div class="ct-stat-card">' +
-                    '<span class="ct-stat-label">Total Tokens</span>' +
-                    '<span class="ct-stat-value">' + SUMMARY.totalTokens + '</span>' +
-                '</div>';
-
-        html += '<div class="ct-stat-card">' +
-                    '<span class="ct-stat-label">Pending Input</span>' +
-                    '<span class="ct-stat-value">' + SUMMARY.pendingInput + '</span>' +
-                '</div>';
-
-        html += '<div class="ct-stat-card">' +
-                    '<span class="ct-stat-label">Completed Today</span>' +
-                    '<span class="ct-stat-value">' + SUMMARY.completedToday + '</span>' +
-                '</div>';
-
-        html += '</div>';
-        return html;
+        return '<div class="ct-summary-strip">' +
+            '<div class="ct-stat-card"><span class="ct-stat-label">Active Sessions</span><span class="ct-stat-value">' + active + '</span></div>' +
+            '<div class="ct-stat-card"><span class="ct-stat-label">Total Tokens</span><span class="ct-stat-value">' + formatTokens(totalTokens) + '</span></div>' +
+            '<div class="ct-stat-card"><span class="ct-stat-label">Pending Input</span><span class="ct-stat-value">' + pending + '</span></div>' +
+            '<div class="ct-stat-card"><span class="ct-stat-label">Completed Today</span><span class="ct-stat-value">' + completed + '</span></div>' +
+            '</div>';
     }
 
     /* ============================================================
-       RENDER — Session Card
+       RENDER — Sub-tab bar with layout presets and action buttons
        ============================================================ */
-    function renderSessionCard(session) {
-        var isSelected = session.id === selectedSessionId;
-        var sc = statusColor(session.status);
-
-        var html = '<div class="ct-session-card' + (isSelected ? ' selected' : '') + '" data-session-id="' + escapeHtml(session.id) + '">';
-
-        /* Header: name + status badge */
-        html += '<div class="ct-card-header">';
-        html += '<span class="ct-card-name">' + escapeHtml(session.name) + '</span>';
-        html += '<span class="ct-card-status" style="color:' + sc + '; background:' + sc + '18">' + statusLabel(session.status) + '</span>';
-        html += '</div>';
-
-        /* Meta: model, tokens, path */
-        html += '<div class="ct-card-meta">';
-        html += '<span class="ct-card-model">' + escapeHtml(session.model) + '</span>';
-        html += '<span class="ct-card-tokens">' + formatTokens(session.tokens) + ' tokens</span>';
-        html += '<span class="ct-card-path">' + escapeHtml(session.path) + '</span>';
-        html += '</div>';
-
-        /* Last action */
-        html += '<div class="ct-card-action">' + escapeHtml(session.lastAction) + '</div>';
-
-        html += '</div>';
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — Session List + Controls
-       ============================================================ */
-    function renderSessionColumn() {
-        var html = '<div class="ct-session-col">';
-
-        /* Scrollable session list */
-        html += '<div class="ct-session-list" id="ct-session-list">';
-        for (var i = 0; i < SESSIONS.length; i++) {
-            html += renderSessionCard(SESSIONS[i]);
+    function renderSubtabBar() {
+        var tabs = [
+            { key: 'sessions', label: 'Sessions' },
+            { key: 'mobile', label: 'Mobile' },
+        ];
+        var html = '<div class="ct-subtab-bar"><div class="ct-subtab-left">';
+        for (var i = 0; i < tabs.length; i++) {
+            html += '<button class="ct-subtab' + (viewMode === tabs[i].key ? ' active' : '') + '" data-view="' + tabs[i].key + '">' + tabs[i].label + '</button>';
         }
-        html += '</div>';
-
-        /* Controls bar */
-        html += '<div class="ct-controls-bar">';
-        html += '<button class="ct-ctrl-btn primary" id="ct-refresh-all">Refresh All</button>';
-        html += '<button class="ct-ctrl-btn" id="ct-new-session">New Session</button>';
-        html += '</div>';
-
-        html += '</div>';
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — Detail Panel
-       ============================================================ */
-    function renderDetailPanel() {
-        var html = '<div class="ct-detail-col" id="ct-detail-panel">';
-
-        if (!selectedSessionId) {
-            html += '<div class="ct-detail-empty">Select a session to view details</div>';
-            html += '</div>';
-            return html;
-        }
-
-        var session = null;
-        for (var i = 0; i < SESSIONS.length; i++) {
-            if (SESSIONS[i].id === selectedSessionId) {
-                session = SESSIONS[i];
-                break;
+        if (viewMode === 'sessions') {
+            /* Controls right after tabs */
+            html += '<span style="width:1px;height:16px;background:rgba(255,255,255,0.1);margin:0 8px;"></span>';
+            html += '<button class="ct-ctrl-btn primary" id="ct-refresh-all" style="font-size:0.55rem;padding:3px 10px;">Refresh</button>';
+            html += '<button class="ct-ctrl-btn" id="ct-new-session" style="font-size:0.55rem;padding:3px 10px;">New Session</button>';
+            html += '<span style="width:1px;height:16px;background:rgba(255,255,255,0.1);margin:0 6px;"></span>';
+            html += '<button class="ct-layout-btn' + (sessionPickerOpen ? ' active' : '') + '" id="ct-toggle-picker" title="Toggle session picker">&#9776;</button>';
+            var presets = [
+                { key: 'auto', label: 'Auto' },
+                { key: 'full', label: '1' },
+                { key: 'split-h', label: '1|1' },
+                { key: 'quad', label: '2x2' },
+                { key: 'triple', label: '3' },
+            ];
+            for (var p = 0; p < presets.length; p++) {
+                html += '<button class="ct-layout-btn' + (gridLayout === presets[p].key ? ' active' : '') + '" data-grid-layout="' + presets[p].key + '" title="' + presets[p].label + ' layout">' + presets[p].label + '</button>';
             }
         }
+        html += '</div></div>';
+        return html;
+    }
 
-        if (!session) {
-            html += '<div class="ct-detail-empty">Session not found</div>';
+    /* ============================================================
+       RENDER — Chat entries (shared renderer)
+       ============================================================ */
+    function renderChatEntries(entries, maxEntries) {
+        var show = entries.slice(-(maxEntries || 50));
+        var html = '';
+        for (var i = 0; i < show.length; i++) {
+            var e = show[i];
+            html += '<div class="ct-chat-entry ' + e.type + '">';
+            html += '<span class="ct-chat-role ' + e.type + '">' + e.type.toUpperCase() + '</span>';
+            if (e.timestamp) html += '<span class="ct-chat-time">' + formatTime(e.timestamp) + '</span>';
+            if (e.text) html += '<div class="ct-chat-text">' + escapeHtml(e.text) + '</div>';
+            if (e.tools && e.tools.length > 0) {
+                html += '<div class="ct-chat-tools">';
+                for (var k = 0; k < e.tools.length; k++) {
+                    var toolName = typeof e.tools[k] === 'string' ? e.tools[k] : (e.tools[k].name || 'unknown');
+                    html += '<span class="ct-chat-tool">' + escapeHtml(toolName) + '</span>';
+                }
+                html += '</div>';
+            }
             html += '</div>';
+        }
+        return html;
+    }
+
+    /* ============================================================
+       RENDER — Session Picker (horizontal chip bar)
+       ============================================================ */
+    function renderSessionPicker() {
+        if (!sessionPickerOpen) return '';
+        var html = '<div class="ct-picker">';
+        html += '<span class="ct-picker-label">Add:</span>';
+        for (var i = 0; i < agents.length; i++) {
+            var a = agents[i];
+            var inGrid = gridPanels.indexOf(a.pid) >= 0;
+            var sc = attentionColor(a.attentionState || a.status);
+            html += '<div class="ct-picker-chip' + (inGrid ? ' in-grid' : '') + '" data-picker-pid="' + a.pid + '">';
+            html += '<span class="ct-status-dot" style="background:' + sc + '"></span>';
+            html += '<span>' + escapeHtml(a.name || 'PID ' + a.pid) + '</span>';
+            if (a.model) html += '<span class="ct-picker-model">' + shortModel(a.model) + '</span>';
+            html += '</div>';
+        }
+        if (agents.length === 0) html += '<span style="font-size:0.6rem;color:#6a6450;">No agents detected</span>';
+        html += '</div>';
+        return html;
+    }
+
+    /* ============================================================
+       RENDER — Workspace Panel (single session with chat log)
+       ============================================================ */
+    function renderWorkspacePanel(a) {
+        var pct = contextPercent(a);
+        var sc = attentionColor(a.attentionState || a.status);
+        var isSelected = a.pid === selectedPid;
+        var isAttention = a.attentionState === 'waiting_input' || a.attentionState === 'waiting_permission';
+
+        var html = '<div class="ct-ws-panel' + (isSelected ? ' selected' : '') + '" data-ws-pid="' + a.pid + '">';
+
+        /* Header */
+        html += '<div class="ct-ws-panel-header" data-ws-select="' + a.pid + '">';
+        html += '<span class="ct-status-dot' + (isAttention ? ' pulse' : '') + '" style="background:' + sc + '"></span>';
+        html += '<span class="ct-ws-hname">' + escapeHtml(a.name || 'Unknown') + '</span>';
+        if (a.model) html += '<span class="ct-ws-hmodel">' + shortModel(a.model) + '</span>';
+        html += '<span class="ct-ws-htokens">' + formatTokens(a.contextUsed || a.tokens) + '</span>';
+        html += '<div class="ct-ws-hbar"><div class="ct-ws-hbar-fill" style="width:' + pct + '%;background:' + contextBarColor(pct) + '"></div></div>';
+        html += '<button class="ct-ws-hclose" data-ws-close="' + a.pid + '" title="Remove panel">&times;</button>';
+        html += '</div>';
+
+        /* Chat body */
+        html += '<div class="ct-ws-panel-body" data-panel-pid="' + a.pid + '">';
+        var logs = panelLogs[a.pid];
+        if (logs && logs.length > 0) {
+            html += renderChatEntries(logs, 100);
+        } else {
+            html += '<div style="text-align:center;color:#6a6450;padding:20px;font-size:0.6rem;">Loading conversation...</div>';
+        }
+        html += '</div>';
+
+        html += '</div>';
+        return html;
+    }
+
+    /* ============================================================
+       RENDER — Sessions View (Grid Workspace)
+       ============================================================ */
+    function renderSessionsView() {
+        var html = '<div class="ct-view active" id="ct-view-sessions">';
+
+        /* Session picker */
+        html += renderSessionPicker();
+
+        /* Workspace + Detail panel */
+        html += '<div class="ct-workspace-wrap">';
+
+        /* Grid workspace */
+        html += '<div class="ct-workspace layout-' + gridLayout + '">';
+        var validPanels = gridPanels.filter(function (pid) {
+            return agents.some(function (a) { return a.pid === pid; });
+        });
+        if (validPanels.length === 0) {
+            html += '<div class="ct-ws-empty"><div style="font-size:1.2rem;opacity:0.3;">&#9670;</div><div>Click sessions in the picker above to add them here</div></div>';
+        } else {
+            for (var i = 0; i < validPanels.length; i++) {
+                var a = agents.find(function (x) { return x.pid === validPanels[i]; });
+                if (a) html += renderWorkspacePanel(a);
+            }
+        }
+        html += '</div>';
+
+        /* Detail panel */
+        html += renderDetailPanel();
+
+        html += '</div>'; /* workspace-wrap */
+        html += '</div>';
+        return html;
+    }
+
+    /* ============================================================
+       RENDER — Detail Panel (streamlined)
+       ============================================================ */
+    function renderDetailPanel() {
+        var html = '<div class="ct-detail-col">';
+        if (!selectedPid) {
+            html += '<div class="ct-detail-empty">Click a panel header to view details</div></div>';
+            return html;
+        }
+        var a = agents.find(function (x) { return x.pid === selectedPid; });
+        if (!a) {
+            html += '<div class="ct-detail-empty">Session not found</div></div>';
             return html;
         }
 
-        var sc = statusColor(session.status);
-        var pct = contextPercent(session);
+        var sc = attentionColor(a.attentionState || a.status);
+        var pct = contextPercent(a);
+        var barColor = contextBarColor(pct);
 
-        /* Bar fill color: green when low, gold when medium, red when high */
-        var barColor = '#22c55e';
-        if (pct > 70) barColor = '#ef4444';
-        else if (pct > 40) barColor = '#d4af37';
+        html += '<div class="ct-detail-name">' + escapeHtml(a.name) + '</div>';
+        html += '<div class="ct-detail-model">' + escapeHtml(a.model || 'unknown') + '</div>';
 
-        /* Name + model */
-        html += '<div class="ct-detail-name">' + escapeHtml(session.name) + '</div>';
-        html += '<div class="ct-detail-model">' + escapeHtml(session.model) + '</div>';
-
-        /* Token + context usage */
-        html += '<div class="ct-detail-section">';
-        html += '<div class="ct-detail-section-title">Token Usage</div>';
-        html += '<div class="ct-detail-row">';
-        html += '<span class="ct-detail-row-label">Used</span>';
-        html += '<span class="ct-detail-row-value" style="color:#d4af37">' + formatTokens(session.tokens) + '</span>';
-        html += '</div>';
-        html += '<div class="ct-detail-row">';
-        html += '<span class="ct-detail-row-label">Context Window</span>';
-        html += '<span class="ct-detail-row-value">' + formatTokens(session.contextMax) + '</span>';
-        html += '</div>';
+        /* Token usage */
+        html += '<div class="ct-detail-section"><div class="ct-detail-section-title">Token Usage</div>';
+        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Context</span><span class="ct-detail-row-value" style="color:#d4af37">' + formatTokens(a.contextUsed || a.tokens) + '</span></div>';
+        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Window</span><span class="ct-detail-row-value">' + formatTokens(a.contextMax) + '</span></div>';
         html += '</div>';
 
         /* Context bar */
-        html += '<div class="ct-context-bar-wrap">';
-        html += '<div class="ct-context-bar-label">';
-        html += '<span>Context</span>';
-        html += '<span>' + pct + '%</span>';
-        html += '</div>';
-        html += '<div class="ct-context-bar-track">';
-        html += '<div class="ct-context-bar-fill" style="width:' + pct + '%; background:' + barColor + '"></div>';
-        html += '</div>';
+        html += '<div class="ct-context-bar-wrap"><div class="ct-context-bar-label"><span>Context</span><span>' + pct + '%</span></div>';
+        html += '<div class="ct-context-bar-track"><div class="ct-context-bar-fill" style="width:' + pct + '%;background:' + barColor + '"></div></div></div>';
+
+        /* Session info */
+        html += '<div class="ct-detail-section"><div class="ct-detail-section-title">Session Info</div>';
+        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Status</span><span class="ct-detail-row-value" style="color:' + sc + '">' + attentionLabel(a.attentionState || a.status) + '</span></div>';
+        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">PID</span><span class="ct-detail-row-value">' + a.pid + '</span></div>';
+        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Started</span><span class="ct-detail-row-value">' + formatTime(a.started) + '</span></div>';
+        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Last Activity</span><span class="ct-detail-row-value">' + formatTime(a.lastActivity) + '</span></div>';
         html += '</div>';
 
-        /* Status + times */
-        html += '<div class="ct-detail-section">';
-        html += '<div class="ct-detail-section-title">Session Info</div>';
-        html += '<div class="ct-detail-row">';
-        html += '<span class="ct-detail-row-label">Status</span>';
-        html += '<span class="ct-detail-row-value" style="color:' + sc + '">' + statusLabel(session.status) + '</span>';
-        html += '</div>';
-        html += '<div class="ct-detail-row">';
-        html += '<span class="ct-detail-row-label">Started</span>';
-        html += '<span class="ct-detail-row-value">' + formatTime(session.started) + '</span>';
-        html += '</div>';
-        html += '<div class="ct-detail-row">';
-        html += '<span class="ct-detail-row-label">Last Activity</span>';
-        html += '<span class="ct-detail-row-value">' + formatTime(session.lastActivity) + '</span>';
-        html += '</div>';
-        html += '</div>';
+        if (a.cwd) {
+            html += '<div class="ct-detail-section"><div class="ct-detail-section-title">Working Directory</div>';
+            html += '<div style="font-size:0.6rem;color:#6a6450;word-break:break-all;">' + escapeHtml(a.cwd) + '</div></div>';
+        }
 
-        /* Path */
-        html += '<div class="ct-detail-section">';
-        html += '<div class="ct-detail-section-title">Working Directory</div>';
-        html += '<div style="font-size:0.6rem; color:#6a6450; word-break:break-all;">' + escapeHtml(session.path) + '</div>';
-        html += '</div>';
-
-        /* Last action */
-        html += '<div class="ct-detail-section">';
-        html += '<div class="ct-detail-section-title">Last Action</div>';
-        html += '<div style="font-size:0.65rem; color:rgba(224,220,208,0.7);">' + escapeHtml(session.lastAction) + '</div>';
-        html += '</div>';
-
-        /* Action buttons */
+        /* Action buttons — streamlined to 4 */
         html += '<div class="ct-detail-actions">';
-        html += '<button class="ct-action-btn ct-action-primary" data-action="refresh">Refresh</button>';
-        html += '<button class="ct-action-btn ct-action-primary" data-action="focus">Focus</button>';
-        html += '<button class="ct-action-btn" data-action="terminal">Terminal</button>';
-        html += '<button class="ct-action-btn" data-action="open-claude">Open Claude</button>';
-        html += '<button class="ct-action-btn" data-action="inspect-logs">Inspect Logs</button>';
-        html += '<button class="ct-action-btn" data-action="archive">Archive</button>';
+        html += '<button class="ct-action-btn ct-action-primary" data-action="focus">Focus Window</button>';
+        html += '<button class="ct-action-btn" data-action="terminal">Open Terminal</button>';
+        html += '<button class="ct-action-btn ct-action-danger" data-action="exit">Exit Session</button>';
         html += '</div>';
+        html += '<div class="ct-action-link" data-action="inspect-logs">View Full Logs &rarr;</div>';
 
         html += '</div>';
+        return html;
+    }
+
+    /* ============================================================
+       RENDER — Board View
+       ============================================================ */
+    function renderBoardView() {
+        var columns = [
+            { key: 'queued', label: 'Queued', color: '#8b949e' },
+            { key: 'in_progress', label: 'In Progress', color: '#f0883e' },
+            { key: 'done', label: 'Done', color: '#3fb950' },
+            { key: 'failed', label: 'Failed', color: '#f85149' },
+        ];
+        var html = '<div class="ct-view" id="ct-view-board"><div class="ct-board"><div class="ct-board-main">';
+        html += '<div class="ct-board-columns">';
+        for (var c = 0; c < columns.length; c++) {
+            var col = columns[c];
+            var items = tasks.filter(function (t) { return t.status === col.key; });
+            html += '<div class="ct-board-col" data-col-status="' + col.key + '">';
+            html += '<div class="ct-board-col-header" style="color:' + col.color + '">' + col.label + '<span class="ct-board-col-count">' + items.length + '</span></div>';
+            html += '<div class="ct-board-col-body" data-drop-status="' + col.key + '">';
+            for (var t = 0; t < items.length; t++) {
+                var task = items[t];
+                html += '<div class="ct-task-card" draggable="true" data-task-id="' + task.id + '">';
+                html += '<div class="ct-task-title">' + escapeHtml(task.title) + '</div>';
+                if (task.description) html += '<div class="ct-task-desc">' + escapeHtml(task.description) + '</div>';
+                html += '</div>';
+            }
+            html += '</div>';
+            if (col.key === 'queued') html += '<button class="ct-board-add-btn" id="ct-add-task">+ Add Task</button>';
+            html += '</div>';
+        }
+        html += '</div>';
+        html += '<div class="ct-agents-section">';
+        html += '<div class="ct-agents-section-title">Active Agents <span class="ct-board-col-count">' + agents.filter(function (a) { return a.status === 'active'; }).length + '</span></div>';
+        html += '<div class="ct-agents-grid">';
+        for (var ai = 0; ai < agents.length; ai++) {
+            var ag = agents[ai];
+            if (ag.status === 'terminated') continue;
+            var asc = attentionColor(ag.attentionState || ag.status);
+            html += '<div class="ct-agent-mini"><span class="ct-status-dot" style="background:' + asc + '"></span>';
+            html += '<div style="min-width:0;flex:1;"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(ag.name || 'Unknown') + '</div>';
+            html += '<div style="font-size:0.55rem;color:#6a6450;">' + attentionLabel(ag.attentionState || ag.status) + '</div></div></div>';
+        }
+        html += '</div></div></div></div></div>';
+        return html;
+    }
+
+    /* ============================================================
+       RENDER — Mobile View
+       ============================================================ */
+    function renderMobileView() {
+        var html = '<div class="ct-view" id="ct-view-mobile"><div class="ct-mobile-view">';
+        var isRunning = mobileStatus && mobileStatus.running;
+        html += '<div class="ct-mobile-card"><div class="ct-mobile-card-title">Mobile Server</div>';
+        html += '<div class="ct-mobile-row"><span class="ct-mobile-label">Status</span><span class="ct-mobile-status-dot ' + (isRunning ? 'on' : 'off') + '"></span><span class="ct-mobile-value">' + (isRunning ? 'Running on port ' + (mobileStatus.port || 7700) : 'Stopped') + '</span></div>';
+        if (isRunning && mobileStatus.lanUrl) {
+            html += '<div class="ct-mobile-row"><span class="ct-mobile-label">LAN URL</span><span class="ct-mobile-value" style="color:#00d4ff;cursor:pointer;" id="ct-mobile-url">' + escapeHtml(mobileStatus.lanUrl) + '</span><button class="ct-ctrl-btn" style="padding:3px 8px;font-size:0.5rem;" id="ct-copy-url">Copy</button></div>';
+            html += '<div class="ct-mobile-row"><span class="ct-mobile-label">Clients</span><span class="ct-mobile-value">' + (mobileStatus.connectedClients || 0) + '</span></div>';
+        }
+        html += '<div class="ct-mobile-actions">';
+        html += isRunning ? '<button class="ct-ctrl-btn danger" id="ct-mobile-stop">Stop</button>' : '<button class="ct-ctrl-btn primary" id="ct-mobile-start">Start Server</button>';
+        html += '</div></div>';
+        html += '<div class="ct-mobile-card"><div class="ct-mobile-card-title">Access Token</div>';
+        html += '<div class="ct-mobile-row"><span class="ct-mobile-label">PIN</span><span class="ct-mobile-token">' + (mobileToken || '------') + '</span></div>';
+        html += '<div class="ct-mobile-actions"><button class="ct-ctrl-btn" id="ct-token-regen">Regenerate</button><button class="ct-ctrl-btn" id="ct-token-copy">Copy</button></div></div>';
+        html += '<div class="ct-mobile-card"><div class="ct-mobile-card-title">How to Connect</div><div style="font-size:0.65rem;color:#e0dcd0;line-height:1.6;">1. Start the mobile server<br>2. Phone on same WiFi network<br>3. Open LAN URL in phone browser<br>4. Enter the 6-digit PIN<br>5. Monitor and control agents from your phone</div></div>';
+        html += '</div></div>';
+        return html;
+    }
+
+    /* ============================================================
+       RENDER — Logs View
+       ============================================================ */
+    function renderLogsView() {
+        var html = '<div class="ct-view" id="ct-view-logs"><div class="ct-logs-view">';
+        html += '<div class="ct-logs-header">';
+        html += '<select class="ct-logs-select" id="ct-logs-select"><option value="">Select agent...</option>';
+        for (var i = 0; i < agents.length; i++) {
+            html += '<option value="' + agents[i].pid + '"' + (logPid === agents[i].pid ? ' selected' : '') + '>' + escapeHtml(agents[i].name || 'PID ' + agents[i].pid) + '</option>';
+        }
+        html += '</select>';
+        html += '<button class="ct-ctrl-btn" id="ct-logs-refresh">Refresh</button>';
+        html += '</div><div class="ct-logs-body" id="ct-logs-body">';
+        if (!logPid) { html += '<div class="ct-log-empty">Select an agent to view conversation logs</div>'; }
+        else if (logEntries.length === 0) { html += '<div class="ct-log-empty">No logs available</div>'; }
+        else {
+            for (var j = 0; j < logEntries.length; j++) {
+                var e = logEntries[j];
+                html += '<div class="ct-log-entry ' + e.type + '">';
+                html += '<span class="ct-log-role ' + e.type + '">' + e.type.toUpperCase() + '</span>';
+                if (e.timestamp) html += '<span class="ct-log-time">' + formatTime(e.timestamp) + '</span>';
+                if (e.text) html += '<div class="ct-log-text">' + escapeHtml(e.text) + '</div>';
+                if (e.tools && e.tools.length > 0) {
+                    html += '<div class="ct-log-tools">';
+                    for (var k = 0; k < e.tools.length; k++) {
+                        var tn = typeof e.tools[k] === 'string' ? e.tools[k] : (e.tools[k].name || 'unknown');
+                        html += '<span class="ct-log-tool">' + escapeHtml(tn) + '</span>';
+                    }
+                    html += '</div>';
+                }
+                html += '</div>';
+            }
+        }
+        html += '</div></div></div>';
         return html;
     }
 
@@ -615,61 +643,346 @@ var ClaudeTab = (function () {
     function render() {
         if (!containerEl) return;
 
+        // Save scroll positions before re-render
+        var scrollState = {};
+        var panelBodies = containerEl.querySelectorAll('.ct-ws-panel-body');
+        for (var si = 0; si < panelBodies.length; si++) {
+            var pid = panelBodies[si].getAttribute('data-panel-pid');
+            if (pid) {
+                scrollState[pid] = {
+                    top: panelBodies[si].scrollTop,
+                    atBottom: panelBodies[si].scrollTop + panelBodies[si].clientHeight >= panelBodies[si].scrollHeight - 30
+                };
+            }
+        }
+
         var html = '<div id="claude-tab-root">';
         html += renderSummaryStrip();
+        html += renderSubtabBar();
         html += '<div class="ct-body">';
-        html += renderSessionColumn();
-        html += renderDetailPanel();
-        html += '</div>';
-        html += '</div>';
-
+        if (viewMode === 'sessions') html += renderSessionsView();
+        else if (viewMode === 'mobile') html += renderMobileView();
+        else html += renderSessionsView(); /* fallback */
+        html += '</div></div>';
         containerEl.innerHTML = html;
+
+        var activeView = containerEl.querySelector('#ct-view-' + viewMode);
+        if (activeView) activeView.classList.add('active');
+
         wireEvents();
+
+        // Restore scroll positions
+        var newPanels = containerEl.querySelectorAll('.ct-ws-panel-body');
+        for (var ri = 0; ri < newPanels.length; ri++) {
+            var rpid = newPanels[ri].getAttribute('data-panel-pid');
+            if (rpid && scrollState[rpid]) {
+                if (scrollState[rpid].atBottom) {
+                    newPanels[ri].scrollTop = newPanels[ri].scrollHeight;
+                } else {
+                    newPanels[ri].scrollTop = scrollState[rpid].top;
+                }
+            } else if (rpid) {
+                // New panel — scroll to bottom
+                newPanels[ri].scrollTop = newPanels[ri].scrollHeight;
+            }
+        }
+
+        /* logs view removed — kept for legacy safety */
     }
 
     /* ============================================================
        EVENT WIRING
        ============================================================ */
     function wireEvents() {
-        /* Session card clicks */
-        var cards = containerEl.querySelectorAll('.ct-session-card');
-        for (var i = 0; i < cards.length; i++) {
-            cards[i].addEventListener('click', function () {
-                var id = this.getAttribute('data-session-id');
-                selectedSessionId = (selectedSessionId === id) ? null : id;
+        /* Sub-tab clicks */
+        var subtabs = containerEl.querySelectorAll('.ct-subtab');
+        for (var i = 0; i < subtabs.length; i++) {
+            subtabs[i].addEventListener('click', function () {
+                viewMode = this.getAttribute('data-view');
+                localStorage.setItem('ct-view', viewMode);
+                if (viewMode === 'mobile') loadMobileStatus();
+                render();
+            });
+        }
+
+        /* Picker toggle */
+        var pickerBtn = document.getElementById('ct-toggle-picker');
+        if (pickerBtn) pickerBtn.addEventListener('click', function () { sessionPickerOpen = !sessionPickerOpen; render(); });
+
+        /* Layout preset buttons */
+        var gridBtns = containerEl.querySelectorAll('[data-grid-layout]');
+        for (var gl = 0; gl < gridBtns.length; gl++) {
+            gridBtns[gl].addEventListener('click', function () {
+                gridLayout = this.getAttribute('data-grid-layout');
+                persistGrid();
+                render();
+            });
+        }
+
+        /* Session picker chip clicks */
+        var chips = containerEl.querySelectorAll('.ct-picker-chip');
+        for (var ci = 0; ci < chips.length; ci++) {
+            chips[ci].addEventListener('click', function () {
+                var pid = parseInt(this.getAttribute('data-picker-pid'), 10);
+                var idx = gridPanels.indexOf(pid);
+                if (idx >= 0) {
+                    gridPanels.splice(idx, 1);
+                    delete panelLogs[pid];
+                } else {
+                    gridPanels.push(pid);
+                    loadPanelLogs(pid);
+                }
+                persistGrid();
+                render();
+            });
+        }
+
+        /* Workspace panel header clicks (select) */
+        var wsHeaders = containerEl.querySelectorAll('[data-ws-select]');
+        for (var wh = 0; wh < wsHeaders.length; wh++) {
+            wsHeaders[wh].addEventListener('click', function (e) {
+                if (e.target.hasAttribute('data-ws-close')) return;
+                var pid = parseInt(this.getAttribute('data-ws-select'), 10);
+                selectedPid = (selectedPid === pid) ? null : pid;
+                render();
+            });
+        }
+
+        /* Workspace panel close buttons */
+        var wsClose = containerEl.querySelectorAll('[data-ws-close]');
+        for (var wc = 0; wc < wsClose.length; wc++) {
+            wsClose[wc].addEventListener('click', function (e) {
+                e.stopPropagation();
+                var pid = parseInt(this.getAttribute('data-ws-close'), 10);
+                var idx = gridPanels.indexOf(pid);
+                if (idx >= 0) gridPanels.splice(idx, 1);
+                delete panelLogs[pid];
+                if (selectedPid === pid) selectedPid = null;
+                persistGrid();
                 render();
             });
         }
 
         /* Refresh All */
         var refreshBtn = document.getElementById('ct-refresh-all');
-        if (refreshBtn) {
-            refreshBtn.addEventListener('click', function () {
-                /* Mock: just re-render */
-                render();
+        if (refreshBtn) refreshBtn.addEventListener('click', function () {
+            apiFetch('/refresh', { method: 'POST' }).then(function () { return apiFetch('/agents'); }).then(function (data) {
+                if (Array.isArray(data)) { agents = data; render(); }
+                showToast('Refreshed', 'success');
             });
-        }
+        });
 
-        /* New Session (placeholder) */
+        /* New Session */
         var newBtn = document.getElementById('ct-new-session');
-        if (newBtn) {
-            newBtn.addEventListener('click', function () {
-                /* Placeholder — no-op */
-            });
-        }
+        if (newBtn) newBtn.addEventListener('click', function () { showToast('Use the Lumina tab to launch Claude sessions', 'info'); });
 
         /* Detail action buttons */
-        var actionBtns = containerEl.querySelectorAll('.ct-action-btn');
+        var actionBtns = containerEl.querySelectorAll('.ct-action-btn, .ct-action-link');
         for (var j = 0; j < actionBtns.length; j++) {
             actionBtns[j].addEventListener('click', function (e) {
                 e.stopPropagation();
-                /* Placeholder — log the action */
                 var action = this.getAttribute('data-action');
-                if (action) {
-                    console.log('[ClaudeTab] Action: ' + action + ' on session ' + selectedSessionId);
-                }
+                if (!action || !selectedPid) return;
+                handleAction(action, selectedPid);
             });
         }
+
+        /* Board: Add task */
+        var addTaskBtn = document.getElementById('ct-add-task');
+        if (addTaskBtn) addTaskBtn.addEventListener('click', function () { showAddTaskModal(); });
+
+        /* Board: Drag and drop */
+        var taskCards = containerEl.querySelectorAll('.ct-task-card');
+        for (var tc = 0; tc < taskCards.length; tc++) {
+            taskCards[tc].addEventListener('dragstart', function (e) { e.dataTransfer.setData('text/plain', this.getAttribute('data-task-id')); this.classList.add('dragging'); });
+            taskCards[tc].addEventListener('dragend', function () { this.classList.remove('dragging'); });
+        }
+        var dropZones = containerEl.querySelectorAll('.ct-board-col-body');
+        for (var dz = 0; dz < dropZones.length; dz++) {
+            dropZones[dz].addEventListener('dragover', function (e) { e.preventDefault(); });
+            dropZones[dz].addEventListener('drop', function (e) {
+                e.preventDefault();
+                var taskId = e.dataTransfer.getData('text/plain');
+                var newStatus = this.getAttribute('data-drop-status');
+                if (taskId && newStatus) apiFetch('/tasks/' + taskId, { method: 'PUT', body: { status: newStatus } }).then(function () { loadTasks(); });
+            });
+        }
+
+        /* Mobile controls */
+        var ms = document.getElementById('ct-mobile-start');
+        if (ms) ms.addEventListener('click', function () { apiFetch('/mobile/start', { method: 'POST' }).then(function () { loadMobileStatus(); }); });
+        var mst = document.getElementById('ct-mobile-stop');
+        if (mst) mst.addEventListener('click', function () { apiFetch('/mobile/stop', { method: 'POST' }).then(function () { loadMobileStatus(); }); });
+        var tr = document.getElementById('ct-token-regen');
+        if (tr) tr.addEventListener('click', function () { apiFetch('/mobile/token/regen', { method: 'POST' }).then(function (d) { if (d.token) { mobileToken = d.token; render(); showToast('Token regenerated', 'success'); } }); });
+        var tcopy = document.getElementById('ct-token-copy');
+        if (tcopy) tcopy.addEventListener('click', function () { if (mobileToken) { navigator.clipboard.writeText(mobileToken); showToast('Copied', 'success'); } });
+        var cu = document.getElementById('ct-copy-url');
+        if (cu) cu.addEventListener('click', function () { if (mobileStatus && mobileStatus.lanUrl) { navigator.clipboard.writeText(mobileStatus.lanUrl + '?token=' + mobileToken); showToast('URL copied', 'success'); } });
+
+        /* Logs */
+        var ls = document.getElementById('ct-logs-select');
+        if (ls) ls.addEventListener('change', function () { var p = parseInt(this.value, 10); if (p) { logPid = p; loadLogs(p); } else { logPid = null; logEntries = []; render(); } });
+        var lr = document.getElementById('ct-logs-refresh');
+        if (lr) lr.addEventListener('click', function () { if (logPid) loadLogs(logPid); });
+    }
+
+    /* ============================================================
+       ACTION HANDLERS
+       ============================================================ */
+    function handleAction(action, pid) {
+        var agent = agents.find(function (a) { return a.pid === pid; });
+        switch (action) {
+            case 'focus':
+                apiFetch('/agents/' + pid + '/focus', { method: 'POST' }).then(function () { showToast('Focus sent', 'success'); });
+                break;
+            case 'terminal':
+                if (agent && agent.cwd) {
+                    var folder = agent.cwd.split('\\').pop().split('/').pop();
+                    fetch('/api/open-terminal/' + encodeURIComponent(folder), { method: 'POST' });
+                    showToast('Opening terminal', 'info');
+                }
+                break;
+            case 'inspect-logs':
+                /* Scroll the panel chat to top so user can read full conversation */
+                var panelBody = containerEl.querySelector('.ct-ws-panel-body[data-panel-pid="' + pid + '"]');
+                if (panelBody) { panelBody.scrollTop = 0; showToast('Scrolled to top of conversation', 'info'); }
+                else { showToast('Add this session to the grid to view logs', 'info'); }
+                break;
+            case 'exit':
+                showConfirm('Exit session PID ' + pid + '? This kills the process.', function () {
+                    apiFetch('/agents/' + pid + '/kill', { method: 'POST' }).then(function (r) {
+                        if (r.ok) { selectedPid = null; showToast('Session terminated', 'success'); apiFetch('/agents').then(function (d) { if (Array.isArray(d)) { agents = d; render(); } }); }
+                        else showToast('Failed: ' + (r.error || 'unknown'), 'error');
+                    });
+                });
+                break;
+        }
+    }
+
+    function showConfirm(message, onConfirm) {
+        var overlay = document.createElement('div');
+        overlay.className = 'ct-confirm';
+        overlay.innerHTML = '<div class="ct-confirm-box"><div class="ct-confirm-msg">' + escapeHtml(message) + '</div><div class="ct-confirm-btns"><button class="ct-ctrl-btn" id="ct-confirm-cancel">Cancel</button><button class="ct-ctrl-btn danger" id="ct-confirm-ok">Exit</button></div></div>';
+        containerEl.appendChild(overlay);
+        document.getElementById('ct-confirm-cancel').addEventListener('click', function () { overlay.remove(); });
+        document.getElementById('ct-confirm-ok').addEventListener('click', function () { overlay.remove(); onConfirm(); });
+        overlay.addEventListener('click', function (e) { if (e.target === overlay) overlay.remove(); });
+    }
+
+    function showAddTaskModal() {
+        var overlay = document.createElement('div');
+        overlay.className = 'ct-modal';
+        overlay.innerHTML = '<div class="ct-modal-box"><div class="ct-modal-title">Add Task</div><div class="ct-modal-field"><label>Title</label><input type="text" id="ct-task-title" placeholder="Task title"></div><div class="ct-modal-field"><label>Description</label><textarea id="ct-task-desc" placeholder="Optional description"></textarea></div><div class="ct-modal-btns"><button class="ct-ctrl-btn" id="ct-modal-cancel">Cancel</button><button class="ct-ctrl-btn primary" id="ct-modal-save">Create</button></div></div>';
+        containerEl.appendChild(overlay);
+        document.getElementById('ct-modal-cancel').addEventListener('click', function () { overlay.remove(); });
+        document.getElementById('ct-modal-save').addEventListener('click', function () {
+            var title = document.getElementById('ct-task-title').value.trim();
+            if (!title) { showToast('Title required', 'error'); return; }
+            apiFetch('/tasks', { method: 'POST', body: { title: title, description: document.getElementById('ct-task-desc').value.trim() } }).then(function () { overlay.remove(); loadTasks(); showToast('Task created', 'success'); });
+        });
+        overlay.addEventListener('click', function (e) { if (e.target === overlay) overlay.remove(); });
+    }
+
+    /* ============================================================
+       DATA LOADING
+       ============================================================ */
+    function loadAgents() {
+        return apiFetch('/agents').then(function (data) {
+            if (Array.isArray(data)) agents = data;
+        }).catch(function () {});
+    }
+
+    function loadTasks() {
+        return apiFetch('/tasks').then(function (data) {
+            if (Array.isArray(data)) { tasks = data; render(); }
+        }).catch(function () {});
+    }
+
+    function loadLogs(pid) {
+        return apiFetch('/agents/' + pid + '/logs').then(function (data) {
+            if (Array.isArray(data)) { logEntries = data; render(); }
+        }).catch(function () {});
+    }
+
+    function loadPanelLogs(pid) {
+        return apiFetch('/agents/' + pid + '/logs').then(function (data) {
+            if (Array.isArray(data)) { panelLogs[pid] = data; render(); }
+        }).catch(function () {});
+    }
+
+    function loadAllPanelLogs() {
+        gridPanels.forEach(function (pid) {
+            if (!panelLogs[pid]) loadPanelLogs(pid);
+        });
+    }
+
+    function loadMobileStatus() {
+        return Promise.all([apiFetch('/mobile/status'), apiFetch('/mobile/token')]).then(function (r) {
+            mobileStatus = r[0];
+            if (r[1] && r[1].token) mobileToken = r[1].token;
+            render();
+        }).catch(function () {});
+    }
+
+    /* ============================================================
+       SSE CONNECTION
+       ============================================================ */
+    function connectSSE() {
+        if (eventSource) { try { eventSource.close(); } catch {} }
+        eventSource = new EventSource('/api/claude/events');
+
+        eventSource.addEventListener('agents-updated', function (e) {
+            try {
+                var data = JSON.parse(e.data);
+                if (data.agents && Array.isArray(data.agents)) {
+                    agents = data.agents;
+                    if (viewMode === 'sessions') render();
+                }
+            } catch {}
+        });
+
+        eventSource.addEventListener('agent-log-line', function (e) {
+            try {
+                var data = JSON.parse(e.data);
+                if (!data.pid || !data.line) return;
+                var entry = parseLogLine(data.line);
+                if (!entry) return;
+                var pid = data.pid;
+                if (panelLogs[pid]) {
+                    panelLogs[pid].push(entry);
+                    if (panelLogs[pid].length > 200) panelLogs[pid] = panelLogs[pid].slice(-200);
+                    // Targeted DOM insert instead of full re-render
+                    var body = containerEl.querySelector('.ct-ws-panel-body[data-panel-pid="' + pid + '"]');
+                    if (body) {
+                        body.insertAdjacentHTML('beforeend', renderChatEntries([entry], 1));
+                        body.scrollTop = body.scrollHeight;
+                    }
+                }
+            } catch {}
+        });
+
+        eventSource.onerror = function () {};
+    }
+
+    function parseLogLine(line) {
+        if (line.type === 'assistant') {
+            var content = line.message && line.message.content;
+            if (!Array.isArray(content)) return null;
+            var textParts = content.filter(function (b) { return b.type === 'text' && b.text; }).map(function (b) { return b.text; });
+            var tools = content.filter(function (b) { return b.type === 'tool_use'; }).map(function (t) { return { name: t.name || 'unknown' }; });
+            if (textParts.length === 0 && tools.length === 0) return null;
+            return { type: 'assistant', text: textParts.join('\n'), tools: tools, timestamp: line.timestamp || null };
+        }
+        if (line.type === 'user') {
+            var c = line.message && line.message.content;
+            var text = '';
+            if (typeof c === 'string') text = c;
+            else if (Array.isArray(c)) text = c.filter(function (b) { return b.type === 'text' && b.text; }).map(function (b) { return b.text; }).join('\n');
+            if (!text) return null;
+            return { type: 'user', text: text, timestamp: line.timestamp || null };
+        }
+        return null;
     }
 
     /* ============================================================
@@ -678,14 +991,24 @@ var ClaudeTab = (function () {
     function init() {
         containerEl = document.getElementById('mode-claude');
         if (!containerEl) return;
+        containerEl.style.position = 'relative';
 
         injectStyles();
         render();
+
+        loadAgents().then(function () {
+            render();
+            // Auto-add all active agents to grid if grid is empty on first load
+            if (gridPanels.length === 0 && agents.length > 0) {
+                agents.forEach(function (a) { if (a.status === 'active' || a.status !== 'terminated') gridPanels.push(a.pid); });
+                persistGrid();
+                render();
+            }
+            loadAllPanelLogs();
+        });
+
+        connectSSE();
     }
 
-    /* ---- Public API ---- */
-    return {
-        init: init
-    };
-
+    return { init: init };
 })();

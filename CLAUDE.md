@@ -51,14 +51,14 @@ Verification must include:
 - [x] Game Name
 - [x] Engine
 - [x] Macro Phase
-- [ ] Subphase
+- [x] Subphase
 - [x] Completion %
-- [ ] Current Goal
-- [ ] Current Task
-- [ ] Work Mode
+- [x] Current Goal
+- [x] Current Task
+- [x] Work Mode
 - [x] Last Code Update (minute precision)
-- [ ] Last Gameplay Update
-- [ ] Last Art Update
+- [x] Last Gameplay Update
+- [x] Last Art Update
 - [x] Last Git Commit
 - [x] Last Test Run
 - [x] Test Status Indicator

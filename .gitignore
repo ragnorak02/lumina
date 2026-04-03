@@ -1,7 +1,7 @@
 # Ignore everything by default
 /*
 
-# Except these launcher directories
+# Lumina infrastructure directories (code/config only)
 !.claude/
 !.git/
 !css/
@@ -9,8 +9,13 @@
 !refImages/
 !scripts/
 !docs/
+!mobile/
+!scanners/
+!indexes/
+!shared_assets/
+!templates/
 
-# And root-level launcher files
+# Root-level launcher files
 !.gitignore
 !*.html
 !*.md
@@ -19,6 +24,12 @@
 !server.js
 !electron-main.js
 !index.html
+
+# Explicitly exclude large binary/asset directories
+games/
+data/
+assets/
+pipeline/
 
 # Always ignore binaries and node artifacts
 *.exe
