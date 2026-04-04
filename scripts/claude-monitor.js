@@ -646,7 +646,10 @@ class ClaudeMonitor extends EventEmitter {
       this._tickCount++;
       if (this._tickCount % 5 === 0) await this._retryUnmatchedCorrelations();
 
-      this._emitUpdate();
+      // Only broadcast if something actually changed (agents added/removed)
+      if (added.length > 0 || removed.length > 0) {
+        this._emitUpdate();
+      }
     } catch (err) {
       this._consecutiveFailures++;
       console.error(`[ClaudeMonitor] Poll tick failed (${this._consecutiveFailures}): ${err.message}`);

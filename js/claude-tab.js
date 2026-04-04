@@ -27,6 +27,7 @@ var ClaudeTab = (function () {
     var sessionPickerOpen = true;
     var panelLogs = {};
     var panelAutoScroll = {};
+    var panelViewMode = {}; /* pid -> 'chat' | 'cli' */
 
     /* ---- API Helpers ---- */
     function apiFetch(path, opts) {
@@ -105,6 +106,75 @@ var ClaudeTab = (function () {
         localStorage.setItem('ct-grid-layout', gridLayout);
     }
 
+    /* ---- Previous attention state for change detection ---- */
+    var prevAttentionStates = {};
+
+    /**
+     * Update the Claude Count tab badge with attention count.
+     * Flash/pulse when states change (session finishes, stalls, needs input).
+     */
+    var acknowledgedPids = {}; /* pid -> true when user has seen the attention state */
+
+    function updateTabBadge() {
+        var attentionStates = ['waiting_input', 'waiting_permission', 'stalled', 'inactive', 'ended'];
+        var tabBtn = document.querySelector('.mode-tab[data-mode="claude"]');
+        if (!tabBtn) return;
+
+        /* If Claude Count tab is active and user has selected a session, mark it acknowledged */
+        var isTabActive = tabBtn.classList.contains('active');
+        if (isTabActive && selectedPid) {
+            acknowledgedPids[selectedPid] = true;
+        }
+
+        /* Count only unacknowledged attention-needing agents */
+        var needsAttention = agents.filter(function (a) {
+            return attentionStates.indexOf(a.attentionState) >= 0 && !acknowledgedPids[a.pid];
+        });
+        var count = needsAttention.length;
+
+        /* Clear acknowledgements when agent state changes back to running */
+        for (var ci = 0; ci < agents.length; ci++) {
+            if (agents[ci].attentionState === 'running') {
+                delete acknowledgedPids[agents[ci].pid];
+            }
+        }
+
+        /* Get or create badge element */
+        var badge = tabBtn.querySelector('.ct-tab-badge');
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'ct-tab-badge';
+            tabBtn.insertBefore(badge, tabBtn.querySelector('.tab-detach'));
+        }
+
+        if (count > 0) {
+            badge.textContent = count;
+            badge.style.display = 'inline-flex';
+        } else {
+            badge.style.display = 'none';
+        }
+
+        /* Detect state changes — flash on new attention events */
+        var changed = false;
+        for (var i = 0; i < agents.length; i++) {
+            var a = agents[i];
+            var prev = prevAttentionStates[a.pid];
+            if (prev && prev !== a.attentionState && attentionStates.indexOf(a.attentionState) >= 0 && !acknowledgedPids[a.pid]) {
+                changed = true;
+            }
+            prevAttentionStates[a.pid] = a.attentionState;
+        }
+
+        if (changed) {
+            badge.classList.remove('ct-badge-flash');
+            void badge.offsetWidth;
+            badge.classList.add('ct-badge-flash');
+            tabBtn.classList.remove('ct-tab-flash');
+            void tabBtn.offsetWidth;
+            tabBtn.classList.add('ct-tab-flash');
+        }
+    }
+
     /* ============================================================
        STYLES
        ============================================================ */
@@ -114,6 +184,13 @@ var ClaudeTab = (function () {
         s.id = 'claude-tab-styles';
         s.textContent = [
             '#claude-tab-root { display:flex; flex-direction:column; height:100%; font-family:"Segoe UI",Tahoma,Geneva,Verdana,sans-serif; color:#e0dcd0; }',
+
+            /* Tab badge + flash animations */
+            '.ct-tab-badge { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:#ef4444; color:#fff; font-size:10px; font-weight:700; margin-left:6px; vertical-align:middle; }',
+            '.ct-badge-flash { animation:ct-flash-badge 2s ease-in-out; }',
+            '.ct-tab-flash { animation:ct-flash-tab 2s ease-in-out; }',
+            '@keyframes ct-flash-badge { 0%,100%{transform:scale(1);} 10%{transform:scale(1.4);} 20%{transform:scale(1);} 30%{transform:scale(1.3);} 40%{transform:scale(1);} 50%,70%{opacity:0.3;} 60%,80%{opacity:1;} }',
+            '@keyframes ct-flash-tab { 0%,100%{box-shadow:none;} 10%,30%,50%{box-shadow:0 0 12px rgba(239,68,68,0.6);} 20%,40%{box-shadow:none;} }',
 
             /* Summary strip */
             '.ct-summary-strip { display:flex; gap:10px; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.06); flex-shrink:0; }',
@@ -160,15 +237,30 @@ var ClaudeTab = (function () {
             /* Workspace panel */
             '.ct-ws-panel { display:flex; flex-direction:column; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); border-radius:6px; overflow:hidden; min-height:0; }',
             '.ct-ws-panel.selected { border-color:#d4af37; }',
-            '.ct-ws-panel-header { display:flex; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid rgba(255,255,255,0.06); background:rgba(255,255,255,0.02); flex-shrink:0; cursor:pointer; }',
+            '.ct-ws-panel.drag-over-panel { border-color:#388bfd; border-style:dashed; }',
+            '.ct-ws-panel-header { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 10px; border-bottom:1px solid rgba(255,255,255,0.06); background:rgba(255,255,255,0.02); flex-shrink:0; cursor:pointer; }',
             '.ct-ws-panel-header:hover { background:rgba(255,255,255,0.04); }',
+            '.ct-ws-hrow1 { display:flex; align-items:center; gap:8px; width:100%; }',
             '.ct-ws-hname { font-size:0.75rem; font-weight:600; }',
             '.ct-ws-hmodel { font-size:0.5rem; color:#00d4ff; }',
             '.ct-ws-htokens { font-size:0.5rem; color:#d4af37; }',
-            '.ct-ws-hbar { width:50px; height:3px; background:rgba(255,255,255,0.06); border-radius:2px; overflow:hidden; }',
-            '.ct-ws-hbar-fill { height:100%; border-radius:2px; }',
+            '.ct-ws-hbar { flex:1; max-width:200px; height:8px; background:rgba(255,255,255,0.06); border-radius:4px; overflow:hidden; }',
+            '.ct-ws-hbar-fill { height:100%; border-radius:4px; transition:width 0.3s; }',
+            '.ct-ws-hpct { font-size:0.5rem; color:#6a6450; }',
             '.ct-ws-hclose { margin-left:auto; cursor:pointer; color:#6a6450; font-size:0.65rem; padding:2px 6px; border:none; background:none; border-radius:3px; }',
             '.ct-ws-hclose:hover { color:#ef4444; background:rgba(239,68,68,0.1); }',
+            /* Info row (selected panel only) */
+            '.ct-ws-hinfo { display:flex; align-items:center; gap:12px; width:100%; font-size:0.55rem; color:#6a6450; padding:2px 0; }',
+            '.ct-ws-hinfo-item { display:flex; gap:3px; }',
+            '.ct-ws-hinfo-val { color:#e0dcd0; }',
+            '.ct-ws-hinfo-status { font-weight:600; }',
+            /* Action buttons row (selected panel only) */
+            '.ct-ws-hactions { display:flex; align-items:center; gap:4px; width:100%; padding:2px 0; }',
+            '.ct-ws-action-btn { font-size:0.55rem; padding:3px 10px; border:1px solid rgba(255,255,255,0.08); border-radius:3px; background:rgba(255,255,255,0.03); color:#e0dcd0; cursor:pointer; transition:all 0.15s; }',
+            '.ct-ws-action-btn:hover { border-color:rgba(212,175,55,0.35); background:rgba(212,175,55,0.07); color:#f0c850; }',
+            '.ct-ws-action-btn.primary { border-color:rgba(212,175,55,0.25); color:#d4af37; }',
+            '.ct-ws-action-btn.danger { border-color:rgba(239,68,68,0.25); color:#ef4444; }',
+            '.ct-ws-action-btn.danger:hover { background:rgba(239,68,68,0.1); }',
 
             /* Panel chat body */
             '.ct-ws-panel-body { flex:1; overflow-y:auto; padding:6px 8px; display:flex; flex-direction:column; gap:4px; min-height:0; }',
@@ -190,32 +282,32 @@ var ClaudeTab = (function () {
             /* Empty workspace */
             '.ct-ws-empty { display:flex; align-items:center; justify-content:center; height:100%; color:#6a6450; font-size:0.7rem; text-align:center; flex-direction:column; gap:8px; }',
 
-            /* Detail panel */
-            '.ct-detail-col { width:280px; flex-shrink:0; display:flex; flex-direction:column; overflow-y:auto; padding:12px 14px; border-left:1px solid rgba(255,255,255,0.06); }',
+            /* Detail panel (right sidebar) */
+            '.ct-detail-col { width:300px; flex-shrink:0; display:flex; flex-direction:column; overflow-y:auto; padding:12px 14px; border-left:1px solid rgba(255,255,255,0.06); }',
             '.ct-detail-col::-webkit-scrollbar { width:4px; }',
             '.ct-detail-col::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.2); border-radius:2px; }',
             '.ct-detail-empty { display:flex; align-items:center; justify-content:center; height:100%; color:#6a6450; font-size:0.7rem; text-align:center; }',
-            '.ct-detail-name { font-size:0.95rem; font-weight:700; color:#e0dcd0; margin-bottom:2px; }',
-            '.ct-detail-model { font-size:0.65rem; color:#00d4ff; margin-bottom:10px; }',
-            '.ct-detail-section { margin-bottom:12px; }',
+            '.ct-detail-name { font-size:1rem; font-weight:700; color:#e0dcd0; margin-bottom:2px; }',
+            '.ct-detail-model { font-size:0.7rem; color:#00d4ff; margin-bottom:10px; }',
+            '.ct-detail-section { margin-bottom:14px; }',
             '.ct-detail-section-title { font-size:0.6rem; text-transform:uppercase; letter-spacing:0.08em; color:#6a6450; margin-bottom:6px; }',
-            '.ct-detail-row { display:flex; justify-content:space-between; align-items:center; font-size:0.65rem; padding:3px 0; }',
+            '.ct-detail-row { display:flex; justify-content:space-between; align-items:center; font-size:0.7rem; padding:3px 0; }',
             '.ct-detail-row-label { color:#6a6450; }',
             '.ct-detail-row-value { color:#e0dcd0; font-weight:500; }',
-            '.ct-context-bar-wrap { margin:8px 0 12px 0; }',
-            '.ct-context-bar-label { display:flex; justify-content:space-between; font-size:0.6rem; color:#6a6450; margin-bottom:3px; }',
-            '.ct-context-bar-track { width:100%; height:6px; background:rgba(255,255,255,0.06); border-radius:3px; overflow:hidden; }',
-            '.ct-context-bar-fill { height:100%; border-radius:3px; transition:width 0.3s; }',
+            '.ct-context-bar-wrap { margin:8px 0 14px 0; }',
+            '.ct-context-bar-label { display:flex; justify-content:space-between; font-size:0.65rem; color:#6a6450; margin-bottom:4px; }',
+            '.ct-context-bar-track { width:100%; height:12px; background:rgba(255,255,255,0.06); border-radius:6px; overflow:hidden; }',
+            '.ct-context-bar-fill { height:100%; border-radius:6px; transition:width 0.3s; }',
 
-            /* Action buttons */
-            '.ct-detail-actions { display:flex; flex-direction:column; gap:6px; margin-top:10px; }',
-            '.ct-action-btn { font-size:0.6rem; font-weight:600; padding:7px 0; border:1px solid rgba(255,255,255,0.06); border-radius:4px; background:rgba(255,255,255,0.03); color:#e0dcd0; cursor:pointer; text-align:center; transition:all 0.15s; }',
-            '.ct-action-btn:hover { border-color:rgba(212,175,55,0.35); background:rgba(212,175,55,0.07); color:#f0c850; }',
-            '.ct-action-btn.ct-action-primary { border-color:rgba(212,175,55,0.25); color:#d4af37; }',
-            '.ct-action-btn.ct-action-danger { border-color:rgba(239,68,68,0.25); color:#ef4444; }',
-            '.ct-action-btn.ct-action-danger:hover { background:rgba(239,68,68,0.1); }',
-            '.ct-action-link { font-size:0.55rem; color:#6a6450; cursor:pointer; text-align:center; padding:4px; }',
-            '.ct-action-link:hover { color:#d4af37; }',
+            /* CLI view */
+            '.ct-cli-view { flex:1; overflow-y:auto; background:#0c0c0c; padding:8px; font-family:"Cascadia Mono","Consolas","Courier New",monospace; font-size:12px; line-height:1.5; color:#cccccc; }',
+            '.ct-cli-view::-webkit-scrollbar { width:6px; }',
+            '.ct-cli-view::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.15); border-radius:3px; }',
+            '.ct-cli-prompt { color:#22c55e; }',
+            '.ct-cli-assistant { color:#d4af37; }',
+            '.ct-cli-tool { color:#a78bfa; font-style:italic; }',
+            '.ct-cli-separator { color:#333; margin:4px 0; }',
+            '.ct-cli-timestamp { color:#555; font-size:10px; }',
 
             /* Board view */
             '.ct-board { display:flex; flex:1; overflow:hidden; }',
@@ -384,6 +476,34 @@ var ClaudeTab = (function () {
     }
 
     /* ============================================================
+       RENDER — CLI View (terminal-style)
+       ============================================================ */
+    function renderCliEntries(entries) {
+        var show = entries.slice(-100);
+        var html = '';
+        for (var i = 0; i < show.length; i++) {
+            var e = show[i];
+            if (e.type === 'user') {
+                html += '<div style="margin:6px 0 2px;"><span class="ct-cli-timestamp">' + formatTime(e.timestamp) + '</span></div>';
+                html += '<span class="ct-cli-prompt">&gt; </span>' + escapeHtml(e.text) + '\n';
+            } else if (e.type === 'assistant') {
+                html += '<div style="margin:6px 0 2px;"><span class="ct-cli-timestamp">' + formatTime(e.timestamp) + '</span></div>';
+                if (e.tools && e.tools.length > 0) {
+                    for (var t = 0; t < e.tools.length; t++) {
+                        var tn = typeof e.tools[t] === 'string' ? e.tools[t] : (e.tools[t].name || 'unknown');
+                        html += '<span class="ct-cli-tool">  ' + escapeHtml(tn) + '</span>\n';
+                    }
+                }
+                if (e.text) {
+                    html += '<span class="ct-cli-assistant">' + escapeHtml(e.text) + '</span>\n';
+                }
+                html += '<div class="ct-cli-separator">────────────────────────────────</div>';
+            }
+        }
+        return html;
+    }
+
+    /* ============================================================
        RENDER — Session Picker (horizontal chip bar)
        ============================================================ */
     function renderSessionPicker() {
@@ -416,25 +536,54 @@ var ClaudeTab = (function () {
 
         var html = '<div class="ct-ws-panel' + (isSelected ? ' selected' : '') + '" data-ws-pid="' + a.pid + '">';
 
-        /* Header */
-        html += '<div class="ct-ws-panel-header" data-ws-select="' + a.pid + '">';
+        /* Header — draggable, clickable to select */
+        html += '<div class="ct-ws-panel-header" draggable="true" data-ws-select="' + a.pid + '" data-drag-pid="' + a.pid + '">';
+
+        /* Row 1: name, model, tokens, context bar, close */
+        html += '<div class="ct-ws-hrow1">';
         html += '<span class="ct-status-dot' + (isAttention ? ' pulse' : '') + '" style="background:' + sc + '"></span>';
         html += '<span class="ct-ws-hname">' + escapeHtml(a.name || 'Unknown') + '</span>';
         if (a.model) html += '<span class="ct-ws-hmodel">' + shortModel(a.model) + '</span>';
         html += '<span class="ct-ws-htokens">' + formatTokens(a.contextUsed || a.tokens) + '</span>';
         html += '<div class="ct-ws-hbar"><div class="ct-ws-hbar-fill" style="width:' + pct + '%;background:' + contextBarColor(pct) + '"></div></div>';
+        html += '<span class="ct-ws-hpct">' + pct + '%</span>';
         html += '<button class="ct-ws-hclose" data-ws-close="' + a.pid + '" title="Remove panel">&times;</button>';
         html += '</div>';
 
-        /* Chat body */
-        html += '<div class="ct-ws-panel-body" data-panel-pid="' + a.pid + '">';
-        var logs = panelLogs[a.pid];
-        if (logs && logs.length > 0) {
-            html += renderChatEntries(logs, 100);
-        } else {
-            html += '<div style="text-align:center;color:#6a6450;padding:20px;font-size:0.6rem;">Loading conversation...</div>';
+        /* Row 2 (selected only): action buttons */
+        if (isSelected) {
+            html += '<div class="ct-ws-hactions">';
+            html += '<button class="ct-ws-action-btn primary" data-action="focus" title="Bring terminal window to foreground">Focus</button>';
+            var isCli = panelViewMode[a.pid] === 'cli';
+            html += '<button class="ct-ws-action-btn' + (isCli ? ' primary' : '') + '" data-action="toggle-cli" title="Toggle CLI terminal view">CLI View</button>';
+            html += '<button class="ct-ws-action-btn" data-action="terminal" title="Open cmd in working directory">Terminal</button>';
+            html += '<button class="ct-ws-action-btn" data-action="refresh" title="Force re-scan agents">Refresh</button>';
+            html += '<button class="ct-ws-action-btn danger" data-action="exit" title="Kill this Claude process">Exit</button>';
+            html += '</div>';
         }
-        html += '</div>';
+
+        html += '</div>'; /* end header */
+
+        /* Body — Chat view or CLI view */
+        var isCli = panelViewMode[a.pid] === 'cli';
+        var logs = panelLogs[a.pid];
+        if (isCli) {
+            html += '<div class="ct-cli-view" data-panel-pid="' + a.pid + '">';
+            if (logs && logs.length > 0) {
+                html += renderCliEntries(logs);
+            } else {
+                html += '<span style="color:#555;">Waiting for conversation data...</span>';
+            }
+            html += '</div>';
+        } else {
+            html += '<div class="ct-ws-panel-body" data-panel-pid="' + a.pid + '">';
+            if (logs && logs.length > 0) {
+                html += renderChatEntries(logs, 100);
+            } else {
+                html += '<div style="text-align:center;color:#6a6450;padding:20px;font-size:0.6rem;">Loading conversation...</div>';
+            }
+            html += '</div>';
+        }
 
         html += '</div>';
         return html;
@@ -452,7 +601,6 @@ var ClaudeTab = (function () {
         /* Workspace + Detail panel */
         html += '<div class="ct-workspace-wrap">';
 
-        /* Grid workspace */
         html += '<div class="ct-workspace layout-' + gridLayout + '">';
         var validPanels = gridPanels.filter(function (pid) {
             return agents.some(function (a) { return a.pid === pid; });
@@ -467,7 +615,7 @@ var ClaudeTab = (function () {
         }
         html += '</div>';
 
-        /* Detail panel */
+        /* Detail panel (right sidebar) */
         html += renderDetailPanel();
 
         html += '</div>'; /* workspace-wrap */
@@ -476,12 +624,12 @@ var ClaudeTab = (function () {
     }
 
     /* ============================================================
-       RENDER — Detail Panel (streamlined)
+       RENDER — Detail Panel (right sidebar)
        ============================================================ */
     function renderDetailPanel() {
         var html = '<div class="ct-detail-col">';
         if (!selectedPid) {
-            html += '<div class="ct-detail-empty">Click a panel header to view details</div></div>';
+            html += '<div class="ct-detail-empty">Select a session to view details</div></div>';
             return html;
         }
         var a = agents.find(function (x) { return x.pid === selectedPid; });
@@ -503,7 +651,7 @@ var ClaudeTab = (function () {
         html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Window</span><span class="ct-detail-row-value">' + formatTokens(a.contextMax) + '</span></div>';
         html += '</div>';
 
-        /* Context bar */
+        /* Context bar — LARGE */
         html += '<div class="ct-context-bar-wrap"><div class="ct-context-bar-label"><span>Context</span><span>' + pct + '%</span></div>';
         html += '<div class="ct-context-bar-track"><div class="ct-context-bar-fill" style="width:' + pct + '%;background:' + barColor + '"></div></div></div>';
 
@@ -517,16 +665,8 @@ var ClaudeTab = (function () {
 
         if (a.cwd) {
             html += '<div class="ct-detail-section"><div class="ct-detail-section-title">Working Directory</div>';
-            html += '<div style="font-size:0.6rem;color:#6a6450;word-break:break-all;">' + escapeHtml(a.cwd) + '</div></div>';
+            html += '<div style="font-size:0.65rem;color:#6a6450;word-break:break-all;">' + escapeHtml(a.cwd) + '</div></div>';
         }
-
-        /* Action buttons — streamlined to 4 */
-        html += '<div class="ct-detail-actions">';
-        html += '<button class="ct-action-btn ct-action-primary" data-action="focus">Focus Window</button>';
-        html += '<button class="ct-action-btn" data-action="terminal">Open Terminal</button>';
-        html += '<button class="ct-action-btn ct-action-danger" data-action="exit">Exit Session</button>';
-        html += '</div>';
-        html += '<div class="ct-action-link" data-action="inspect-logs">View Full Logs &rarr;</div>';
 
         html += '</div>';
         return html;
@@ -643,15 +783,15 @@ var ClaudeTab = (function () {
     function render() {
         if (!containerEl) return;
 
-        // Save scroll positions before re-render
+        // Save scroll positions before re-render (both chat and CLI views)
         var scrollState = {};
-        var panelBodies = containerEl.querySelectorAll('.ct-ws-panel-body');
-        for (var si = 0; si < panelBodies.length; si++) {
-            var pid = panelBodies[si].getAttribute('data-panel-pid');
+        var scrollables = containerEl.querySelectorAll('.ct-ws-panel-body, .ct-cli-view');
+        for (var si = 0; si < scrollables.length; si++) {
+            var pid = scrollables[si].getAttribute('data-panel-pid');
             if (pid) {
                 scrollState[pid] = {
-                    top: panelBodies[si].scrollTop,
-                    atBottom: panelBodies[si].scrollTop + panelBodies[si].clientHeight >= panelBodies[si].scrollHeight - 30
+                    top: scrollables[si].scrollTop,
+                    atBottom: scrollables[si].scrollTop + scrollables[si].clientHeight >= scrollables[si].scrollHeight - 30
                 };
             }
         }
@@ -671,8 +811,8 @@ var ClaudeTab = (function () {
 
         wireEvents();
 
-        // Restore scroll positions
-        var newPanels = containerEl.querySelectorAll('.ct-ws-panel-body');
+        // Restore scroll positions (both chat and CLI views)
+        var newPanels = containerEl.querySelectorAll('.ct-ws-panel-body, .ct-cli-view');
         for (var ri = 0; ri < newPanels.length; ri++) {
             var rpid = newPanels[ri].getAttribute('data-panel-pid');
             if (rpid && scrollState[rpid]) {
@@ -741,9 +881,10 @@ var ClaudeTab = (function () {
         var wsHeaders = containerEl.querySelectorAll('[data-ws-select]');
         for (var wh = 0; wh < wsHeaders.length; wh++) {
             wsHeaders[wh].addEventListener('click', function (e) {
-                if (e.target.hasAttribute('data-ws-close')) return;
+                if (e.target.hasAttribute('data-ws-close') || e.target.hasAttribute('data-action')) return;
                 var pid = parseInt(this.getAttribute('data-ws-select'), 10);
                 selectedPid = (selectedPid === pid) ? null : pid;
+                updateTabBadge(); /* acknowledge the selected session */
                 render();
             });
         }
@@ -763,6 +904,52 @@ var ClaudeTab = (function () {
             });
         }
 
+        /* Panel header action buttons (Focus, Terminal, Refresh, Exit) */
+        var actionBtns = containerEl.querySelectorAll('.ct-ws-action-btn');
+        for (var ab = 0; ab < actionBtns.length; ab++) {
+            actionBtns[ab].addEventListener('click', function (e) {
+                e.stopPropagation();
+                var action = this.getAttribute('data-action');
+                if (!action || !selectedPid) return;
+                handleAction(action, selectedPid);
+            });
+        }
+
+        /* Panel drag-and-drop reordering */
+        var dragHeaders = containerEl.querySelectorAll('[data-drag-pid]');
+        for (var dh = 0; dh < dragHeaders.length; dh++) {
+            dragHeaders[dh].addEventListener('dragstart', function (e) {
+                e.dataTransfer.setData('panel-pid', this.getAttribute('data-drag-pid'));
+                e.dataTransfer.effectAllowed = 'move';
+            });
+        }
+        var panels = containerEl.querySelectorAll('.ct-ws-panel');
+        for (var dp = 0; dp < panels.length; dp++) {
+            panels[dp].addEventListener('dragover', function (e) {
+                if (e.dataTransfer.types.indexOf('panel-pid') >= 0) {
+                    e.preventDefault();
+                    this.classList.add('drag-over-panel');
+                }
+            });
+            panels[dp].addEventListener('dragleave', function () { this.classList.remove('drag-over-panel'); });
+            panels[dp].addEventListener('drop', function (e) {
+                this.classList.remove('drag-over-panel');
+                var draggedPid = parseInt(e.dataTransfer.getData('panel-pid'), 10);
+                var targetPid = parseInt(this.getAttribute('data-ws-pid'), 10);
+                if (!draggedPid || !targetPid || draggedPid === targetPid) return;
+                e.preventDefault();
+                /* Swap positions in gridPanels */
+                var fromIdx = gridPanels.indexOf(draggedPid);
+                var toIdx = gridPanels.indexOf(targetPid);
+                if (fromIdx >= 0 && toIdx >= 0) {
+                    gridPanels[fromIdx] = targetPid;
+                    gridPanels[toIdx] = draggedPid;
+                    persistGrid();
+                    render();
+                }
+            });
+        }
+
         /* Refresh All */
         var refreshBtn = document.getElementById('ct-refresh-all');
         if (refreshBtn) refreshBtn.addEventListener('click', function () {
@@ -775,17 +962,6 @@ var ClaudeTab = (function () {
         /* New Session */
         var newBtn = document.getElementById('ct-new-session');
         if (newBtn) newBtn.addEventListener('click', function () { showToast('Use the Lumina tab to launch Claude sessions', 'info'); });
-
-        /* Detail action buttons */
-        var actionBtns = containerEl.querySelectorAll('.ct-action-btn, .ct-action-link');
-        for (var j = 0; j < actionBtns.length; j++) {
-            actionBtns[j].addEventListener('click', function (e) {
-                e.stopPropagation();
-                var action = this.getAttribute('data-action');
-                if (!action || !selectedPid) return;
-                handleAction(action, selectedPid);
-            });
-        }
 
         /* Board: Add task */
         var addTaskBtn = document.getElementById('ct-add-task');
@@ -843,11 +1019,18 @@ var ClaudeTab = (function () {
                     showToast('Opening terminal', 'info');
                 }
                 break;
-            case 'inspect-logs':
-                /* Scroll the panel chat to top so user can read full conversation */
-                var panelBody = containerEl.querySelector('.ct-ws-panel-body[data-panel-pid="' + pid + '"]');
-                if (panelBody) { panelBody.scrollTop = 0; showToast('Scrolled to top of conversation', 'info'); }
-                else { showToast('Add this session to the grid to view logs', 'info'); }
+            case 'toggle-cli':
+                panelViewMode[pid] = panelViewMode[pid] === 'cli' ? 'chat' : 'cli';
+                render();
+                /* Scroll to bottom after switching view */
+                var el = containerEl.querySelector('[data-panel-pid="' + pid + '"]');
+                if (el) el.scrollTop = el.scrollHeight;
+                break;
+            case 'refresh':
+                apiFetch('/refresh', { method: 'POST' }).then(function () { return apiFetch('/agents'); }).then(function (data) {
+                    if (Array.isArray(data)) { agents = data; render(); }
+                    showToast('Refreshed', 'success');
+                });
                 break;
             case 'exit':
                 showConfirm('Exit session PID ' + pid + '? This kills the process.', function () {
@@ -937,6 +1120,7 @@ var ClaudeTab = (function () {
                 var data = JSON.parse(e.data);
                 if (data.agents && Array.isArray(data.agents)) {
                     agents = data.agents;
+                    updateTabBadge();
                     if (viewMode === 'sessions') render();
                 }
             } catch {}
@@ -957,6 +1141,12 @@ var ClaudeTab = (function () {
                     if (body) {
                         body.insertAdjacentHTML('beforeend', renderChatEntries([entry], 1));
                         body.scrollTop = body.scrollHeight;
+                    }
+                    // Also update CLI view if active
+                    var cliBody = containerEl.querySelector('.ct-cli-view[data-panel-pid="' + pid + '"]');
+                    if (cliBody) {
+                        cliBody.insertAdjacentHTML('beforeend', renderCliEntries([entry]));
+                        cliBody.scrollTop = cliBody.scrollHeight;
                     }
                 }
             } catch {}
@@ -997,13 +1187,24 @@ var ClaudeTab = (function () {
         render();
 
         loadAgents().then(function () {
-            render();
             // Auto-add all active agents to grid if grid is empty on first load
             if (gridPanels.length === 0 && agents.length > 0) {
-                agents.forEach(function (a) { if (a.status === 'active' || a.status !== 'terminated') gridPanels.push(a.pid); });
+                agents.forEach(function (a) { if (a.status !== 'terminated') gridPanels.push(a.pid); });
                 persistGrid();
-                render();
             }
+            // Auto-select most recently active session
+            if (!selectedPid && agents.length > 0) {
+                var sorted = agents.slice().sort(function (a, b) {
+                    return new Date(b.lastActivity || 0) - new Date(a.lastActivity || 0);
+                });
+                selectedPid = sorted[0].pid;
+                if (gridPanels.indexOf(selectedPid) < 0) {
+                    gridPanels.push(selectedPid);
+                    persistGrid();
+                }
+            }
+            render();
+            updateTabBadge();
             loadAllPanelLogs();
         });
 

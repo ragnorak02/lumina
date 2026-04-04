@@ -943,6 +943,14 @@ function readBody(req, callback) {
     req.on('end', () => callback(body));
 }
 
+/** readBody variant that auto-parses JSON */
+function readJsonBody(req, callback) {
+    readBody(req, (raw) => {
+        try { callback(JSON.parse(raw)); }
+        catch { callback({}); }
+    });
+}
+
 /* ============================================================
    HTTP Server
    ============================================================ */
@@ -986,40 +994,9 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    // POST /api/claude/:target — Launch Claude Code in a new terminal
-    const claudeMatch = pathname.match(/^\/api\/claude\/([a-z0-9_-]+)$/i);
-    if (claudeMatch && method === 'POST') {
-        const target = claudeMatch[1].toLowerCase();
-
-        // Special launcher targets (not game folders)
-        const SPECIAL_TARGETS = {
-            lumina: BASE_DIR,
-            hunyuan: String.raw`Z:\ComfyUI-Hunyuan`
-        };
-
-        let folderPath;
-        if (SPECIAL_TARGETS[target]) {
-            folderPath = SPECIAL_TARGETS[target];
-        } else {
-            const folderName = GAME_FOLDERS[target];
-            if (!folderName) {
-                jsonResponse(res, 404, { error: `Unknown target: ${target}` });
-                return;
-            }
-            folderPath = path.join(GAMES_DIR, folderName);
-        }
-
-        const cmd = `start cmd /k "cd /d ${folderPath} && claude --dangerously-skip-permissions"`;
-        console.log(`[CLAUDE] Launching Claude Code for ${target}: ${cmd}`);
-        exec(cmd, { cwd: folderPath }, (err) => {
-            if (err) console.error(`[CLAUDE] Error launching for ${target}:`, err.message);
-        });
-        jsonResponse(res, 200, { status: 'launched', target: target });
-        return;
-    }
-
     /* ============================================================
        Claude Count API Endpoints
+       (Must come BEFORE the wildcard POST /api/claude/:target launcher)
        ============================================================ */
 
     // GET /api/claude/agents — List all detected Claude agents
@@ -1075,7 +1052,7 @@ const server = http.createServer(async (req, res) => {
     const agentInputMatch = pathname.match(/^\/api\/claude\/agents\/(\d+)\/input$/);
     if (agentInputMatch && method === 'POST') {
         const pid = parseInt(agentInputMatch[1], 10);
-        readBody(req, async (body) => {
+        readJsonBody(req, async (body) => {
             const text = body.text;
             if (!text || typeof text !== 'string' || !text.trim()) {
                 jsonResponse(res, 400, { ok: false, error: 'Text is required' });
@@ -1121,7 +1098,7 @@ const server = http.createServer(async (req, res) => {
 
     // POST /api/claude/tasks — Create task
     if (pathname === '/api/claude/tasks' && method === 'POST') {
-        readBody(req, (body) => {
+        readJsonBody(req, (body) => {
             const result = taskManager.create(body);
             jsonResponse(res, result.ok ? 201 : 400, result);
         });
@@ -1131,7 +1108,7 @@ const server = http.createServer(async (req, res) => {
     // PUT /api/claude/tasks/:id — Update task
     const taskUpdateMatch = pathname.match(/^\/api\/claude\/tasks\/([a-f0-9-]+)$/);
     if (taskUpdateMatch && method === 'PUT') {
-        readBody(req, (body) => {
+        readJsonBody(req, (body) => {
             const result = taskManager.update(taskUpdateMatch[1], body);
             jsonResponse(res, result.ok ? 200 : 404, result);
         });
@@ -1149,7 +1126,7 @@ const server = http.createServer(async (req, res) => {
     // POST /api/claude/tasks/:id/assign — Assign agent to task
     const taskAssignMatch = pathname.match(/^\/api\/claude\/tasks\/([a-f0-9-]+)\/assign$/);
     if (taskAssignMatch && method === 'POST') {
-        readBody(req, (body) => {
+        readJsonBody(req, (body) => {
             const result = taskManager.assignAgent(taskAssignMatch[1], body.agentPid);
             jsonResponse(res, result.ok ? 200 : 404, result);
         });
@@ -1188,6 +1165,35 @@ const server = http.createServer(async (req, res) => {
     // GET /api/claude/mobile/token — Get current token
     if (pathname === '/api/claude/mobile/token' && method === 'GET') {
         jsonResponse(res, 200, { token: tokenStore.getToken() });
+        return;
+    }
+
+    // POST /api/claude/:target — Launch Claude Code in a new terminal
+    // (MUST be AFTER all specific /api/claude/* routes to avoid collisions)
+    const claudeMatch = pathname.match(/^\/api\/claude\/([a-z0-9_-]+)$/i);
+    if (claudeMatch && method === 'POST') {
+        const target = claudeMatch[1].toLowerCase();
+        const SPECIAL_TARGETS = {
+            lumina: BASE_DIR,
+            hunyuan: String.raw`Z:\ComfyUI-Hunyuan`
+        };
+        let folderPath;
+        if (SPECIAL_TARGETS[target]) {
+            folderPath = SPECIAL_TARGETS[target];
+        } else {
+            const folderName = GAME_FOLDERS[target];
+            if (!folderName) {
+                jsonResponse(res, 404, { error: `Unknown target: ${target}` });
+                return;
+            }
+            folderPath = path.join(GAMES_DIR, folderName);
+        }
+        const cmd = `start cmd /k "cd /d ${folderPath} && claude --dangerously-skip-permissions"`;
+        console.log(`[CLAUDE] Launching Claude Code for ${target}: ${cmd}`);
+        exec(cmd, { cwd: folderPath }, (err) => {
+            if (err) console.error(`[CLAUDE] Error launching for ${target}:`, err.message);
+        });
+        jsonResponse(res, 200, { status: 'launched', target: target });
         return;
     }
 
