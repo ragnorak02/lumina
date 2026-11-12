@@ -1,15 +1,35 @@
 /* ============================================================
    electron-main.js — LUMINA Studio OS — Electron Main Process
    Starts the existing Node server, then opens the dashboard
-   in a native window with dark title bar.
+   in a native window. The Windows title bar follows the app theme
+   (light/dark) through nativeTheme, driven from electron-preload.js.
    ============================================================ */
 
-const { app, BrowserWindow, Menu, shell, globalShortcut } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, nativeTheme, clipboard, nativeImage } = require('electron');
 const path = require('path');
 
 let mainWindow = null;
-const PORT = 3001;
+const PORT = Number(process.env.LUMINA_PORT) || 3001;
 const DASHBOARD_URL = `http://localhost:${PORT}/lumina%20dashboard.html`;
+
+const WEB_PREFS = {
+    nodeIntegration: false,
+    contextIsolation: true,
+    preload: path.join(__dirname, 'electron-preload.js')
+};
+
+/* ---- Bridge for the page (see electron-preload.js) ---- */
+ipcMain.on('lumina:set-theme', (_e, mode) => {
+    // Drives the native Windows title bar colour
+    nativeTheme.themeSource = mode === 'dark' ? 'dark' : 'light';
+    const bg = mode === 'dark' ? '#0b0d10' : '#eef1f4';
+    BrowserWindow.getAllWindows().forEach(w => { try { w.setBackgroundColor(bg); } catch (_) {} });
+});
+ipcMain.handle('lumina:copy-image', (_e, dataUrl) => {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) return false;
+    clipboard.writeImage(nativeImage.createFromDataURL(dataUrl));
+    return true;
+});
 
 /* ---- App settings ---- */
 app.setName('LUMINA Studio OS');
@@ -23,25 +43,11 @@ function createWindow() {
         minHeight: 600,
         title: '\uD83D\uDC8E Lumina \u2014 Studio Dashboard',
         icon: path.join(__dirname, 'lumina-crystal.ico'),
-        backgroundColor: '#0a0a12',
+        backgroundColor: '#eef1f4',
         show: false,                  // show after ready-to-show
         autoHideMenuBar: true,        // clean look, Alt shows menu
-        webPreferences: {
-            nodeIntegration: false,
-            contextIsolation: true
-        }
+        webPreferences: WEB_PREFS
     });
-
-    // Dark title bar via Windows DWM
-    if (process.platform === 'win32') {
-        try {
-            // Electron 20+ supports titleBarOverlay color
-            mainWindow.setTitleBarOverlay && mainWindow.setTitleBarOverlay({
-                color: '#0a0a12',
-                symbolColor: '#d4af37'
-            });
-        } catch (_) {}
-    }
 
     mainWindow.loadURL(DASHBOARD_URL);
 
@@ -59,13 +65,10 @@ function createWindow() {
                 overrideBrowserWindowOptions: {
                     width: 1200,
                     height: 800,
-                    backgroundColor: '#0a0a12',
+                    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0d10' : '#eef1f4',
                     icon: path.join(__dirname, 'lumina-crystal.ico'),
                     autoHideMenuBar: true,
-                    webPreferences: {
-                        nodeIntegration: false,
-                        contextIsolation: true
-                    }
+                    webPreferences: WEB_PREFS
                 }
             };
         }
@@ -75,14 +78,6 @@ function createWindow() {
 
     // Style child windows (detached tabs)
     mainWindow.webContents.on('did-create-window', (childWindow) => {
-        if (process.platform === 'win32') {
-            try {
-                childWindow.setTitleBarOverlay && childWindow.setTitleBarOverlay({
-                    color: '#0a0a12',
-                    symbolColor: '#d4af37'
-                });
-            } catch (_) {}
-        }
         childWindow.webContents.setWindowOpenHandler(({ url }) => {
             shell.openExternal(url);
             return { action: 'deny' };
