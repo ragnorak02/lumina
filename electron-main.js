@@ -25,6 +25,7 @@ ipcMain.on('lumina:set-theme', (_e, mode) => {
     const bg = mode === 'dark' ? '#0b0d10' : '#eef1f4';
     BrowserWindow.getAllWindows().forEach(w => { try { w.setBackgroundColor(bg); } catch (_) {} });
 });
+ipcMain.on('lumina:quit', () => app.quit());
 ipcMain.handle('lumina:copy-image', (_e, dataUrl) => {
     if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) return false;
     clipboard.writeImage(nativeImage.createFromDataURL(dataUrl));

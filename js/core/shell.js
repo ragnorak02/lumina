@@ -157,23 +157,15 @@
   on('launch-claude-lumina', function (btn) { L.launch.claude('lumina', btn); });
   on('launch-claude-hunyuan', function (btn) { L.launch.claude('hunyuan', btn); });
   on('btn-theme', function () { L.theme.toggle(); });
-  on('btn-workspace', function (btn) {
-    if (window.WorkspaceDock && typeof window.WorkspaceDock.openPopover === 'function') window.WorkspaceDock.openPopover(btn);
-    else L.tabs.show('games');
-  });
-  on('btn-settings', function () {
-    if (window.LuminaSettings && typeof window.LuminaSettings.open === 'function') window.LuminaSettings.open();
-    else L.toast('Settings are stored in data/lumina.settings.json', 'info');
-  });
+  on('btn-settings', function (btn) { openMainMenu(btn); });
   on('btn-screenshot', function (btn) { screenshot(btn); });
 
   function syncThemeButton() {
     var b = document.getElementById('btn-theme');
     if (!b) return;
     var dark = L.theme.get() === 'dark';
-    b.innerHTML = L.icon(dark ? 'sun' : 'moon', 26);
-    b.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
-    b.title = b.getAttribute('aria-label');
+    b.setAttribute('aria-checked', dark ? 'true' : 'false');
+    b.title = dark ? 'Dark mode on (click for light mode)' : 'Light mode on (click for dark mode)';
   }
   L.theme.onChange(syncThemeButton);
   syncThemeButton();
@@ -208,6 +200,210 @@
     s.onerror = function () { L.toast('Screenshot library failed to load', 'bad'); };
     document.head.appendChild(s);
   }
+
+  /* ---------- Main menu (☰) ---------- */
+  var UI_KEY_RE = /^(lumina-|ct-|kb-|gm-|hy-|pl-|cr-|ib-|audio-)/;
+  function uiPrefs() {
+    var out = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (UI_KEY_RE.test(k)) out[k] = localStorage.getItem(k);
+      }
+    } catch (e) {}
+    return out;
+  }
+  function saveSettings() {
+    L.api('/api/settings', { errorPrefix: 'Save settings' }).then(function (server) {
+      var data = { app: 'lumina', version: 1, savedAt: new Date().toISOString(), server: server, ui: uiPrefs() };
+      var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'lumina-settings-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      L.toast('Settings saved to your Downloads folder', 'ok');
+    }).catch(function () {});
+  }
+  function loadSettings() {
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.addEventListener('change', function () {
+      var f = input.files && input.files[0];
+      if (!f) return;
+      f.text().then(function (txt) {
+        var data;
+        try { data = JSON.parse(txt); } catch (e) { L.toast('That file is not valid JSON', 'bad'); return; }
+        if (!data || data.app !== 'lumina' || !data.server) { L.toast('That file is not a Lumina settings backup', 'bad'); return; }
+        L.confirm('Replace your current Lumina settings (scan folders, devices, pinned/hidden projects, view preferences) with the backup from ' +
+          L.fmt.dateTime(data.savedAt) + '?', { title: 'Load settings', okLabel: 'Load settings' }).then(function (ok) {
+          if (!ok) return;
+          L.api('/api/settings', { method: 'POST', body: { settings: data.server }, errorPrefix: 'Load settings' }).then(function () {
+            try { Object.keys(data.ui || {}).forEach(function (k) { if (UI_KEY_RE.test(k)) localStorage.setItem(k, data.ui[k]); }); } catch (e) {}
+            L.toast('Settings loaded — reloading', 'ok');
+            setTimeout(function () { location.reload(); }, 800);
+          }).catch(function () {});
+        });
+      });
+    });
+    input.click();
+  }
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+    else document.documentElement.requestFullscreen().catch(function () { L.toast('Full screen is not available here', 'warn'); });
+  }
+  function openMainMenu(btn) {
+    var canQuit = !!(window.luminaShell && window.luminaShell.quit);
+    var dark = L.theme.get() === 'dark';
+    L.menu(btn, [
+      { label: 'Save settings…', icon: 'check', onClick: saveSettings },
+      { label: 'Load settings…', icon: 'folder', onClick: loadSettings },
+      { label: 'Open settings file', icon: 'edit', onClick: function () { L.api('/api/open-path', { method: 'POST', body: { root: 'project', path: 'data/lumina.settings.json' } }).catch(function () {}); } },
+      '-',
+      { label: 'Reload Lumina', icon: 'refresh', onClick: function () { location.reload(); } },
+      { label: document.fullscreenElement ? 'Exit full screen' : 'Full screen', icon: 'focus', onClick: toggleFullscreen },
+      { label: dark ? 'Light mode' : 'Dark mode', icon: dark ? 'sun' : 'moon', onClick: function () { L.theme.toggle(); } },
+      '-',
+      { label: canQuit ? 'Exit Lumina' : 'Exit (desktop app only)', icon: 'power', danger: canQuit, disabled: !canQuit, onClick: function () { window.luminaShell.quit(); } }
+    ]);
+  }
+
+  /* ---------- Header search (games, projects, tabs) ---------- */
+  (function headerSearch() {
+    var input = document.getElementById('shell-search-input');
+    if (!input) return;
+    var panel = null, items = [], active = 0, timer = null;
+
+    function close() {
+      if (panel) { panel.remove(); panel = null; }
+      input.setAttribute('aria-expanded', 'false');
+    }
+    function position() {
+      if (!panel) return;
+      var r = input.closest('.shell-search').getBoundingClientRect();
+      panel.style.top = (r.bottom + 6) + 'px';
+      panel.style.left = Math.max(8, Math.min(r.left, window.innerWidth - panel.offsetWidth - 8)) + 'px';
+    }
+    function score(name, q) {
+      var n = String(name || '').toLowerCase();
+      if (n === q) return 0;
+      if (n.indexOf(q) === 0) return 1;
+      if (n.split(/[\s\-_]+/).some(function (w) { return w.indexOf(q) === 0; })) return 2;
+      return n.indexOf(q) >= 0 ? 3 : -1;
+    }
+    function claudeFor(it, btn) {
+      if (it.kind === 'game') return L.launch.claude(it.id, btn);
+      return L.launch.project(it.id, 'claude', btn).then(function () { L.toast('Claude is opening in ' + it.name, 'ok'); }).catch(function () {});
+    }
+    function runFor(it, btn) {
+      if (it.kind === 'game') return L.busy(btn, L.api('/launch/' + encodeURIComponent(it.id))).then(function () { L.toast('Launching ' + it.name, 'ok'); }).catch(function () {});
+      return L.launch.project(it.id, 'run', btn).then(function () { L.toast('Starting ' + it.name, 'ok'); }).catch(function () {});
+    }
+    function projectMenu(it, anchor) {
+      var p = it.p;
+      var acts = [{ label: 'Open Claude here', icon: 'claude', onClick: function () { claudeFor(it); } }];
+      if (p.canRun) acts.push({ label: 'Run', icon: 'play', onClick: function () { runFor(it); } });
+      acts.push({ label: 'VS Code', icon: 'code', onClick: function () { L.launch.project(p.id, 'vscode').catch(function () {}); } });
+      acts.push({ label: 'Terminal', icon: 'terminal', onClick: function () { L.launch.project(p.id, 'terminal').catch(function () {}); } });
+      acts.push({ label: 'Folder', icon: 'folder', onClick: function () { L.launch.project(p.id, 'folder').catch(function () {}); } });
+      L.menu(anchor, acts);
+    }
+    function primary(it) {
+      close();
+      input.value = '';
+      if (it.kind === 'game') { L.tabs.show('games'); location.hash = 'games/' + it.id; }
+      else if (it.kind === 'tab') L.tabs.show(it.id);
+      else projectMenu(it, input);
+    }
+    function render() {
+      var q = input.value.trim().toLowerCase();
+      if (!q) { close(); return; }
+      Promise.all([
+        L.store.projects().catch(function () { return { projects: [] }; }),
+        L.store.games().catch(function () { return []; })
+      ]).then(function (res) {
+        if (input.value.trim().toLowerCase() !== q) return;
+        var projects = (res[0] && res[0].projects) || [];
+        var games = Array.isArray(res[1]) ? res[1] : [];
+        var out = [];
+        games.forEach(function (g) {
+          var sc = score(g.name || g.id, q);
+          if (sc >= 0) out.push({ kind: 'game', id: g.id, name: g.name || g.id, sub: [g.engine, g.phase].filter(Boolean).join(' · '), thumb: g.art && g.art.thumbnail, sc: sc });
+        });
+        projects.forEach(function (p) {
+          if (p.category === 'game' || p.hidden) return;
+          var sc = score(p.name || p.id, q);
+          if (sc >= 0) out.push({ kind: 'project', id: p.id, name: p.name, sub: p.typeLabel || p.category, p: p, sc: sc + 0.1 });
+        });
+        L.tabs.list().forEach(function (t) {
+          var sc = score(t.label, q);
+          if (sc >= 0) out.push({ kind: 'tab', id: t.id, name: t.label, sub: 'Tab', sc: sc + 0.5 });
+        });
+        var order = { game: 0, project: 1, tab: 2 };
+        out.sort(function (a, b) { return order[a.kind] - order[b.kind] || a.sc - b.sc || a.name.localeCompare(b.name); });
+        items = out.slice(0, 14);
+        active = 0;
+        draw();
+      });
+    }
+    function draw() {
+      if (!panel) {
+        panel = document.createElement('div');
+        panel.className = 'shell-results';
+        panel.id = 'shell-search-results';
+        panel.setAttribute('role', 'listbox');
+        document.body.appendChild(panel);
+        panel.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        panel.addEventListener('click', function (e) {
+          var row = e.target.closest('.shell-result');
+          if (!row) return;
+          var it = items[+row.dataset.i];
+          var btn = e.target.closest('[data-act]');
+          if (btn && btn.dataset.act === 'claude') { close(); claudeFor(it); return; }
+          if (btn && btn.dataset.act === 'run') { close(); runFor(it); return; }
+          primary(it);
+        });
+      }
+      input.setAttribute('aria-expanded', 'true');
+      if (!items.length) {
+        panel.innerHTML = '<div class="l-empty"><p>No games or projects match.</p></div>';
+      } else {
+        var html = '', lastKind = null;
+        var labels = { game: 'Games', project: 'Projects', tab: 'Tabs' };
+        items.forEach(function (it, i) {
+          if (it.kind !== lastKind) { html += '<div class="shell-results-group">' + labels[it.kind] + '</div>'; lastKind = it.kind; }
+          var ini = (it.name || '?').replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase();
+          html += '<div class="shell-result' + (i === active ? ' is-active' : '') + '" role="option" data-i="' + i + '" aria-selected="' + (i === active) + '">' +
+            '<span class="shell-result-ini">' + (it.thumb ? '<img src="/' + L.esc(it.thumb) + '" alt="">' : L.esc(ini)) + '</span>' +
+            '<span class="shell-result-main"><b>' + L.esc(it.name) + '</b><span>' + L.esc(it.sub || '') + '</span></span>' +
+            (it.kind !== 'tab' ? '<button type="button" class="l-icon-btn sm claude" data-act="claude" aria-label="Open Claude in ' + L.esc(it.name) + '">' + L.icon('claude', 16) + '</button>' : '') +
+            ((it.kind === 'game' || (it.p && it.p.canRun)) ? '<button type="button" class="l-icon-btn sm" data-act="run" aria-label="' + (it.kind === 'game' ? 'Play ' : 'Run ') + L.esc(it.name) + '">' + L.icon('play', 14) + '</button>' : '') +
+            '</div>';
+        });
+        panel.innerHTML = html;
+      }
+      position();
+      var a = panel.querySelector('.is-active');
+      if (a) a.scrollIntoView({ block: 'nearest' });
+    }
+    input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(render, 60); });
+    input.addEventListener('focus', function () { if (input.value.trim()) render(); });
+    input.addEventListener('blur', function () { setTimeout(close, 120); });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { close(); input.blur(); return; }
+      if (!panel || !items.length) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; draw(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + items.length) % items.length; draw(); }
+      else if (e.key === 'Enter') { e.preventDefault(); primary(items[active]); }
+    });
+    window.addEventListener('resize', position);
+    document.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); input.focus(); input.select(); }
+    });
+  })();
+
 
   /* ---------- Energy bars + status dots ----------
      GET /api/usage →
