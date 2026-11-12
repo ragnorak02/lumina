@@ -139,7 +139,7 @@
     filter: lsGet('lumina-games-filter', 'all'),
     q: '',
     sort: lsGet('lumina-games-sort', { key: 'updated', dir: 'desc' }),
-    view: lsGet('lumina-games-view2', 'list'),
+    view: lsGet('lumina-games-view2', 'list') === 'cards' ? 'cards' : 'list',
     groups: lsGet('lumina-games-groups2', { core: true, crit: true, prog: false, track: true, more: false }),
     hiddenCols: lsGet('lumina-games-hidden-cols', []),
     pinned: lsGet('lumina-pinned-games', []),
@@ -174,14 +174,15 @@
   var COLS = [
     { id: 'name', label: 'Game', group: 'base', sort: function (g) { return String(g.name || '').toLowerCase(); },
       cell: function (g) {
-        return '<span class="gm-namecell"><span class="gm-ini sm gm-c-' + gameColor(g) + '" aria-hidden="true">' + esc(initials(g.name)) + '</span>' +
-          '<span class="gm-clip">' + esc(g.name) + '</span>' + (isPinned(g.id) ? '<span class="gm-pin-mark" title="Pinned">' + L.icon('pin', 14) + '</span>' : '') + '</span>';
+        var attn = attentionReasons(g);
+        return '<div class="gm-lname"><div class="gm-lname-top"><h3>' + esc(g.name) + '</h3>' +
+          (isPinned(g.id) ? '<span class="gm-pin-mark" title="Pinned">' + L.icon('pin', 14) + '</span>' : '') +
+          (attn.length ? '<span class="gm-attn" title="Needs attention: ' + esc(attn.join(', ')) + '"><span class="l-dot bad"></span></span>' : '') +
+          '</div><span class="gm-lsub" title="' + esc(phaseLine(g)) + '">' + esc(phaseLine(g)) + '</span></div>';
       } },
-    { id: 'updated', label: 'Last code update', group: 'base', dir: 'desc', sort: function (g) { return toTime(dates(g).lastCodeUpdate); },
-      cell: function (g) { return relCell(dates(g).lastCodeUpdate); } },
-    { id: 'engine', label: 'Engine', group: 'core', sort: function (g) { return String(g.engine || '').toLowerCase(); }, cell: function (g) { return esc(g.engine || '—'); } },
-    { id: 'phase', label: 'Macro phase', group: 'core', sort: function (g) { return phaseRank(g) * 1000 + (g.completion || 0); }, cell: function (g) { return textCell(g.phase, 200); } },
-    { id: 'subphase', label: 'Subphase', group: 'core', sort: function (g) { return g.subphase === null || g.subphase === undefined ? -1 : Number(g.subphase) || 0; },
+    { id: 'engine', label: 'Engine', group: 'core', hideBelow: 1400, sort: function (g) { return String(g.engine || '').toLowerCase(); }, cell: function (g) { return esc(g.engine || '—'); } },
+    { id: 'phase', label: 'Macro phase', group: 'core', sort: function (g) { return phaseRank(g) * 1000 + (g.completion || 0); }, cell: function (g) { return textCell(g.phase, 160); } },
+    { id: 'subphase', label: 'Subphase', group: 'core', hideBelow: 1700, center: true, sort: function (g) { return g.subphase === null || g.subphase === undefined ? -1 : Number(g.subphase) || 0; },
       cell: function (g) { return g.subphase === null || g.subphase === undefined ? dash() : esc(g.subphase); } },
     { id: 'completion', label: 'Completion', group: 'core', dir: 'desc', sort: function (g) { return g.completion || 0; },
       cell: function (g) { var p = clampPct(g.completion); return '<span class="gm-pctcell gm-c-' + gameColor(g) + '"><span class="l-progress gm-tile-bar"><span style="width:' + p + '%"></span></span><b class="l-num">' + p + '%</b></span>'; } },
@@ -204,19 +205,24 @@
     { id: 'direction', label: 'Direction', group: 'more', sort: function (g) { return compliance(g).hasGameDirection ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasGameDirection); }, center: true },
     { id: 'testplan', label: 'Test plan', group: 'more', sort: function (g) { return compliance(g).hasTestPlan ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasTestPlan); }, center: true },
     { id: 'statusjson', label: 'Status JSON', group: 'more', sort: function (g) { return compliance(g).hasProjectStatus ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasProjectStatus); }, center: true },
-    { id: 'editfile', label: 'Last edit', group: 'track', sort: function (g) { return String(dates(g).lastCodeFile || '~').toLowerCase(); },
+    { id: 'editfile', label: 'Last edit', group: 'track', hideBelow: 1500, sort: function (g) { return String(dates(g).lastCodeFile || '~').toLowerCase(); },
       cell: function (g) { var f = dates(g).lastCodeFile; return f ? '<span class="gm-clip gm-mono" style="max-width:160px" title="' + esc(f) + '">' + esc(f.split('/').pop()) + '</span>' : dash(); } },
     { id: 'commit', label: 'Last git commit', group: 'track', dir: 'desc', sort: function (g) { return toTime(lastCommit(g)); },
-      cell: function (g) { var m = dates(g).lastCommitMsg, d = lastCommit(g); return d || m ? '<span class="gm-stack">' + relCell(d) + (m ? '<span class="gm-clip gm-faint" style="max-width:220px" title="' + esc(m) + '">' + esc(m) + '</span>' : '') + '</span>' : dash(); } },
-    { id: 'gameplay', label: 'Last gameplay', group: 'track', dir: 'desc', sort: function (g) { return toTime(dates(g).lastGameplayUpdate); }, cell: function (g) { return relCell(dates(g).lastGameplayUpdate); } },
-    { id: 'art', label: 'Last art', group: 'track', dir: 'desc', sort: function (g) { return toTime(dates(g).lastArtUpdate); }, cell: function (g) { return relCell(dates(g).lastArtUpdate); } },
-    { id: 'testrun', label: 'Last test run', group: 'track', dir: 'desc', sort: function (g) { return toTime(lastTestRun(g)); }, cell: function (g) { return relCell(lastTestRun(g)); } },
+      cell: function (g) { var m = dates(g).lastCommitMsg, d = lastCommit(g); return d || m ? '<span class="gm-stack">' + relCell(d) + (m ? '<span class="gm-commitmsg gm-faint" title="' + esc(m) + '">' + esc(m) + '</span>' : '') + '</span>' : dash(); } },
+    { id: 'gameplay', label: 'Last gameplay', group: 'track', hideBelow: 2200, dir: 'desc', sort: function (g) { return toTime(dates(g).lastGameplayUpdate); }, cell: function (g) { return relCell(dates(g).lastGameplayUpdate); } },
+    { id: 'art', label: 'Last art', group: 'track', hideBelow: 2200, dir: 'desc', sort: function (g) { return toTime(dates(g).lastArtUpdate); }, cell: function (g) { return relCell(dates(g).lastArtUpdate); } },
+    { id: 'testrun', label: 'Last test run', group: 'track', hideBelow: 2200, dir: 'desc', sort: function (g) { return toTime(lastTestRun(g)); }, cell: function (g) { return relCell(lastTestRun(g)); } },
+    { id: 'updated', label: 'Last code update', group: 'base', dir: 'desc', sort: function (g) { return toTime(dates(g).lastCodeUpdate); },
+      cell: function (g) { var u = dates(g).lastCodeUpdate; return u ? '<span class="gm-updated' + (isStale(g) ? ' is-stale' : '') + '" title="' + esc(L.fmt.dateTime(u)) + '">' + esc(L.fmt.relTime(u)) + '</span>' : dash(); } },
     { id: 'actions', label: '', group: 'base', actions: true,
       cell: function (g) {
         return '<span class="gm-rowact">' +
-          '<button type="button" class="l-icon-btn sm gm-play-sq" data-act="play" data-id="' + esc(g.id) + '" aria-label="Play ' + esc(g.name) + '" title="Play">' + L.icon('play', 14) + '</button>' +
-          '<button type="button" class="l-icon-btn sm claude" data-act="claude" data-id="' + esc(g.id) + '" aria-label="Launch Claude in ' + esc(g.name) + '" title="Claude">' + L.icon('claude', 18) + '</button></span>';
-      } }
+          '<button type="button" class="l-btn sm primary" data-act="play" data-id="' + esc(g.id) + '" aria-label="Play ' + esc(g.name) + '">' + L.icon('play', 13) + 'Play</button>' +
+          '<button type="button" class="l-icon-btn sm claude" data-act="claude" data-id="' + esc(g.id) + '" aria-label="Launch Claude in ' + esc(g.name) + '" title="Claude">' + L.icon('claude', 18) + '</button>' +
+          '<button type="button" class="l-icon-btn sm" data-act="more" data-id="' + esc(g.id) + '" aria-label="More actions for ' + esc(g.name) + '" title="More">' + L.icon('more', 16) + '</button></span>';
+      } },
+    { id: 'preview', label: 'Preview', group: 'base', hideBelow: 1280, preview: true, center: true,
+      cell: function (g) { return thumbHtml(g, 'list'); } }
   ];
   // Expand the criteria placeholder into one column per criterion
   COLS = COLS.reduce(function (out, c) {
@@ -233,9 +239,13 @@
     { key: 'phase', label: 'Phase' }, { key: 'name', label: 'Name' }
   ];
   function colById(id) { return byId(COLS, id); }
+  // Less important columns drop out on narrower screens (measured on the tab's own width)
+  function listWidth() { return els.main ? els.main.clientWidth + 40 : window.innerWidth; }
   function visibleCols() {
+    var w = listWidth();
     return COLS.filter(function (c) {
       if (S.hiddenCols.indexOf(c.id) >= 0) return false;
+      if (c.hideBelow && w < c.hideBelow) return false;
       return c.group === 'base' || S.groups[c.group];
     });
   }
@@ -262,7 +272,7 @@
               '<label class="l-search">' + L.icon('search', 16) + '<span class="l-sr">Search games</span><input type="search" id="gm-search" placeholder="Search games" autocomplete="off"></label>' +
               '<label class="gm-sortlbl"><span class="l-sr">Sort games</span><select class="l-select" id="gm-sort"></select></label>' +
               '<div class="l-seg" id="gm-view" role="group" aria-label="Games view">' +
-                '<button type="button" data-view="list">List</button><button type="button" data-view="cards">Cards</button><button type="button" data-view="table">Table</button>' +
+                '<button type="button" data-view="list">List</button><button type="button" data-view="cards">Cards</button>' +
               '</div>' +
               '<button type="button" class="l-icon-btn" id="gm-refresh" aria-label="Refresh games" title="Refresh">' + L.icon('refresh', 16) + '</button>' +
               '<button type="button" class="l-icon-btn" id="gm-more" aria-label="More game actions" title="More">' + L.icon('more', 16) + '</button>' +
@@ -280,7 +290,7 @@
       .forEach(function (id) { els[id.replace('gm-', '')] = document.getElementById(id); });
 
     els.sort.innerHTML = SORT_OPTIONS.map(function (o) { return '<option value="' + o.key + '">' + esc(o.label) + '</option>'; }).join('') +
-      '<option value="" hidden>Custom (table)</option>';
+      '<option value="" hidden>Custom (column)</option>';
 
     wireGames();
     wireDrawer();
@@ -292,6 +302,13 @@
     if (m) S.pendingDeepLink = decodeURIComponent(m[1]);
 
     window.addEventListener('hashchange', onHash);
+    var rz = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(rz);
+      rz = setTimeout(function () {
+        if (S.view === 'list' && S.games && root.classList.contains('active') && visibleCols().map(function (c) { return c.id; }).join(',') !== S.colKey) renderGames();
+      }, 150);
+    });
     document.addEventListener('lumina:pad', onPad);
     L.hotkeys.bind(TAB, onKey);
     renderKpis();
@@ -458,8 +475,8 @@
     els.view.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.view === S.view)); });
     var isOpt = SORT_OPTIONS.some(function (o) { return o.key === S.sort.key; });
     els.sort.value = isOpt ? S.sort.key : '';
-    els.colbar.hidden = S.view !== 'table';
-    if (S.view === 'table') renderColbar();
+    els.colbar.hidden = S.view !== 'list';
+    if (S.view === 'list') renderColbar();
 
     if (!S.games) {
       if (S.gamesError) {
@@ -480,7 +497,8 @@
         (S.games.length ? '<button type="button" class="l-btn" data-act="clear-filters">Clear filters</button>' : '') + '</div>';
       return;
     }
-    els.gbody.innerHTML = S.view === 'table' ? tableHtml(list) : S.view === 'cards' ? cardsHtml(list) : listHtml(list);
+    S.colKey = visibleCols().map(function (c) { return c.id; }).join(',');
+    els.gbody.innerHTML = S.view === 'cards' ? cardsHtml(list) : listHtml(list);
     if (S.focus >= list.length) S.focus = list.length - 1;
     if (S.focus >= 0) setPadFocus(S.focus, true);
   }
@@ -514,47 +532,6 @@
     }).join('') + '</div>';
   }
 
-  /* ---------- List view (default): one readable row per game ---------- */
-  function sortHead(id, label, cls) {
-    var sorted = S.sort.key === id;
-    return '<span class="is-sortable' + (sorted ? ' is-sorted' : '') + (cls ? ' ' + cls : '') + '" data-col="' + id + '" role="button" tabindex="0" title="Sort by ' + esc(label) + '">' + esc(label) +
-      (sorted ? '<span class="gm-sortarrow" aria-hidden="true">' + (S.sort.dir === 'asc' ? '▲' : '▼') + '</span>' : '') + '</span>';
-  }
-  function listHtml(list) {
-    var head = '<div class="gm-lhead">' +
-      sortHead('name', 'Game') + sortHead('completion', 'Completion') +
-      '<span class="gm-lcrit">' + CRITERIA.map(function (c) {
-        var sorted = S.sort.key === c.id;
-        return '<span class="is-sortable' + (sorted ? ' is-sorted' : '') + '" data-col="' + c.id + '" role="button" tabindex="0" title="' + esc(c.title) + ' (click to sort)">' + esc(c.label) + '</span>';
-      }).join('') + '</span>' +
-      sortHead('updated', 'Updated · Tests') + '<span></span><span class="gm-lhead-prev">Preview</span></div>';
-    var rows = list.map(function (g, i) {
-      var p = clampPct(g.completion), t = testInfo(g), upd = dates(g).lastCodeUpdate;
-      var attn = attentionReasons(g);
-      return '<div class="gm-lrow" data-id="' + esc(g.id) + '" data-idx="' + i + '" tabindex="0" role="listitem" aria-label="' + esc(g.name) + ', ' + p + '% complete">' +
-        '<div class="gm-lname">' +
-          '<div class="gm-lname-top"><h3>' + esc(g.name) + '</h3>' +
-            (isPinned(g.id) ? '<span class="gm-pin-mark" title="Pinned">' + L.icon('pin', 14) + '</span>' : '') +
-            (attn.length ? '<span class="gm-attn" title="Needs attention: ' + esc(attn.join(', ')) + '"><span class="l-dot bad"></span></span>' : '') +
-          '</div>' +
-          '<span class="gm-lsub" title="' + esc(phaseLine(g)) + '">' + esc(phaseLine(g)) + '</span>' +
-        '</div>' +
-        '<div class="gm-pctcell gm-c-' + gameColor(g) + '"><span class="l-progress gm-tile-bar"><span style="width:' + p + '%"></span></span><b class="l-num">' + p + '%</b></div>' +
-        '<div class="gm-lcrit">' + CRITERIA.map(function (c) { var r = c.eval(g); return critBadge(r[0], c.label + ': ' + r[1]); }).join('') + '</div>' +
-        '<div class="gm-lmeta">' +
-          '<span class="gm-updated' + (isStale(g) ? ' is-stale' : '') + '" title="' + esc(upd ? L.fmt.dateTime(upd) : 'No code update recorded') + '">' + (upd ? 'Updated ' + esc(L.fmt.relTime(upd)) : 'No updates recorded') + '</span>' +
-          '<span class="gm-health"><span class="l-dot ' + t.st + '"></span>' + esc(t.label) + '</span>' +
-        '</div>' +
-        '<div class="gm-lact">' +
-          '<button type="button" class="l-btn primary" data-act="play" data-id="' + esc(g.id) + '" aria-label="Play ' + esc(g.name) + '">' + L.icon('play', 14) + 'Play</button>' +
-          '<button type="button" class="l-icon-btn claude" data-act="claude" data-id="' + esc(g.id) + '" aria-label="Launch Claude in ' + esc(g.name) + '" title="Claude">' + L.icon('claude', 20) + '</button>' +
-          '<button type="button" class="l-icon-btn" data-act="more" data-id="' + esc(g.id) + '" aria-label="More actions for ' + esc(g.name) + '" title="More">' + L.icon('more', 16) + '</button>' +
-        '</div>' +
-        '<div class="gm-lthumb">' + thumbHtml(g, 'list') + '</div>' +
-      '</div>';
-    }).join('');
-    return '<div class="gm-list" role="list">' + head + rows + '</div>';
-  }
   function gameMenu(g, anchor) {
     L.menu(anchor, [
       { label: 'Details', icon: 'eye', onClick: function () { openDrawer(g.id); } },
@@ -575,7 +552,8 @@
       '<span class="gm-faint gm-hint">Right-click a header to hide it</span>';
   }
 
-  function tableHtml(list) {
+  /* ---------- List view (default): one row per game, columns from COLS ---------- */
+  function listHtml(list) {
     var cols = visibleCols();
     // Group row: consecutive visible columns sharing a group → one cell (colspan computed, never hardcoded)
     var groupRow = '', run = null;
@@ -593,7 +571,7 @@
     }).join('');
     var body = list.map(function (g, i) {
       return '<tr class="gm-row-g" data-id="' + esc(g.id) + '" data-idx="' + i + '" tabindex="0">' + cols.map(function (c) {
-        return '<td' + (c.center ? ' data-center' : '') + (c.actions ? ' class="gm-td-act"' : '') + '>' + c.cell(g) + '</td>';
+        return '<td class="gm-td-' + c.id + (c.group === 'crit' ? ' gm-td-crit' : '') + '"' + (c.center ? ' data-center' : '') + '>' + c.cell(g) + '</td>';
       }).join('') + '</tr>';
     }).join('');
     return '<div class="gm-tablepad"><div class="l-table-wrap gm-tablewrap"><table class="l-table gm-table">' +
@@ -1118,7 +1096,7 @@
   }
   function gridCols() {
     var items = padItems();
-    if (S.view === 'table' || items.length < 2) return 1;
+    if (S.view !== 'cards' || items.length < 2) return 1;
     var top = items[0].offsetTop, n = 0;
     for (var i = 0; i < items.length && items[i].offsetTop === top; i++) n++;
     return Math.max(1, n);
