@@ -96,7 +96,9 @@ class Settings {
             if (v === null) delete current[k];
             else current[k] = v;
         }
-        this.data.projects = { ...this.data.projects, [id]: current };
+        const projects = { ...this.data.projects, [id]: current };
+        if (!Object.keys(current).length) delete projects[id];
+        this.data.projects = projects;
         this.save();
         return current;
     }

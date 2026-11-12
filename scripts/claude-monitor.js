@@ -497,6 +497,7 @@ class ClaudeMonitor extends EventEmitter {
             ? agent.logLines[agent.logLines.length - 1].timestamp
             : new Date(agent.lastSeen).toISOString(),
           sessionFile: agent.sessionFile,
+          sessionId: agent.sessionFile ? path.basename(agent.sessionFile, '.jsonl') : null,
           parentPid: agent.parentPid,
           windowTitle: agent.windowTitle,
           commandLine: agent.commandLine,

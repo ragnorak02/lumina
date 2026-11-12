@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lumina dashboard</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="min-height: {{minH}}; box-sizing: border-box; padding: 16px 24px 32px; background: {{t.bg}}; color: {{t.text}}; font-family: Inter, 'Segoe UI', system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; gap: 14px">
+
+<!-- ================= HEADER ================= -->
+<header style="display: flex; flex-direction: column; background: {{t.panel}}; border: 1px solid {{t.line}}; border-radius: 14px; box-shadow: {{t.shadow}}">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; padding: 10px 16px">
+    <a href="#" aria-label="Lumina home" style="display: flex; align-items: center; gap: 8px; text-decoration: none">
+      <img src="/_blob/ffd40e06ffa1e6b201ef292e56fef778" alt="" width="46" height="46" style="display: block; width: 46px; height: 46px">
+      <span style="font-size: 22px; font-weight: 800; letter-spacing: 0.16em; background: {{t.word}}; -webkit-background-clip: text; background-clip: text; color: transparent">LUMINA</span>
+    </a>
+
+    <div style="flex: 1 1 12px"></div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 18px">
+      <sc-for list="{{energy}}" as="e" hint-placeholder-count="3">
+        <div title="{{e.title}}" style="display: flex; flex-direction: column; gap: 5px; width: 176px">
+          <div style="display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700">
+            <sc-if value="{{e.isClaude}}" hint-placeholder-val="{{false}}">
+              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round"></path></svg>
+            </sc-if>
+            <sc-if value="{{e.isChat}}" hint-placeholder-val="{{false}}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"></path></svg>
+            </sc-if>
+            <sc-if value="{{e.isComfy}}" hint-placeholder-val="{{false}}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="6" r="2.5"></circle><circle cx="5" cy="18" r="2.5"></circle><circle cx="19" cy="12" r="2.5"></circle><path d="M7.5 6h3a3 3 0 0 1 3 3v0a3 3 0 0 0 3 3M7.5 18h3a3 3 0 0 0 3-3v0a3 3 0 0 1 3-3"></path></svg>
+            </sc-if>
+            <span>{{e.name}}</span>
+            <span style="margin-left: auto; font-variant-numeric: tabular-nums">{{e.value}}</span>
+          </div>
+          <div role="img" aria-label="{{e.aria}}" style="display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; height: 12px">
+            <sc-for list="{{e.segs}}" as="s" hint-placeholder-count="10">
+              <span style="border-radius: 3px; background: {{s.bg}}"></span>
+            </sc-for>
+          </div>
+          <span style="font-size: 12px; color: {{t.muted}}; white-space: nowrap">{{e.sub}}</span>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="display: flex; gap: 10px">
+      <button type="button" style="display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 16px 0 8px; border: 0; border-radius: 12px; background: #BF5230; color: #ffffff; font-family: inherit; font-size: 15px; font-weight: 700; box-shadow: 0 3px 0 #8a3a20; cursor: pointer">
+        <span style="display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; background: rgba(255,255,255,0.16)">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></path></svg>
+        </span>
+        Claude · Lumina
+      </button>
+      <button type="button" style="display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 16px 0 8px; border: 0; border-radius: 12px; background: #BF5230; color: #ffffff; font-family: inherit; font-size: 15px; font-weight: 700; box-shadow: 0 3px 0 #8a3a20; cursor: pointer">
+        <span style="display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; background: rgba(255,255,255,0.16)">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></path></svg>
+        </span>
+        Claude · Hunyuan
+      </button>
+    </div>
+
+    <div style="display: flex; gap: 6px">
+      <button type="button" aria-label="Screenshot to clipboard" style="display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border: 1px solid {{t.line}}; border-radius: 10px; background: {{t.panel}}; color: {{t.text}}; cursor: pointer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+      </button>
+      <button type="button" onClick="{{toggleTheme}}" aria-label="{{themeLabel}}" style="display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border: 1px solid {{t.line}}; border-radius: 10px; background: {{t.panel}}; color: {{t.text}}; cursor: pointer">
+        <sc-if value="{{isDark}}" hint-placeholder-val="{{false}}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"></circle><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"></path></svg>
+        </sc-if>
+        <sc-if value="{{isLight}}" hint-placeholder-val="{{true}}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"></path></svg>
+        </sc-if>
+      </button>
+      <button type="button" aria-label="Settings" style="display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border: 1px solid {{t.line}}; border-radius: 10px; background: {{t.panel}}; color: {{t.text}}; cursor: pointer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"></path></svg>
+      </button>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 8px 12px; border-top: 1px solid {{t.line}}">
+    <nav aria-label="Sections" style="display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: {{t.chip}}; border-radius: 12px">
+      <sc-for list="{{tabs}}" as="tab" hint-placeholder-count="7">
+        <button type="button" onClick="{{tab.pick}}" aria-current="{{tab.current}}" style="display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 0; border-radius: 9px; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; background: {{tab.bg}}; color: {{tab.fg}}; box-shadow: {{tab.shadow}}">
+          <sc-if value="{{tab.claude}}" hint-placeholder-val="{{false}}">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round"></path></svg>
+          </sc-if>
+          {{tab.label}}
+        </button>
+      </sc-for>
+    </nav>
+    <div style="flex: 1 1 12px"></div>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px">
+      <sc-for list="{{statuses}}" as="st" hint-placeholder-count="3">
+        <span style="display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: {{t.muted}}">
+          <span style="width: 8px; height: 8px; border-radius: 50%; background: {{st.dot}}; box-shadow: 0 0 0 3px {{st.ring}}"></span>{{st.label}}
+        </span>
+      </sc-for>
+      <span style="font-size: 13px; color: {{t.muted}}">Updated 2:41 PM</span>
+    </div>
+  </div>
+</header>
+
+<!-- ================= GAMES TAB ================= -->
+<sc-if value="{{isGames}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+
+  <section aria-label="Portfolio summary" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px">
+    <sc-for list="{{kpis}}" as="k" hint-placeholder-count="5">
+      <div style="background: {{t.panel}}; border: 1px solid {{t.line}}; border-radius: 14px; box-shadow: {{t.shadow}}; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0">
+        <span style="font-size: 13px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: {{t.muted}}">{{k.label}}</span>
+        <div style="display: flex; align-items: baseline; gap: 6px">
+          <span style="font-size: 40px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: {{k.color}}">{{k.value}}</span>
+          <span style="font-size: 15px; font-weight: 600; color: {{t.muted}}">{{k.unit}}</span>
+        </div>
+        <sc-if value="{{k.hasBar}}" hint-placeholder-val="{{true}}">
+          <div style="height: 8px; border-radius: 999px; background: {{t.track}}; overflow: hidden"><div style="height: 100%; width: {{k.bar}}; border-radius: 999px; background: {{k.barColor}}"></div></div>
+        </sc-if>
+        <span style="font-size: 13px; color: {{t.muted}}">{{k.sub}}</span>
+      </div>
+    </sc-for>
+  </section>
+
+  <div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch">
+
+    <section aria-labelledby="ws-title" style="flex: 999 1 640px; min-width: 0; background: {{t.panel}}; border: 1px solid {{t.line}}; border-radius: 14px; box-shadow: {{t.shadow}}; display: flex; flex-direction: column">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 16px 12px; border-bottom: 1px solid {{t.line}}">
+        <h2 id="ws-title" style="margin: 0; font-size: 18px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase">Workspace</h2>
+        <span style="font-size: 13px; font-weight: 600; color: {{t.muted}}; padding: 5px 10px; border-radius: 999px; border: 1px solid {{t.line}}; background: {{t.chip}}">Z:\Development · 11 projects</span>
+        <div style="flex: 1 1 10px"></div>
+        <div role="group" aria-label="Filter workspace" style="display: flex; gap: 4px; padding: 4px; background: {{t.chip}}; border-radius: 11px">
+          <sc-for list="{{dockFilters}}" as="f" hint-placeholder-count="3">
+            <button type="button" onClick="{{f.pick}}" aria-pressed="{{f.pressed}}" style="height: 32px; padding: 0 12px; border: 0; border-radius: 8px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; background: {{f.bg}}; color: {{f.fg}}; box-shadow: {{f.shadow}}">{{f.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; padding: 14px 16px 16px">
+        <sc-for list="{{tiles}}" as="p" hint-placeholder-count="11">
+          <div style="display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; background: {{t.panel2}}; border: 1px solid {{t.line}}; border-radius: 12px; min-width: 0">
+            <span aria-hidden="true" style="flex: none; display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 11px; background: {{p.tint}}; color: {{p.color}}; font-size: 15px; font-weight: 800">{{p.ini}}</span>
+            <div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+              <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
+                <span style="font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{p.name}}</span>
+                <span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: {{p.dot}}; box-shadow: 0 0 0 3px {{p.ring}}"></span>
+              </div>
+              <span style="font-size: 13px; color: {{t.muted}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{p.meta}}</span>
+            </div>
+            <div style="flex: none; display: flex; gap: 6px">
+              <button type="button" aria-label="{{p.claudeLabel}}" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid {{t.claudeLine}}; border-radius: 10px; background: {{t.claudeSoft}}; cursor: pointer">
+                <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round"></path></svg>
+              </button>
+              <sc-if value="{{p.canRun}}" hint-placeholder-val="{{true}}">
+                <button type="button" aria-label="{{p.runLabel}}" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid {{t.line}}; border-radius: 10px; background: {{t.panel}}; color: {{t.text}}; cursor: pointer">
+                  <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"></path></svg>
+                </button>
+              </sc-if>
+              <button type="button" aria-label="{{p.moreLabel}}" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid {{t.line}}; border-radius: 10px; background: {{t.panel}}; color: {{t.text}}; cursor: pointer">
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"></circle><circle cx="12" cy="12" r="2" fill="currentColor"></circle><circle cx="19" cy="12" r="2" fill="currentColor"></circle></svg>
+              </button>
+            </div>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <section aria-labelledby="bat-title" style="flex: 1 1 380px; min-width: 0; background: {{t.panel}}; border: 1px solid {{t.line}}; border-radius: 14px; box-shadow: {{t.shadow}}; display: flex; flex-direction: column">
+      <div style="display: flex; align-items: center; gap: 12px; padding: 14px 16px 12px; border-bottom: 1px solid {{t.line}}">
+        <h2 id="bat-title" style="margin: 0; font-size: 18px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase">Batocera</h2>
+        <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 5px 10px; border-radius: 999px; background: {{bat.pillBg}}; color: {{bat.pillFg}}"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{bat.dot}}"></span>{{bat.pill}}</span>
+        <div style="flex: 1 1 10px"></div>
+        <button type="button" onClick="{{bat.togglePower}}" aria-label="{{bat.powerLabel}}" aria-pressed="{{bat.powerPressed}}" style="display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 50%; border: 2px solid {{bat.powerRing}}; background: {{bat.powerBg}}; color: {{bat.powerFg}}; cursor: pointer">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"></path><path d="M6.3 6.8a8 8 0 1 0 11.4 0"></path></svg>
+        </button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 14px; padding: 16px 16px 6px">
+        <span aria-hidden="true" style="flex: none; display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 16px; background: {{bat.tileBg}}; color: {{bat.tileFg}}">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12a4 4 0 0 1 4 4v3a3 3 0 0 1-5.4 1.8L15 15H9l-1.6 1.8A3 3 0 0 1 2 15v-3a4 4 0 0 1 4-4z"></path><path d="M7 11v3M5.5 12.5h3"></path><circle cx="16" cy="11.5" r="0.6" fill="currentColor"></circle><circle cx="18" cy="13.5" r="0.6" fill="currentColor"></circle></svg>
+        </span>
+        <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+          <span style="font-size: 18px; font-weight: 700">Retro station</span>
+          <span style="font-size: 13px; color: {{t.muted}}">Raspberry Pi Zero 2 W · Batocera 43.1 · LG OLED</span>
+        </div>
+      </div>
+      <dl style="margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; padding: 12px 16px; font-size: 14px">
+        <sc-for list="{{bat.rows}}" as="r" hint-placeholder-count="4">
+          <dt style="color: {{t.muted}}; font-weight: 600">{{r.label}}</dt>
+          <dd style="margin: 0; display: flex; align-items: center; gap: 8px; min-width: 0"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: {{r.dot}}"></span><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.value}}</span></dd>
+        </sc-for>
+      </dl>
+      <div style="flex: 1 1 auto"></div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid {{t.line}}">
+        <button type="button" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 10px; border: 1px solid {{t.claudeLine}}; border-radius: 10px; background: {{t.claudeSoft}}; color: {{t.text}}; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round"></path></svg>Claude
+        </button>
+        <button type="button" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 10px; border: 1px solid {{t.line}}; border-radius: 10px; background: {{t.panel}}; color: {{t.text}}; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7l5 5-5 5M12 18h7"></path></svg>SSH
+        </button>
+        <button type="button" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 10px; border: 1px solid {{t.line}}; border-radius: 10px; background: {{t.panel}}; color: {{t.text}}; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"></path></svg>Reload games
+        </button>
+        <button type="button" aria-label="Open the RaspberryPi folder" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid {{t.line}}; border-radius: 10px; background: {{t.panel}}; color: {{t.text}}; cursor: pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"></path></svg>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <section aria-labelledby="games-title" style="background: {{t.panel}}; border: 1px solid {{t.line}}; border-radius: 14px; box-shadow: {{t.shadow}}; display: flex; flex-direction: column">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 16px 12px; border-bottom: 1px solid {{t.line}}">
+      <h2 id="games-title" style="margin: 0; font-size: 18px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase">Games</h2>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{gameChips}}" as="c" hint-placeholder-count="4">
+          <button type="button" aria-pressed="{{c.pressed}}" style="height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid {{c.border}}; background: {{c.bg}}; color: {{c.fg}}; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer">{{c.label}}</button>
+        </sc-for>
+      </div>
+      <div style="flex: 1 1 10px"></div>
+      <label style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid {{t.line}}; border-radius: 10px; background: {{t.panel2}}; color: {{t.muted}}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
+        <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search games</span>
+        <input type="search" placeholder="Search games" style="border: 0; outline: 0; background: transparent; font-family: inherit; font-size: 14px; color: {{t.text}}; width: 170px">
+      </label>
+      <div role="group" aria-label="Games view" style="display: flex; gap: 4px; padding: 4px; background: {{t.chip}}; border-radius: 11px">
+        <sc-for list="{{views}}" as="v" hint-placeholder-count="2">
+          <button type="button" onClick="{{v.pick}}" aria-pressed="{{v.pressed}}" style="height: 32px; padding: 0 14px; border: 0; border-radius: 8px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; background: {{v.bg}}; color: {{v.fg}}; box-shadow: {{v.shadow}}">{{v.label}}</button>
+        </sc-for>
+      </div>
+    </div>
+
+    <sc-if value="{{isCards}}" hint-placeholder-val="{{true}}">
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; padding: 14px 16px 16px">
+        <sc-for list="{{games}}" as="g" hint-placeholder-count="8">
+          <article style="display: flex; flex-direction: column; background: {{t.panel}}; border: 1px solid {{t.line}}; border-radius: 14px; overflow: hidden">
+            <div style="position: relative; height: 124px; background: {{g.tint}}; display: flex; align-items: center; justify-content: center">
+              <span aria-hidden="true" style="font-size: 40px; font-weight: 800; letter-spacing: -0.02em; color: {{g.color}}">{{g.ini}}</span>
+              <span style="position: absolute; top: 10px; left: 10px; font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: {{t.panel}}; color: {{t.text}}">{{g.engine}}</span>
+              <span style="position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: {{t.panel}}; color: {{t.text}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{g.dot}}"></span>{{g.health}}</span>
+            </div>
+            <div style="padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; flex-direction: column; gap: 2px">
+                <h3 style="margin: 0; font-size: 16px; font-weight: 700">{{g.name}}</h3>
+                <span style="font-size: 13px; color: {{t.muted}}">{{g.phase}}</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 10px">
+                <div style="flex: 1 1 auto; height: 8px; border-radius: 999px; background: {{t.track}}; overflow: hidden"><div style="height: 100%; width: {{g.pct}}; border-radius: 999px; background: {{g.color}}"></div></div>
+                <span style="font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums">{{g.pct}}</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px">
+                <span style="flex: 1 1 auto; font-size: 13px; color: {{t.muted}}">{{g.updated}}</span>
+                <button type="button" aria-label="{{g.playLabel}}" style="display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: {{t.btnBg}}; color: {{t.btnFg}}; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer">
+                  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"></path></svg>Play
+                </button>
+                <button type="button" aria-label="{{g.claudeLabel}}" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid {{t.claudeLine}}; border-radius: 10px; background: {{t.claudeSoft}}; cursor: pointer">
+                  <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round"></path></svg>
+                </button>
+              </div>
+            </div>
+          </article>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{isTable}}" hint-placeholder-val="{{false}}">
+      <div style="padding: 14px 16px 16px; overflow-x: auto">
+        <div style="min-width: 900px; border: 1px solid {{t.line}}; border-radius: 12px; overflow: hidden">
+          <div style="display: grid; grid-template-columns: 2fr 1fr 1.6fr 1.6fr 1.1fr 1fr 120px; gap: 12px; align-items: center; padding: 12px 16px; background: {{t.thBg}}; color: {{t.thFg}}; font-size: 14px; font-weight: 800">
+            <span>Game</span><span>Engine</span><span>Phase</span><span>Completion</span><span>Tests</span><span>Updated</span><span></span>
+          </div>
+          <sc-for list="{{games}}" as="g" hint-placeholder-count="8">
+            <div style="display: grid; grid-template-columns: 2fr 1fr 1.6fr 1.6fr 1.1fr 1fr 120px; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid {{t.line}}; font-size: 14px">
+              <span style="display: flex; align-items: center; gap: 10px; font-weight: 700"><span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: {{g.tint}}; color: {{g.color}}; font-size: 13px; font-weight: 800">{{g.ini}}</span>{{g.name}}</span>
+              <span style="color: {{t.muted}}">{{g.engine}}</span>
+              <span>{{g.phase}}</span>
+              <span style="display: flex; align-items: center; gap: 10px"><span style="flex: 1 1 auto; height: 8px; border-radius: 999px; background: {{t.track}}; overflow: hidden"><span style="display: block; height: 100%; width: {{g.pct}}; border-radius: 999px; background: {{g.color}}"></span></span><span style="font-weight: 700; font-variant-numeric: tabular-nums">{{g.pct}}</span></span>
+              <span style="display: flex; align-items: center; gap: 7px"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{g.dot}}"></span>{{g.health}}</span>
+              <span style="color: {{t.muted}}">{{g.updatedShort}}</span>
+              <span style="display: flex; gap: 6px; justify-content: flex-end">
+                <button type="button" aria-label="{{g.playLabel}}" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 9px; background: {{t.btnBg}}; color: {{t.btnFg}}; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"></path></svg></button>
+                <button type="button" aria-label="{{g.claudeLabel}}" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid {{t.claudeLine}}; border-radius: 9px; background: {{t.claudeSoft}}; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round"></path></svg></button>
+              </span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </sc-if>
+  </section>
+</div>
+</sc-if>
+
+<!-- ================= CLAUDE COUNT TAB ================= -->
+<sc-if value="{{isClaude}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+
+  <section aria-label="Session summary" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px">
+    <sc-for list="{{ckpis}}" as="k" hint-placeholder-count="4">
+      <div style="background: {{t.panel}}; border: 1px solid {{t.line}}; border-radius: 14px; box-shadow: {{t.shadow}}; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0">
+        <span style="font-size: 13px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: {{t.muted}}">{{k.label}}</span>
+        <div style="display: flex; align-items: baseline; gap: 6px">
+          <span style="font-size: 40px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: {{k.color}}">{{k.value}}</span>
+          <span style="font-size: 15px; font-weight: 600; color: {{t.muted}}">{{k.unit}}</span>
+        </div>
+        <span style="font-size: 13px; color: {{t.muted}}">{{k.sub}}</span>
+      </div>
+    </sc-for>
+  </section>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; background: {{t.panel}}; border: 1px solid {{t.line}}; border-radius: 14px; box-shadow: {{t.shadow}}">
+    <sc-for list="{{chips}}" as="c" hint-placeholder-count="3">
+      <button type="button" aria-pressed="{{c.pressed}}" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 8px; border-radius: 10px; border: 1px solid {{c.border}}; background: {{c.bg}}; color: {{t.text}}; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round"></path></svg>
+        {{c.name}}
+        <span style="display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: {{t.muted}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{c.dot}}"></span>{{c.status}}</span>
+        <span style="font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: {{t.muted}}">{{c.cost}}</span>
+      </button>
+    </sc-for>
+    <div style="flex: 1 1 10px"></div>
+    <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: {{t.muted}}; padding: 5px 10px; border-radius: 999px; border: 1px solid {{t.line}}; background: {{t.chip}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{t.ok}}"></span>Live</span>
+    <div role="group" aria-label="Panel layout" style="display: flex; gap: 4px; padding: 4px; background: {{t.chip}}; border-radius: 11px">
+      <button type="button" aria-pressed="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 8px; font-family: inherit; font-size: 13px; font-weight: 600; background: transparent; color: {{t.muted}}; cursor: pointer">1 up</button>
+      <button type="button" aria-pressed="true" style="height: 32px; padding: 0 12px; border: 0; border-radius: 8px; font-family: inherit; font-size: 13px; font-weight: 600; background: {{t.tabActiveBg}}; color: {{t.tabActiveFg}}; box-shadow: {{t.tabShadow}}; cursor: pointer">2 up</button>
+      <button type="button" aria-pressed="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 8px; font-family: inherit; font-size: 13px; font-weight: 600; background: transparent; color: {{t.muted}}; cursor: pointer">Grid</button>
+    </div>
+    <button type="button" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 8px; border: 0; border-radius: 10px; background: #BF5230; color: #ffffff; font-family: inherit; font-size: 14px; font-weight: 700; box-shadow: 0 3px 0 #8a3a20; cursor: pointer">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></path></svg>
+      New session
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+    </button>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px">
+    <sc-for list="{{sessions}}" as="s" hint-placeholder-count="2">
+      <article style="display: flex; flex-direction: column; background: {{t.panel}}; border: 1px solid {{s.border}}; border-radius: 14px; box-shadow: {{t.shadow}}; min-width: 0">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid {{t.line}}">
+          <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; background: {{t.claudeSoft}}">
+            <svg width="20" height="20" viewBox="0 0 24 24"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round"></path></svg>
+          </span>
+          <div style="flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column">
+            <span style="font-size: 16px; font-weight: 700">{{s.name}}</span>
+            <span style="font-size: 13px; color: {{t.muted}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.path}}</span>
+          </div>
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: {{s.statusBg}}; color: {{s.statusFg}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{s.dot}}"></span>{{s.status}}</span>
+          <div role="group" aria-label="Panel view" style="display: flex; gap: 3px; padding: 3px; background: {{t.chip}}; border-radius: 9px">
+            <button type="button" aria-pressed="true" style="height: 30px; padding: 0 10px; border: 0; border-radius: 7px; font-family: inherit; font-size: 12px; font-weight: 700; background: {{t.tabActiveBg}}; color: {{t.tabActiveFg}}; box-shadow: {{t.tabShadow}}; cursor: pointer">Chat</button>
+            <button type="button" aria-pressed="false" style="height: 30px; padding: 0 10px; border: 0; border-radius: 7px; font-family: inherit; font-size: 12px; font-weight: 700; background: transparent; color: {{t.muted}}; cursor: pointer">CLI</button>
+          </div>
+          <button type="button" aria-label="{{s.focusLabel}}" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid {{t.line}}; border-radius: 9px; background: {{t.panel}}; color: {{t.text}}; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button>
+          <button type="button" style="height: 36px; padding: 0 12px; border: 1px solid {{t.badLine}}; border-radius: 9px; background: transparent; color: {{t.badText}}; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer">Exit</button>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-bottom: 1px solid {{t.line}}; background: {{t.panel2}}">
+          <div style="display: flex; align-items: center; gap: 10px; font-size: 13px; color: {{t.muted}}">
+            <span style="font-weight: 700">Context</span>
+            <span style="flex: 1 1 auto; height: 8px; border-radius: 999px; background: {{t.track}}; overflow: hidden"><span style="display: block; height: 100%; width: {{s.ctx}}; border-radius: 999px; background: #D97757"></span></span>
+            <span style="font-weight: 700; font-variant-numeric: tabular-nums; color: {{t.text}}">{{s.ctx}}</span>
+          </div>
+          <div style="display: flex; align-items: baseline; gap: 10px">
+            <span style="font-size: 13px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: {{t.muted}}">Session cost</span>
+            <span style="font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums">{{s.cost}}</span>
+            <span style="font-size: 13px; color: {{t.muted}}">{{s.costSub}}</span>
+          </div>
+          <div style="display: grid; grid-template-columns: 1.3fr repeat(5, minmax(0, 1fr)); gap: 6px 10px; font-size: 13px; font-variant-numeric: tabular-nums">
+            <span style="font-weight: 700; color: {{t.muted}}">Model</span><span style="font-weight: 700; color: {{t.muted}}; text-align: right">Input</span><span style="font-weight: 700; color: {{t.muted}}; text-align: right">Output</span><span style="font-weight: 700; color: {{t.muted}}; text-align: right">Cache write</span><span style="font-weight: 700; color: {{t.muted}}; text-align: right">Cache read</span><span style="font-weight: 700; color: {{t.muted}}; text-align: right">Cost</span>
+            <sc-for list="{{s.rows}}" as="r" hint-placeholder-count="2">
+              <span style="font-weight: 600">{{r.model}}</span><span style="text-align: right">{{r.input}}</span><span style="text-align: right">{{r.output}}</span><span style="text-align: right">{{r.cw}}</span><span style="text-align: right">{{r.cr}}</span><span style="text-align: right; font-weight: 700">{{r.cost}}</span>
+            </sc-for>
+          </div>
+        </div>
+
+        <div style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px">
+          <sc-for list="{{s.msgs}}" as="m" hint-placeholder-count="5">
+            <sc-if value="{{m.isUser}}" hint-placeholder-val="{{false}}">
+              <div style="align-self: flex-end; max-width: 82%; background: {{t.accentSoft}}; border-radius: 12px 12px 4px 12px; padding: 9px 12px; font-size: 14px; line-height: 1.5">{{m.text}}</div>
+            </sc-if>
+            <sc-if value="{{m.isAssistant}}" hint-placeholder-val="{{true}}">
+              <div style="display: flex; gap: 10px; align-items: flex-start">
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M14.6 12H21.4M14.25 13.3L18.58 15.8M13.3 14.25L16.7 20.14M12 14.6V19.6M10.7 14.25L7.3 20.14M9.75 13.3L5.42 15.8M9.4 12H2.6M9.75 10.7L5.42 8.2M10.7 9.75L7.3 3.86M12 9.4V4.4M13.3 9.75L16.7 3.86M14.25 10.7L18.58 8.2" fill="none" stroke="#D97757" stroke-width="2.4" stroke-linecap="round"></path></svg>
+                <span style="font-size: 14px; line-height: 1.55">{{m.text}}</span>
+              </div>
+            </sc-if>
+            <sc-if value="{{m.isTool}}" hint-placeholder-val="{{false}}">
+              <div style="margin-left: 28px; display: flex; align-items: center; gap: 8px; font-family: Consolas, 'Cascadia Mono', monospace; font-size: 13px; background: {{t.panel2}}; border: 1px solid {{t.line}}; border-radius: 8px; padding: 6px 10px">
+                <span style="font-weight: 700; color: {{t.accent}}">{{m.verb}}</span><span style="color: {{t.muted}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.text}}</span>
+              </div>
+            </sc-if>
+          </sc-for>
+          <sc-if value="{{s.waiting}}" hint-placeholder-val="{{false}}">
+            <span style="align-self: flex-start; margin-left: 28px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 5px 10px; border-radius: 999px; background: {{s.statusBg}}; color: {{s.statusFg}}">Waiting for your reply</span>
+          </sc-if>
+        </div>
+        <div style="display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid {{t.line}}">
+          <label style="flex: 1 1 auto; display: flex; align-items: center; height: 40px; padding: 0 12px; border: 1px solid {{t.line}}; border-radius: 10px; background: {{t.panel2}}">
+            <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">{{s.inputLabel}}</span>
+            <input type="text" placeholder="{{s.placeholder}}" style="flex: 1 1 auto; border: 0; outline: 0; background: transparent; font-family: inherit; font-size: 14px; color: {{t.text}}">
+          </label>
+          <button type="button" style="height: 40px; padding: 0 16px; border: 0; border-radius: 10px; background: {{t.btnBg}}; color: {{t.btnFg}}; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer">Send</button>
+        </div>
+      </article>
+    </sc-for>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px">
+    <sc-for list="{{costCards}}" as="cc" hint-placeholder-count="2">
+      <section style="background: {{t.panel}}; border: 1px solid {{t.line}}; border-radius: 14px; box-shadow: {{t.shadow}}; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; align-items: baseline; gap: 10px">
+          <h2 style="margin: 0; font-size: 18px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase">{{cc.title}}</h2>
+          <span style="font-size: 13px; color: {{t.muted}}">{{cc.sub}}</span>
+        </div>
+        <sc-for list="{{cc.items}}" as="it" hint-placeholder-count="4">
+          <div style="display: grid; grid-template-columns: 150px minmax(0, 1fr) 70px; align-items: center; gap: 12px; font-size: 14px">
+            <span style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.label}}</span>
+            <span style="height: 10px; border-radius: 999px; background: {{t.track}}; overflow: hidden"><span style="display: block; height: 100%; width: {{it.w}}; border-radius: 999px; background: {{it.color}}"></span></span>
+            <span style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums">{{it.value}}</span>
+          </div>
+        </sc-for>
+      </section>
+    </sc-for>
+  </div>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"tab":{"editor":"enum","options":["Games","Claude Count"],"default":"Games"},"$preview":{"width":1440,"height":1480}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = Object.assign({ dark: null, tab: null, dock: 'All', view: 'Cards', piOn: true }, this.state || {});
+  }
+  renderVals() {
+    const p = this.props || {};
+    const s = this.state || {};
+    const dark = (s.dark === null || s.dark === undefined) ? !!p.dark : s.dark;
+    const tab = s.tab || p.tab || 'Games';
+
+    const LIGHT = {
+      bg: '#eef1f4', panel: '#ffffff', panel2: '#f6f7f9', text: '#0c1116', muted: '#565c63',
+      line: 'rgba(12,17,22,0.10)', chip: 'rgba(12,17,22,0.05)', track: 'rgba(12,17,22,0.09)',
+      accent: '#2563eb', accentSoft: 'rgba(37,99,235,0.10)', btnBg: '#2563eb', btnFg: '#ffffff',
+      ok: '#059669', warn: '#d97706', bad: '#e11d48', idle: '#9aa3ad',
+      badLine: 'rgba(225,29,72,0.35)', badText: '#be123c',
+      shadow: '0 1px 2px rgba(12,17,22,0.06)', thBg: '#fbbf24', thFg: '#0c1116',
+      tabActiveBg: '#ffffff', tabActiveFg: '#0c1116', tabShadow: '0 1px 2px rgba(12,17,22,0.14)',
+      claudeSoft: 'rgba(217,119,87,0.12)', claudeLine: 'rgba(217,119,87,0.40)',
+      warnBg: 'rgba(217,119,6,0.12)', warnFg: '#92400e', okBg: 'rgba(5,150,105,0.12)', okFg: '#047857',
+      idleBg: 'rgba(12,17,22,0.06)', idleFg: '#565c63',
+      word: 'linear-gradient(90deg, #0891b2, #2563eb 55%, #7c3aed)'
+    };
+    const DARK = {
+      bg: '#0b0d10', panel: '#11151b', panel2: '#161b22', text: '#e7ecf2', muted: '#a9b3bf',
+      line: 'rgba(231,236,242,0.10)', chip: 'rgba(231,236,242,0.06)', track: 'rgba(231,236,242,0.12)',
+      accent: '#7dd3fc', accentSoft: 'rgba(125,211,252,0.14)', btnBg: '#7dd3fc', btnFg: '#0b0d10',
+      ok: '#34d399', warn: '#fbbf24', bad: '#fb7185', idle: '#6b7480',
+      badLine: 'rgba(251,113,133,0.45)', badText: '#fda4af',
+      shadow: '0 1px 2px rgba(0,0,0,0.4)', thBg: 'rgba(251,191,36,0.16)', thFg: '#fde68a',
+      tabActiveBg: '#222a35', tabActiveFg: '#e7ecf2', tabShadow: '0 1px 2px rgba(0,0,0,0.5)',
+      claudeSoft: 'rgba(217,119,87,0.16)', claudeLine: 'rgba(217,119,87,0.45)',
+      warnBg: 'rgba(251,191,36,0.16)', warnFg: '#fde68a', okBg: 'rgba(52,211,153,0.16)', okFg: '#a7f3d0',
+      idleBg: 'rgba(231,236,242,0.08)', idleFg: '#a9b3bf',
+      word: 'linear-gradient(90deg, #22d3ee, #60a5fa 55%, #a78bfa)'
+    };
+    const t = dark ? DARK : LIGHT;
+    const PAL = {
+      blue: ['#2563eb', '#93c5fd'], green: ['#15803d', '#86efac'], purple: ['#7c3aed', '#c4b5fd'],
+      red: ['#e11d48', '#fda4af'], orange: ['#c2410c', '#fdba74'], teal: ['#0f766e', '#5eead4'],
+      gold: ['#a16207', '#fde047'], slate: ['#475569', '#cbd5e1']
+    };
+    const col = (k) => (dark ? PAL[k][1] : PAL[k][0]);
+    const tint = (k) => (dark ? PAL[k][1] + '24' : PAL[k][0] + '17');
+    const dotOf = (st) => ({ ok: t.ok, warn: t.warn, bad: t.bad, idle: t.idle })[st];
+    const ringOf = (st) => (st === 'idle' ? 'transparent' : dotOf(st) + '33');
+    const claudeText = dark ? '#f0a184' : '#BF5230';
+
+    const tabs = ['Games', 'Pipeline', 'Claude Count', 'Hunyuan', 'Audio', 'Kanban', 'Mobile'].map((label) => {
+      const active = label === tab;
+      return {
+        label, claude: label === 'Claude Count', current: active ? 'page' : 'false',
+        bg: active ? t.tabActiveBg : 'transparent', fg: active ? t.tabActiveFg : t.muted, shadow: active ? t.tabShadow : 'none',
+        pick: () => { if (label === 'Games' || label === 'Claude Count') this.setState({ tab: label }); }
+      };
+    });
+
+    const piOn = s.piOn !== false;
+    const statuses = [
+      { label: 'Server', dot: t.ok, ring: t.ok + '33' },
+      { label: 'Batocera', dot: piOn ? t.ok : t.idle, ring: piOn ? t.ok + '33' : 'transparent' },
+      { label: 'Mobile link', dot: t.idle, ring: 'transparent' }
+    ];
+
+    const level = (pct) => (pct > 50 ? t.ok : pct > 20 ? t.warn : t.bad);
+    const segs = (pct) => Array.from({ length: 10 }, (_, i) => ({ bg: i < Math.round(pct / 10) ? level(pct) : t.track }));
+    const energy = [
+      { name: 'Claude', value: '72%', pct: 72, sub: 'week 58% · resets 4:10 PM', title: 'Claude plan: 72% of the 5-hour window left, 58% of the weekly limit left', isClaude: true },
+      { name: 'ChatGPT', value: '88%', pct: 88, sub: 'week 93% · resets 6:30 PM', title: 'ChatGPT plan: 88% of the 5-hour window left', isChat: true },
+      { name: 'ComfyUI', value: '2 queued', pct: 77, sub: 'VRAM 18.4 / 24 GB free', title: 'ComfyUI online, 2 jobs queued, 77% VRAM free', isComfy: true }
+    ].map((e) => ({ ...e, isClaude: !!e.isClaude, isChat: !!e.isChat, isComfy: !!e.isComfy, segs: segs(e.pct), aria: e.name + ' ' + e.pct + ' percent remaining' }));
+
+    const kpis = [
+      { label: 'Games', value: '36', unit: '', sub: '35 Godot · 1 HTML5', color: t.text, hasBar: false, bar: '0%', barColor: t.accent },
+      { label: 'Avg completion', value: '48', unit: '%', sub: 'across active games', color: col('blue'), hasBar: true, bar: '48%', barColor: 'linear-gradient(90deg, #22d3ee, #3b82f6, #8b5cf6)' },
+      { label: 'Tests passing', value: '19', unit: '/ 24', sub: '2 failing · 12 not run', color: col('green'), hasBar: true, bar: '79%', barColor: t.ok },
+      { label: 'Stale repos', value: '5', unit: '', sub: 'no commits in 14+ days', color: col('orange'), hasBar: false, bar: '0%', barColor: t.warn },
+      { label: 'Claude today', value: '$18.40', unit: '', sub: '2 sessions open · API-equivalent', color: claudeText, hasBar: false, bar: '0%', barColor: t.accent }
+    ];
+
+    const allTiles = [
+      { name: 'focusBet', meta: 'Next.js · :3777 · running', cat: 'Apps', k: 'blue', ini: 'fB', st: 'ok', run: true },
+      { name: 'LevelUp', meta: 'Web app · main.html', cat: 'Apps', k: 'green', ini: 'LU', st: 'idle', run: true },
+      { name: 'FNPapp', meta: 'Capacitor · Android / iOS', cat: 'Apps', k: 'teal', ini: 'FN', st: 'idle', run: true },
+      { name: 'YunaLearns', meta: 'Vite PWA · npm run dev', cat: 'Apps', k: 'purple', ini: 'YL', st: 'idle', run: true },
+      { name: 'NCXEL', meta: 'PWA · served at /p/ncxel', cat: 'Apps', k: 'red', ini: 'NC', st: 'idle', run: true },
+      { name: 'pdf editor', meta: 'Electron · npm start', cat: 'Apps', k: 'orange', ini: 'PDF', st: 'idle', run: true },
+      { name: 'korean', meta: 'Static web · 6 pages', cat: 'Apps', k: 'blue', ini: 'KO', st: 'idle', run: true },
+      { name: 'nexus', meta: 'Static web · nexus.html', cat: 'Apps', k: 'slate', ini: 'NX', st: 'idle', run: true },
+      { name: 'iris', meta: 'Work repo · Claude & VS Code', cat: 'Apps', k: 'purple', ini: 'IR', st: 'idle', run: false },
+      { name: 'ClaudeCount', meta: 'Electron · tool', cat: 'Tools', k: 'orange', ini: 'CC', st: 'idle', run: true },
+      { name: 'claude-skills', meta: 'Skill library · docs', cat: 'Tools', k: 'slate', ini: 'SK', st: 'idle', run: false }
+    ];
+    const dockF = s.dock || 'All';
+    const tiles = allTiles.filter((x) => dockF === 'All' || x.cat === dockF).map((x) => ({
+      name: x.name, meta: x.meta, ini: x.ini, canRun: x.run,
+      color: col(x.k), tint: tint(x.k), dot: dotOf(x.st), ring: ringOf(x.st),
+      claudeLabel: 'Launch Claude in ' + x.name, runLabel: 'Run ' + x.name, moreLabel: 'More actions for ' + x.name
+    }));
+    const dockFilters = ['All', 'Apps', 'Tools'].map((f) => {
+      const n = f === 'All' ? allTiles.length : allTiles.filter((x) => x.cat === f).length;
+      const a = f === dockF;
+      return { label: f + ' ' + n, pressed: a ? 'true' : 'false', bg: a ? t.tabActiveBg : 'transparent', fg: a ? t.tabActiveFg : t.muted, shadow: a ? t.tabShadow : 'none', pick: () => this.setState({ dock: f }) };
+    });
+
+    const bat = piOn ? {
+      pill: 'Online · SSH + Claude', pillBg: t.okBg, pillFg: t.okFg, dot: t.ok,
+      powerLabel: 'Batocera is on. Power options: reboot or shut down', powerPressed: 'true',
+      powerRing: t.ok, powerBg: t.okBg, powerFg: t.okFg, tileBg: tint('gold'), tileFg: col('gold'),
+      rows: [
+        { label: 'SSH', value: 'Connected · root, key auth', dot: t.ok },
+        { label: 'Claude', value: 'Session open in RaspberryPi · 12 min', dot: t.ok },
+        { label: 'Playing', value: 'Chrono Trigger · SNES', dot: t.accent },
+        { label: 'Library', value: '106 games · 7 systems', dot: t.idle }
+      ]
+    } : {
+      pill: 'Off', pillBg: t.idleBg, pillFg: t.idleFg, dot: t.idle,
+      powerLabel: 'Batocera is off. Power on', powerPressed: 'false',
+      powerRing: t.line, powerBg: t.panel, powerFg: t.muted, tileBg: t.chip, tileFg: t.muted,
+      rows: [
+        { label: 'SSH', value: 'Not reachable', dot: t.idle },
+        { label: 'Claude', value: 'No session', dot: t.idle },
+        { label: 'Playing', value: 'Nothing', dot: t.idle },
+        { label: 'Library', value: '106 games · 7 systems', dot: t.idle }
+      ]
+    };
+    bat.togglePower = () => this.setState({ piOn: !piOn });
+
+    const gameChips = [['All 36', true], ['Godot 35', false], ['HTML5 1', false], ['Needs attention 7', false]].map(([label, a]) => ({
+      label, pressed: a ? 'true' : 'false', bg: a ? t.accentSoft : t.panel, fg: a ? t.accent : t.muted, border: a ? 'transparent' : t.line
+    }));
+    const view = s.view || 'Cards';
+    const views = ['Cards', 'Table'].map((v) => {
+      const a = v === view;
+      return { label: v, pressed: a ? 'true' : 'false', bg: a ? t.tabActiveBg : 'transparent', fg: a ? t.tabActiveFg : t.muted, shadow: a ? t.tabShadow : 'none', pick: () => this.setState({ view: v }) };
+    });
+
+    const games = [
+      { name: 'Project Ragnorak', engine: 'Godot 4.6', phase: 'Phase 6 · MP, ATB & abilities', pct: 34, st: 'ok', health: '21/21 tests', up: '2h ago', k: 'blue', ini: 'PR' },
+      { name: 'Princess Yuna', engine: 'Godot 4.6', phase: 'Phase 7 · UI systems', pct: 61, st: 'ok', health: 'Tests pass', up: '1d ago', k: 'red', ini: 'PY' },
+      { name: 'Akma', engine: 'Godot 4.6', phase: 'Phase 4', pct: 45, st: 'idle', health: 'Not run', up: '9d ago', k: 'teal', ini: 'AK' },
+      { name: "Hwarang's Path", engine: 'Godot 4.6', phase: 'Phase 3', pct: 28, st: 'bad', health: '2 failing', up: '3d ago', k: 'purple', ini: 'HP' },
+      { name: 'Drift', engine: 'Godot 4.6', phase: 'Phase 5', pct: 52, st: 'ok', health: 'Tests pass', up: '5d ago', k: 'orange', ini: 'DR' },
+      { name: 'Pocket Dragon', engine: 'Godot 4.6', phase: 'Phase 2', pct: 18, st: 'warn', health: 'Stale 21d', up: '21d ago', k: 'green', ini: 'PD' },
+      { name: 'Kingdom Defense', engine: 'Godot 4.6', phase: 'Phase 6', pct: 70, st: 'ok', health: 'Tests pass', up: '6d ago', k: 'gold', ini: 'KD' },
+      { name: 'Time Pirates', engine: 'Godot 4.6', phase: 'Phase 3', pct: 33, st: 'idle', health: 'Not run', up: '12d ago', k: 'slate', ini: 'TP' }
+    ].map((g) => ({
+      name: g.name, engine: g.engine, phase: g.phase, pct: g.pct + '%', health: g.health,
+      updated: 'Updated ' + g.up, updatedShort: g.up, ini: g.ini, color: col(g.k), tint: tint(g.k), dot: dotOf(g.st),
+      playLabel: 'Play ' + g.name, claudeLabel: 'Launch Claude in ' + g.name
+    }));
+
+    const ckpis = [
+      { label: 'Active sessions', value: '2', unit: '', sub: 'projectRagnorak · lumina', color: claudeText },
+      { label: 'Waiting on you', value: '1', unit: '', sub: 'lumina asked a question', color: col('orange') },
+      { label: 'Cost today', value: '$18.40', unit: '', sub: 'API-equivalent · 1.2M tokens', color: col('blue') },
+      { label: 'Claude plan', value: '72%', unit: 'left', sub: '5-hour window · resets 4:10 PM', color: col('green') }
+    ];
+    const chips = [
+      { name: 'projectRagnorak', status: 'Running', st: 'ok', sel: true, cost: '$3.84' },
+      { name: 'lumina', status: 'Waiting', st: 'warn', sel: true, cost: '$6.20' },
+      { name: 'RaspberryPi', status: 'Idle', st: 'idle', sel: false, cost: '$1.05' }
+    ].map((c) => ({ name: c.name, status: c.status, cost: c.cost, dot: dotOf(c.st), pressed: c.sel ? 'true' : 'false', bg: c.sel ? t.claudeSoft : t.panel, border: c.sel ? t.claudeLine : t.line }));
+
+    const msg = (role, text, verb) => ({ isUser: role === 'user', isAssistant: role === 'assistant', isTool: role === 'tool', text, verb: verb || '' });
+    const sessions = [
+      {
+        name: 'projectRagnorak', path: 'Z:\\Development\\lumina\\games\\projectRagnorak', ctx: '38%', st: 'ok', status: 'Running', waiting: false,
+        cost: '$3.84', costSub: '47 min · 2.7M tokens',
+        rows: [
+          { model: 'Opus 5.5', input: '14.2k', output: '41.8k', cw: '226k', cr: '2.4M', cost: '$3.71' },
+          { model: 'Haiku 5.5', input: '8.1k', output: '2.2k', cw: '0', cr: '96k', cost: '$0.13' }
+        ],
+        msgs: [
+          msg('user', 'Start Phase 6: add the ATB gauge and gate tactical commands on it.'),
+          msg('assistant', "I'll add an ATB component to the player, emit fill events on the Events bus, and block the tactical menu until a segment is full."),
+          msg('tool', 'scripts/player/atb_component.gd', 'Edit'),
+          msg('tool', 'tests/run-tests.bat · 21 passed', 'Run'),
+          msg('assistant', 'ATB is in. The gauge fills one segment every 2.5 s and the tactical menu stays greyed out until a segment is ready.')
+        ]
+      },
+      {
+        name: 'lumina', path: 'Z:\\Development\\lumina', ctx: '62%', st: 'warn', status: 'Waiting', waiting: true,
+        cost: '$6.20', costSub: '1 h 32 min · 4.1M tokens',
+        rows: [
+          { model: 'Opus 5.5', input: '22.9k', output: '58.3k', cw: '402k', cr: '3.6M', cost: '$6.20' }
+        ],
+        msgs: [
+          msg('user', 'Scan Z:\\Development and show every project in the Workspace dock.'),
+          msg('tool', 'scanners/project_scanner.js', 'Write'),
+          msg('assistant', 'The scanner found 12 projects outside lumina/games: 10 apps, 1 device and 2 tools.'),
+          msg('assistant', 'iris and taxVision are work repos. Should they appear in the dock with Claude and VS Code only, or stay hidden?')
+        ]
+      }
+    ].map((x) => ({
+      name: x.name, path: x.path, ctx: x.ctx, status: x.status, waiting: x.waiting, msgs: x.msgs, rows: x.rows, cost: x.cost, costSub: x.costSub,
+      dot: dotOf(x.st), border: x.st === 'warn' ? t.warn : t.line,
+      statusBg: x.st === 'warn' ? t.warnBg : t.okBg, statusFg: x.st === 'warn' ? t.warnFg : t.okFg,
+      focusLabel: 'Focus ' + x.name + ' window',
+      inputLabel: 'Message ' + x.name, placeholder: 'Reply to ' + x.name + '…'
+    }));
+
+    const bar = (label, value, frac, k) => ({ label, value, w: Math.round(frac * 100) + '%', color: k === 'claude' ? '#D97757' : col(k) });
+    const costCards = [
+      { title: 'Cost by project', sub: 'today · API-equivalent', items: [
+        bar('lumina', '$6.20', 1, 'claude'), bar('projectRagnorak', '$3.84', 0.62, 'claude'), bar('LevelUp', '$2.10', 0.34, 'claude'),
+        bar('princessYuna', '$1.86', 0.30, 'claude'), bar('RaspberryPi', '$1.05', 0.17, 'claude')
+      ] },
+      { title: 'Cost by model', sub: 'today · input / output / cache', items: [
+        bar('Opus 5.5', '$16.92', 1, 'purple'), bar('Sonnet 5.5', '$1.21', 0.07, 'blue'), bar('Haiku 5.5', '$0.27', 0.02, 'teal')
+      ] }
+    ];
+
+    return {
+      t, tabs, statuses, energy, kpis, tiles, dockFilters, bat, gameChips, views, games, ckpis, chips, sessions, costCards,
+      isDark: dark, isLight: !dark, themeLabel: dark ? 'Switch to light theme' : 'Switch to dark theme',
+      toggleTheme: () => this.setState({ dark: !dark }),
+      isGames: tab === 'Games', isClaude: tab === 'Claude Count',
+      isCards: view === 'Cards', isTable: view === 'Table',
+      minH: tab === 'Games' ? '1480px' : '1400px'
+    };
+  }
+}
+</script>
+</body>
+</html>

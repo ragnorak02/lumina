@@ -301,6 +301,18 @@
     L.poll(null, refreshStatus, 30000, { always: true });
   }
 
+  /* ---------- Claude badge from startup (ClaudeTab keeps it exact once opened) ---------- */
+  if (!isDocked) {
+    L.sse.on('agents-updated', function (d) {
+      var agents = (d && d.agents) || [];
+      var n = agents.filter(function (a) {
+        return (a.attentionState === 'waiting_input' || a.attentionState === 'waiting_permission') &&
+          !/terminated|ended|archived/i.test(String(a.status || ''));
+      }).length;
+      L.tabs.setBadge('claude', n);
+    });
+  }
+
   /* ---------- Start ---------- */
   renderTabs();
   function initialTab() {

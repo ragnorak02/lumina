@@ -1,1273 +1,990 @@
 /* ============================================================
-   claude-tab.js — Claude Count tab for LUMINA
-   Grid workspace with live chat panels, Kanban board,
-   mobile linking, and JSONL conversation viewer.
-   Self-contained module: renders into #mode-claude.
+   claude-tab.js — Claude Count tab (window.ClaudeTab)
+
+   KPI row, session chips + toolbar, one live panel per selected
+   session (keyed by pid, updated in place), and cost breakdown
+   cards. Data: /api/claude/* (monitor), /api/usage* (cost, plan).
+   Styles: css/tabs/claude.css (theme tokens only).
    ============================================================ */
-
 var ClaudeTab = (function () {
-    'use strict';
+  'use strict';
+  var L = window.Lumina;
+  var esc = L.esc;
 
-    /* ---- State ---- */
-    var agents = [];
-    var tasks = [];
-    var selectedPid = null;
-    var containerEl = null;
-    var eventSource = null;
-    var viewMode = localStorage.getItem('ct-view') || 'sessions';
-    var logEntries = [];
-    var logPid = null;
-    var toastTimer = null;
+  var LAYOUTS = [
+    { id: '1', label: '1 up' },
+    { id: '2', label: '2 up' },
+    { id: 'grid', label: 'Grid' },
+    { id: 'auto', label: 'Auto' }
+  ];
+  var RANGES = [
+    { id: 'today', label: 'Today' },
+    { id: '7d', label: '7 days' },
+    { id: '30d', label: '30 days' }
+  ];
+  var STATES = {
+    running: { label: 'Running', tone: 'ok' },
+    active: { label: 'Running', tone: 'ok' },
+    waiting_input: { label: 'Needs input', tone: 'warn' },
+    waiting_permission: { label: 'Needs approval', tone: 'warn' },
+    inactive: { label: 'Idle', tone: '' },
+    idle: { label: 'Idle', tone: '' },
+    stalled: { label: 'Stalled', tone: 'bad' },
+    ended: { label: 'Ended', tone: '' },
+    terminated: { label: 'Ended', tone: '' },
+    unknown: { label: 'Starting', tone: '' }
+  };
+  var MAX_ENTRIES = 200;
+  var MAX_AUTO_PANELS = 4;
 
-    /* Grid workspace state */
-    var gridPanels = JSON.parse(localStorage.getItem('ct-grid-panels') || '[]');
-    var gridLayout = localStorage.getItem('ct-grid-layout') || 'auto';
-    var sessionPickerOpen = true;
-    var panelLogs = {};
-    var panelAutoScroll = {};
-    var panelViewMode = {}; /* pid -> 'chat' | 'cli' */
+  /* ---------- State ---------- */
+  var root = null, els = {};
+  var agents = [], byPid = {}, knownPids = null;
+  var selected = [];            // pids shown as panels, in order
+  var panels = {};              // pid -> panel state
+  var layout = 'auto';
+  var range = 'today';
+  var usageSessions = null;     // array | 'unavailable' | null (loading)
+  var summaryToday = null;      // object | 'unavailable' | null
+  var summaryRange = null;      // object | 'unavailable' | 'error' | null
+  var plan = null;              // claude usage object | 'unavailable' | null
+  var sseStatus = 'idle';
+  var stops = [];
 
-    /* ---- API Helpers ---- */
-    function apiFetch(path, opts) {
-        var options = opts || {};
-        if (options.body && typeof options.body === 'object') {
-            options.headers = options.headers || {};
-            options.headers['Content-Type'] = 'application/json';
-            options.body = JSON.stringify(options.body);
+  /* ---------- Storage ---------- */
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+
+  function loadPrefs() {
+    // Legacy keys from the old sub-tab UI: 'ct-view' could hide every control.
+    lsDel('ct-view');
+    lsDel('ct-grid-layout');
+    var legacy = lsGet('ct-grid-panels');
+    lsDel('ct-grid-panels');
+    var l = lsGet('ct-layout');
+    layout = LAYOUTS.some(function (x) { return x.id === l; }) ? l : 'auto';
+    var r = lsGet('ct-cost-range');
+    range = RANGES.some(function (x) { return x.id === r; }) ? r : 'today';
+    try {
+      var saved = JSON.parse(lsGet('ct-panels') || legacy || '[]');
+      selected = Array.isArray(saved) ? saved.filter(function (p) { return typeof p === 'number'; }) : [];
+    } catch (e) { selected = []; }
+  }
+  function saveSelection() { lsSet('ct-panels', JSON.stringify(selected)); }
+
+  /* ---------- Helpers ---------- */
+  function stateOf(a) { return STATES[a.attentionState] || STATES[a.status] || STATES.unknown; }
+  function isWaiting(a) { return a.attentionState === 'waiting_input' || a.attentionState === 'waiting_permission'; }
+  function isEnded(a) { return a.status === 'terminated' || a.attentionState === 'ended'; }
+  function sessionIdOf(a) {
+    if (a.sessionId) return a.sessionId;
+    if (!a.sessionFile) return null;
+    return String(a.sessionFile).split(/[\\/]/).pop().replace(/\.jsonl$/i, '');
+  }
+  function normPath(p) { return String(p || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase(); }
+  function contextPct(a) {
+    if (!a.contextMax) return 0;
+    return Math.max(0, Math.min(100, Math.round(((a.contextUsed || 0) / a.contextMax) * 100)));
+  }
+  function prettyModel(m) {
+    if (!m) return 'Unknown model';
+    var s = String(m).replace(/\[.*?\]/g, '').replace(/^claude-/i, '');
+    var parts = s.split('-').filter(function (t) { return t && !/^\d{8}$/.test(t); });
+    var fam = parts.filter(function (t) { return /^[a-z]+$/i.test(t); })[0];
+    var nums = parts.filter(function (t) { return /^\d+$/.test(t); });
+    if (!fam) return m;
+    return fam.charAt(0).toUpperCase() + fam.slice(1) + (nums.length ? ' ' + nums.join('.') : '');
+  }
+  function shortPath(p, cwd) {
+    if (!p) return '';
+    var s = String(p);
+    if (cwd && normPath(s).indexOf(normPath(cwd) + '\\') === 0) s = s.slice(String(cwd).replace(/[\\/]+$/, '').length + 1);
+    return s;
+  }
+  function stripAnsi(s) { return String(s || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, ''); }
+  // Junk processes the monitor sometimes reports (helper .exe with no session or folder)
+  function isRealAgent(a) { return !!(a && (a.cwd || a.sessionFile || !/\.exe$/i.test(a.name || ''))); }
+
+  /* ---------- ANSI (CLI view) → theme-token classes ---------- */
+  function ansiToHtml(str) {
+    var parts = String(str || '').split(/\x1b\[([0-9;]*)m/);
+    var html = '', open = 0, bold = false, fg = null;
+    function openSpan() {
+      var cls = [];
+      if (fg !== null) cls.push('ct-fg-' + fg);
+      if (bold) cls.push('ct-bold');
+      if (cls.length) { html += '<span class="' + cls.join(' ') + '">'; open++; }
+    }
+    function closeAll() { while (open > 0) { html += '</span>'; open--; } }
+    for (var i = 0; i < parts.length; i++) {
+      if (i % 2 === 0) { html += esc(parts[i]); continue; }
+      var codes = parts[i] === '' ? [0] : parts[i].split(';').map(Number);
+      for (var c = 0; c < codes.length; c++) {
+        var n = codes[c];
+        if (n === 0) { bold = false; fg = null; }
+        else if (n === 1) bold = true;
+        else if (n === 22) bold = false;
+        else if (n >= 30 && n <= 37) fg = n - 30;
+        else if (n >= 90 && n <= 97) fg = n - 90;
+        else if (n === 39) fg = null;
+        else if (n === 38) {
+          // 256-colour: keep the 16 basic ones, drop the rest; truecolor: drop
+          if (codes[c + 1] === 5) { var x = codes[c + 2]; fg = x < 8 ? x : (x < 16 ? x - 8 : null); c += 2; }
+          else if (codes[c + 1] === 2) { c += 4; }
         }
-        return fetch('/api/claude' + path, options).then(function (r) { return r.json(); });
+      }
+      closeAll();
+      openSpan();
     }
+    closeAll();
+    return html;
+  }
 
-    function escapeHtml(str) {
-        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  /* ---------- Log entries ---------- */
+  function parseLogLine(line) {
+    if (!line || !line.message) return null;
+    var content = line.message.content;
+    if (line.type === 'assistant') {
+      if (!Array.isArray(content)) return null;
+      var text = content.filter(function (b) { return b.type === 'text' && b.text; }).map(function (b) { return b.text; }).join('\n');
+      var tools = content.filter(function (b) { return b.type === 'tool_use'; }).map(function (t) { return { name: t.name || 'Tool', input: t.input || null }; });
+      if (!text && !tools.length) return null;
+      return { type: 'assistant', text: text, tools: tools, timestamp: line.timestamp || null };
     }
+    if (line.type === 'user') {
+      var t = '';
+      if (typeof content === 'string') t = content;
+      else if (Array.isArray(content)) t = content.filter(function (b) { return b.type === 'text' && b.text; }).map(function (b) { return b.text; }).join('\n');
+      if (!t) return null;
+      return { type: 'user', text: t, timestamp: line.timestamp || null };
+    }
+    return null;
+  }
 
-    /* ---- ANSI SGR → HTML conversion ---- */
-    var ANSI_STD = ['#000000','#cd3131','#0dbc79','#e5e510','#2472c8','#bc3fbc','#11a8cd','#e5e5e5'];
-    var ANSI_BRIGHT = ['#666666','#f14c4c','#23d18b','#f5f543','#3b8eea','#d670d6','#29b8db','#ffffff'];
-
-    function ansiStdColor(idx, bright) { return (bright ? ANSI_BRIGHT : ANSI_STD)[idx] || '#cccccc'; }
-
-    function ansi256Color(n) {
-        n = n || 0;
-        if (n < 8) return ansiStdColor(n, false);
-        if (n < 16) return ansiStdColor(n - 8, true);
-        if (n < 232) {
-            var idx = n - 16, b = idx % 6, g = Math.floor(idx / 6) % 6, r = Math.floor(idx / 36);
-            return 'rgb(' + (r ? r * 40 + 55 : 0) + ',' + (g ? g * 40 + 55 : 0) + ',' + (b ? b * 40 + 55 : 0) + ')';
+  var TOOL_KEYS = ['file_path', 'path', 'notebook_path', 'command', 'pattern', 'url', 'query', 'description', 'skill', 'prompt'];
+  function toolSummary(tool, cwd) {
+    var input = tool.input;
+    if (!input && tool.inputPreview) {
+      try { input = JSON.parse(tool.inputPreview); } catch (e) {
+        // Preview is cut at 200 chars — pull the first useful key out by hand
+        for (var k = 0; k < TOOL_KEYS.length; k++) {
+          var m = new RegExp('"' + TOOL_KEYS[k] + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)').exec(tool.inputPreview);
+          if (m) {
+            var v = m[1];
+            try { v = JSON.parse('"' + v + '"'); } catch (e2) { v = v.replace(/\\\\/g, '\\'); }
+            return TOOL_KEYS[k].indexOf('path') >= 0 ? shortPath(v, cwd) : v;
+          }
         }
-        var gray = (n - 232) * 10 + 8;
-        return 'rgb(' + gray + ',' + gray + ',' + gray + ')';
+        return '';
+      }
     }
+    if (!input || typeof input !== 'object') return '';
+    for (var i = 0; i < TOOL_KEYS.length; i++) {
+      var val = input[TOOL_KEYS[i]];
+      if (typeof val === 'string' && val) return TOOL_KEYS[i].indexOf('path') >= 0 ? shortPath(val, cwd) : val.split('\n')[0];
+    }
+    return '';
+  }
 
-    function parseSGR(codes) {
-        if (codes.length === 0 || (codes.length === 1 && codes[0] === 0)) return null;
-        var code = codes[0];
-        if (code === 0) return null;
-        if (code === 1) return { bold: true };
-        if (code === 22) return { bold: false };
-        if (code >= 30 && code <= 37) return { color: ansiStdColor(code - 30, false) };
-        if (code >= 90 && code <= 97) return { color: ansiStdColor(code - 90, true) };
-        if (code === 39) return null;
-        if (code === 38 && codes.length >= 3) {
-            if (codes[1] === 5 && codes.length >= 3) return { color: ansi256Color(codes[2]) };
-            if (codes[1] === 2 && codes.length >= 5) return { color: 'rgb(' + codes[2] + ',' + codes[3] + ',' + codes[4] + ')' };
+  function isLong(text) {
+    var s = String(text || '');
+    return s.length > 700 || s.split('\n').length > 12;
+  }
+  function textBlock(text, view) {
+    var long = isLong(text);
+    var body = view === 'cli' ? ansiToHtml(text) : esc(stripAnsi(text));
+    return '<div class="ct-text' + (long ? ' is-collapsed' : '') + '">' + body + '</div>' +
+      (long ? '<button type="button" class="ct-more" data-act="more">Show more</button>' : '');
+  }
+
+  function entryHtml(e, view, cwd) {
+    var html = '';
+    var tools = e.tools || [];
+    if (view === 'cli') {
+      if (e.type === 'user') return '<div class="ct-entry ct-cli-user"><span class="ct-cli-prompt">&gt;</span>' + textBlock(e.text, 'cli') + '</div>';
+      if (e.text) html += '<div class="ct-cli-asst">' + textBlock(e.text, 'cli') + '</div>';
+      tools.forEach(function (t) {
+        var s = toolSummary(t, cwd);
+        html += '<div class="ct-cli-tool"><b>' + esc(t.name) + '</b>' + (s ? '(' + esc(s) + ')' : '') + '</div>';
+      });
+      return '<div class="ct-entry">' + html + '</div>';
+    }
+    var sys = e.type === 'user' && /^\s*<([a-z][\w-]*)>/i.exec(e.text || '');
+    if (sys) {
+      // Harness-injected user turns (system reminders, task notifications, slash-command output)
+      var plain = String(e.text).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      return '<div class="ct-entry"><div class="ct-tool ct-sys"><b>' + esc(sys[1]) + '</b><span title="' + esc(plain.slice(0, 400)) + '">' + esc(plain.slice(0, 200)) + '</span></div></div>';
+    }
+    if (e.type === 'user') {
+      return '<div class="ct-entry ct-entry-user"><div class="ct-msg ct-user">' + textBlock(e.text, 'chat') + '</div></div>';
+    }
+    if (e.text) html += '<div class="ct-msg ct-asst">' + L.icon('claude', 18) + '<div class="ct-asst-body">' + textBlock(e.text, 'chat') + '</div></div>';
+    tools.forEach(function (t) {
+      var s = toolSummary(t, cwd);
+      html += '<div class="ct-tool"><b>' + esc(t.name) + '</b><span title="' + esc(s) + '">' + esc(s) + '</span></div>';
+    });
+    return '<div class="ct-entry">' + html + '</div>';
+  }
+
+  /* ---------- Shell ---------- */
+  function buildShell() {
+    root.innerHTML =
+      '<div class="ct-root">' +
+        '<section class="l-kpis" aria-label="Session summary" data-ref="kpis"></section>' +
+        '<div class="l-card ct-toolbar">' +
+          '<div class="ct-chips" role="group" aria-label="Sessions shown as panels" data-ref="chips"></div>' +
+          '<span class="shell-spacer"></span>' +
+          '<span class="l-pill" data-ref="live"><span class="l-dot"></span><span>Connecting</span></span>' +
+          '<button type="button" class="l-icon-btn sm" data-act="refresh" title="Re-scan sessions" aria-label="Re-scan sessions">' + L.icon('refresh', 16) + '</button>' +
+          '<div class="l-seg" role="group" aria-label="Panel layout" data-ref="layout">' +
+            LAYOUTS.map(function (x) { return '<button type="button" data-layout="' + x.id + '" aria-pressed="false">' + x.label + '</button>'; }).join('') +
+          '</div>' +
+          '<button type="button" class="l-claude-btn sm" data-act="new-session" aria-haspopup="menu">' +
+            '<span class="ico">' + L.icon('claude', 20, { color: 'currentColor' }) + '</span>New session' + L.icon('chevron', 14) +
+          '</button>' +
+        '</div>' +
+        '<div class="ct-panels" data-ref="panels"></div>' +
+        '<section class="ct-costs" aria-label="Cost breakdown">' +
+          '<div class="ct-costs-head"><span class="l-label">Cost breakdown</span><span class="shell-spacer"></span>' +
+            '<div class="l-seg" role="group" aria-label="Cost range" data-ref="range">' +
+              RANGES.map(function (x) { return '<button type="button" data-range="' + x.id + '" aria-pressed="false">' + x.label + '</button>'; }).join('') +
+            '</div>' +
+          '</div>' +
+          '<div class="ct-costs-grid">' +
+            '<section class="l-card"><div class="l-card-head plain"><h2 class="l-card-title">Cost by project</h2><span class="l-kpi-sub" data-ref="projSub"></span></div><div class="l-card-body" data-ref="byProject"></div></section>' +
+            '<section class="l-card"><div class="l-card-head plain"><h2 class="l-card-title">Cost by model</h2><span class="l-kpi-sub" data-ref="modelSub"></span></div><div class="l-card-body" data-ref="byModel"></div></section>' +
+          '</div>' +
+        '</section>' +
+      '</div>';
+    els = {};
+    root.querySelectorAll('[data-ref]').forEach(function (el) { els[el.getAttribute('data-ref')] = el; });
+    root.addEventListener('click', onClick);
+    root.addEventListener('keydown', onKeydown);
+    root.addEventListener('submit', onSubmit);
+    setLayout(layout);
+    setRangeButtons();
+    renderKpis();
+    renderChips();
+    renderPanelsEmpty(true);
+    renderCosts();
+  }
+
+  /* ---------- KPIs ---------- */
+  function kpi(label, value, unit, sub, tone) {
+    return '<div class="l-card l-kpi"><span class="l-label">' + esc(label) + '</span>' +
+      '<div class="l-kpi-value"><b class="ct-k-' + tone + '">' + esc(value) + '</b>' + (unit ? '<span>' + esc(unit) + '</span>' : '') + '</div>' +
+      '<span class="l-kpi-sub">' + esc(sub) + '</span></div>';
+  }
+  function renderKpis() {
+    if (!els.kpis) return;
+    var live = agents.filter(function (a) { return !isEnded(a); });
+    var waiting = live.filter(isWaiting);
+    var idle = live.filter(function (a) { return a.attentionState === 'inactive'; });
+    var names = live.map(function (a) { return a.name; });
+    var activeSub = knownPids === null ? 'Looking for sessions…' :
+      (names.length ? names.slice(0, 3).join(' · ') + (names.length > 3 ? ' +' + (names.length - 3) : '') : 'No Claude sessions running');
+    var waitSub = waiting.length ? waiting[0].name + (waiting[0].attentionState === 'waiting_permission' ? ' needs approval' : ' asked a question') + (waiting.length > 1 ? ' +' + (waiting.length - 1) : '')
+      : (idle.length ? idle.length + ' idle, your turn' : 'Nothing waiting');
+
+    var costVal = '—', costSub = 'Loading…';
+    if (summaryToday === 'unavailable') costSub = 'Cost tracking not available yet';
+    else if (summaryToday === 'error') costSub = 'Could not load cost';
+    else if (summaryToday) { costVal = L.fmt.usd(summaryToday.costUsd || 0); costSub = 'API-equivalent · ' + L.fmt.tokens(summaryToday.tokens || 0) + ' tokens'; }
+
+    var planVal = '—', planUnit = '', planSub = 'Loading…';
+    var fh = plan && plan !== 'unavailable' && plan.fiveHour;
+    if (fh && fh.usedPct !== undefined && fh.usedPct !== null) {
+      planVal = L.fmt.pct(100 - fh.usedPct); planUnit = 'left';
+      planSub = '5-hour window' + (fh.resetsAt ? ' · resets ' + L.fmt.time(fh.resetsAt) : '');
+    } else if (plan) planSub = plan === 'unavailable' ? 'Plan usage not available yet' : 'Appears after a session replies';
+
+    els.kpis.innerHTML =
+      kpi('Active sessions', knownPids === null ? '—' : String(live.length), '', activeSub, 'claude') +
+      kpi('Waiting on you', knownPids === null ? '—' : String(waiting.length), '', waitSub, 'orange') +
+      kpi('Cost today', costVal, '', costSub, 'blue') +
+      kpi('Claude plan', planVal, planUnit, planSub, 'green');
+  }
+
+  /* ---------- Chips ---------- */
+  function renderChips() {
+    if (!els.chips) return;
+    var focusedPid = document.activeElement && document.activeElement.closest && document.activeElement.closest('.ct-chip') ?
+      document.activeElement.closest('.ct-chip').getAttribute('data-pid') : null;
+    if (knownPids === null) {
+      els.chips.innerHTML = '<span class="l-skeleton ct-chip-skel"></span><span class="l-skeleton ct-chip-skel"></span>';
+      return;
+    }
+    if (!agents.length) {
+      els.chips.innerHTML = '<span class="ct-chips-empty">No Claude sessions detected</span>';
+      return;
+    }
+    els.chips.innerHTML = agents.map(function (a) {
+      var st = stateOf(a);
+      var u = usageFor(a);
+      var on = selected.indexOf(a.pid) >= 0;
+      return '<button type="button" class="ct-chip' + (isEnded(a) ? ' is-ended' : '') + '" data-act="chip" data-pid="' + a.pid + '" aria-pressed="' + on + '" title="' + esc((on ? 'Hide ' : 'Show ') + a.name + ' panel' + (a.cwd ? ' — ' + a.cwd : '')) + '">' +
+        L.icon('claude', 18) + '<span class="ct-chip-name">' + esc(a.name || ('PID ' + a.pid)) + '</span>' +
+        '<span class="ct-chip-status"><span class="l-dot ' + st.tone + '"></span>' + esc(st.label) + '</span>' +
+        (u && u.costUsd !== undefined ? '<span class="ct-chip-cost">' + esc(L.fmt.usd(u.costUsd)) + '</span>' : '') +
+        '</button>';
+    }).join('');
+    if (focusedPid) {
+      var f = els.chips.querySelector('.ct-chip[data-pid="' + focusedPid + '"]');
+      if (f) f.focus();
+    }
+  }
+
+  function setLive(s) {
+    sseStatus = s;
+    if (!els.live) return;
+    var map = { live: ['ok', 'Live'], connecting: ['warn', 'Connecting'], offline: ['bad', 'Offline'], idle: ['', 'Not connected'] };
+    var m = map[s] || map.idle;
+    els.live.className = 'l-pill' + (m[0] === 'ok' ? ' ok' : m[0] === 'bad' ? ' bad' : '');
+    els.live.innerHTML = '<span class="l-dot ' + m[0] + '"></span><span>' + m[1] + '</span>';
+    els.live.title = s === 'live' ? 'Receiving live session updates' : s === 'offline' ? 'Live updates disconnected, retrying' : 'Connecting to live updates';
+  }
+
+  function setLayout(id) {
+    layout = id;
+    lsSet('ct-layout', id);
+    if (els.layout) els.layout.querySelectorAll('[data-layout]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-layout') === id)); });
+    applyLayout();
+  }
+  function applyLayout() {
+    if (!els.panels) return;
+    var eff = layout;
+    if (layout === 'auto') eff = selected.length <= 1 ? '1' : '2';
+    els.panels.setAttribute('data-layout', eff);
+  }
+
+  /* ---------- Usage matching ---------- */
+  function usageFor(a) {
+    if (!Array.isArray(usageSessions)) return null;
+    var sid = sessionIdOf(a);
+    var hit = null;
+    if (sid) hit = usageSessions.filter(function (s) { return s.sessionId === sid; })[0] || null;
+    if (!hit && a.cwd) {
+      var cwd = normPath(a.cwd);
+      var started = a.started ? Date.parse(a.started) : 0;
+      usageSessions.forEach(function (s) {
+        if (normPath(s.cwd) !== cwd) return;
+        if (started && s.updatedAt && Date.parse(s.updatedAt) < started - 60000) return;
+        if (!hit || Date.parse(s.updatedAt || 0) > Date.parse(hit.updatedAt || 0)) hit = s;
+      });
+    }
+    return hit;
+  }
+
+  /* ---------- Panels ---------- */
+  function renderPanelsEmpty(loading) {
+    if (!els.panels) return;
+    var empty = els.panels.querySelector(':scope > .ct-panels-empty');
+    if (selected.length && !loading) { if (empty) empty.remove(); return; }
+    var html;
+    if (loading) html = '<div class="l-card ct-panel-skel"><div class="l-skeleton" style="height:36px;width:50%"></div><div class="l-skeleton" style="height:12px"></div><div class="l-skeleton" style="height:160px"></div></div>';
+    else if (!agents.length) html = '<div class="l-card l-empty"><span>' + L.icon('claude', 32) + '</span><h3>No Claude sessions running</h3><p>Start one with <b>New session</b>. Sessions opened anywhere on this PC show up here automatically.</p></div>';
+    else html = '<div class="l-card l-empty"><h3>No session selected</h3><p>Pick a session chip above to open its panel.</p></div>';
+    if (!empty) {
+      empty = document.createElement('div');
+      empty.className = 'ct-panels-empty';
+      els.panels.appendChild(empty);
+    }
+    empty.innerHTML = html;
+  }
+
+  function syncPanels() {
+    if (!els.panels) return;
+    // Drop panels for sessions that are gone or deselected
+    Object.keys(panels).forEach(function (k) {
+      var pid = Number(k);
+      if (selected.indexOf(pid) < 0 || !byPid[pid]) { panels[k].el.remove(); delete panels[k]; }
+    });
+    var order = [];
+    selected.forEach(function (pid) {
+      var a = byPid[pid];
+      if (!a) return;
+      if (!panels[pid]) createPanel(a); else updatePanel(panels[pid], a);
+      order.push(panels[pid].el);
+    });
+    // Re-order only if needed (moving nodes would blur a focused input)
+    var current = Array.prototype.filter.call(els.panels.children, function (c) { return c.classList.contains('ct-panel'); });
+    var same = current.length === order.length && current.every(function (c, i) { return c === order[i]; });
+    if (!same) order.forEach(function (el) { els.panels.appendChild(el); });
+    renderPanelsEmpty(false);
+    applyLayout();
+  }
+
+  function createPanel(a) {
+    var el = document.createElement('article');
+    el.className = 'l-card ct-panel';
+    el.setAttribute('data-pid', a.pid);
+    el.innerHTML =
+      '<header class="ct-ph">' +
+        '<span class="ct-badge" aria-hidden="true">' + L.icon('claude', 20) + '</span>' +
+        '<div class="ct-ph-title"><span class="ct-ph-name" data-r="name"></span><span class="ct-ph-path" data-r="path"></span></div>' +
+        '<span class="l-pill" data-r="status"></span>' +
+        '<div class="l-seg ct-view-seg" role="group" aria-label="Panel view">' +
+          '<button type="button" data-act="view" data-view="chat" aria-pressed="true">Chat</button>' +
+          '<button type="button" data-act="view" data-view="cli" aria-pressed="false">CLI</button>' +
+        '</div>' +
+        '<div class="ct-ph-actions">' +
+          '<button type="button" class="l-icon-btn sm" data-act="focus" data-r="focusBtn">' + L.icon('focus', 16) + '</button>' +
+          '<button type="button" class="l-btn sm" data-act="terminal" data-r="termBtn">' + L.icon('terminal', 16) + 'Terminal</button>' +
+          '<button type="button" class="l-btn sm danger" data-act="exit" data-r="exitBtn">Exit</button>' +
+        '</div>' +
+      '</header>' +
+      '<div class="ct-pmeta">' +
+        '<div class="ct-ctx"><span class="ct-ctx-label">Context</span><span class="l-progress claude" data-r="ctxBar"><span></span></span><span class="ct-ctx-val" data-r="ctxVal"></span></div>' +
+        '<div class="ct-cost"><span class="l-label">Session cost</span><span class="ct-cost-val" data-r="cost">—</span><span class="ct-cost-sub" data-r="costSub"></span><span class="l-pill warn" data-r="est" hidden title="Cost is estimated from token counts">estimated</span></div>' +
+        '<div class="ct-mtable" data-r="models" role="table" aria-label="Cost by model"></div>' +
+      '</div>' +
+      '<div class="ct-msgs" data-r="msgs" tabindex="0" aria-label="Conversation">' +
+        '<div class="ct-msg-list" data-r="list"><div class="ct-loading"><div class="l-skeleton" style="height:14px;width:70%"></div><div class="l-skeleton" style="height:14px;width:45%;align-self:flex-end"></div><div class="l-skeleton" style="height:14px;width:60%"></div></div></div>' +
+        '<span class="l-pill ct-wait" data-r="wait" hidden></span>' +
+      '</div>' +
+      '<form class="ct-input" data-r="form" autocomplete="off">' +
+        '<label class="l-sr" data-r="inputLabel"></label>' +
+        '<input type="text" class="l-input" data-r="input" maxlength="4000">' +
+        '<button type="submit" class="l-btn primary" data-r="send">Send</button>' +
+      '</form>';
+    var p = { pid: a.pid, el: el, r: {}, entries: [], view: 'chat', loaded: false };
+    el.querySelectorAll('[data-r]').forEach(function (n) { p.r[n.getAttribute('data-r')] = n; });
+    var inputId = 'ct-input-' + a.pid;
+    p.r.input.id = inputId;
+    p.r.inputLabel.setAttribute('for', inputId);
+    panels[a.pid] = p;
+    updatePanel(p, a);
+    loadLogs(p);
+    return p;
+  }
+
+  function updatePanel(p, a) {
+    var r = p.r, st = stateOf(a);
+    r.name.textContent = a.name || ('PID ' + a.pid);
+    r.path.textContent = a.cwd || 'Working folder unknown';
+    r.path.title = a.cwd || '';
+    r.status.className = 'l-pill' + (st.tone ? ' ' + st.tone : '');
+    r.status.innerHTML = '<span class="l-dot ' + st.tone + '"></span>' + esc(st.label);
+    p.el.classList.toggle('is-waiting', isWaiting(a));
+    p.el.classList.toggle('is-ended', isEnded(a));
+    r.focusBtn.setAttribute('aria-label', 'Focus ' + a.name + ' window');
+    r.focusBtn.title = 'Bring the ' + a.name + ' terminal to the front';
+    r.termBtn.title = a.cwd ? 'Open a terminal in ' + a.cwd : 'Working folder unknown';
+    r.termBtn.disabled = !a.cwd;
+    r.exitBtn.title = 'End this Claude session (PID ' + a.pid + ')';
+    r.exitBtn.disabled = isEnded(a);
+    r.focusBtn.disabled = isEnded(a);
+
+    var pct = contextPct(a);
+    r.ctxBar.className = 'l-progress ' + (pct >= 85 ? 'bad' : 'claude');
+    r.ctxBar.firstChild.style.width = pct + '%';
+    r.ctxBar.setAttribute('role', 'img');
+    r.ctxBar.setAttribute('aria-label', 'Context ' + pct + ' percent used');
+    r.ctxVal.textContent = pct + '%';
+    r.ctxVal.title = L.fmt.tokens(a.contextUsed) + ' of ' + L.fmt.tokens(a.contextMax) + ' tokens';
+
+    renderCost(p, a);
+
+    var w = a.attentionState;
+    var waitText = w === 'waiting_permission' ? 'Waiting for your approval' : (w === 'waiting_input' || w === 'inactive') ? 'Waiting for your reply' : '';
+    r.wait.hidden = !waitText || !p.loaded;
+    r.wait.className = 'l-pill ct-wait' + (isWaiting(a) ? ' warn' : '');
+    r.wait.textContent = waitText;
+
+    r.input.placeholder = isEnded(a) ? 'Session ended' : 'Reply to ' + a.name + '…';
+    r.inputLabel.textContent = 'Message ' + a.name;
+    r.input.disabled = isEnded(a);
+    r.send.disabled = isEnded(a);
+  }
+
+  function renderCost(p, a) {
+    var r = p.r, u = usageFor(a);
+    if (usageSessions === 'unavailable' || usageSessions === 'error' || !u) {
+      r.cost.textContent = '—';
+      r.costSub.textContent = usageSessions === null ? 'Loading cost…' :
+        usageSessions === 'unavailable' ? 'Cost tracking not available yet' :
+        usageSessions === 'error' ? 'Could not load cost' :
+        'No cost recorded for this session yet' + (a.tokens ? ' · ' + L.fmt.tokens(a.tokens) + ' tokens' : '');
+      r.est.hidden = true;
+      r.models.innerHTML = '';
+      r.models.hidden = true;
+      return;
+    }
+    var models = Array.isArray(u.models) ? u.models : [];
+    var tokens = models.reduce(function (s, m) { return s + (m.input || 0) + (m.output || 0) + (m.cacheWrite || 0) + (m.cacheRead || 0); }, 0) || a.tokens || 0;
+    var dur = u.durationMs || (a.started ? Date.now() - Date.parse(a.started) : null);
+    r.cost.textContent = L.fmt.usd(u.costUsd || 0);
+    r.costSub.textContent = [dur ? L.fmt.duration(dur) : null, tokens ? L.fmt.tokens(tokens) + ' tokens' : null].filter(Boolean).join(' · ');
+    r.est.hidden = !u.estimated;
+    r.models.hidden = !models.length;
+    if (!models.length) { r.models.innerHTML = ''; return; }
+    r.models.innerHTML =
+      '<div class="ct-mrow ct-mhead" role="row"><span role="columnheader">Model</span><span role="columnheader">Input</span><span role="columnheader">Output</span><span role="columnheader">Cache write</span><span role="columnheader">Cache read</span><span role="columnheader">Cost</span></div>' +
+      models.map(function (m) {
+        return '<div class="ct-mrow" role="row"><span role="cell" title="' + esc(m.model) + '">' + esc(prettyModel(m.model)) + '</span>' +
+          '<span role="cell">' + L.fmt.tokens(m.input || 0) + '</span><span role="cell">' + L.fmt.tokens(m.output || 0) + '</span>' +
+          '<span role="cell">' + L.fmt.tokens(m.cacheWrite || 0) + '</span><span role="cell">' + L.fmt.tokens(m.cacheRead || 0) + '</span>' +
+          '<span role="cell"><b>' + L.fmt.usd(m.costUsd || 0) + '</b></span></div>';
+      }).join('');
+  }
+
+  function atBottom(el) { return el.scrollTop + el.clientHeight >= el.scrollHeight - 40; }
+
+  function renderEntries(p) {
+    var a = byPid[p.pid] || {};
+    if (!p.entries.length) {
+      p.r.list.innerHTML = '<div class="ct-msgs-empty">No messages yet.</div>';
+    } else {
+      p.r.list.innerHTML = p.entries.map(function (e) { return entryHtml(e, p.view, a.cwd); }).join('');
+    }
+    p.el.classList.toggle('is-cli', p.view === 'cli');
+    p.r.msgs.scrollTop = p.r.msgs.scrollHeight;
+  }
+
+  function loadLogs(p) {
+    return L.api('/api/claude/agents/' + p.pid + '/logs', { silent: true }).then(function (data) {
+      if (!panels[p.pid]) return;
+      p.entries = Array.isArray(data) ? data.slice(-MAX_ENTRIES) : [];
+      p.loaded = true;
+      renderEntries(p);
+      if (byPid[p.pid]) updatePanel(p, byPid[p.pid]);
+    }).catch(function (err) {
+      if (!panels[p.pid]) return;
+      p.r.list.innerHTML = '<div class="ct-msgs-empty">Could not load the conversation (' + esc(err.message) + '). <button type="button" class="l-btn sm" data-act="reload-logs">Retry</button></div>';
+    });
+  }
+
+  function appendEntry(p, entry) {
+    if (!p.loaded) return; // the initial load will include it
+    var stick = atBottom(p.r.msgs);
+    if (!p.entries.length) p.r.list.innerHTML = '';
+    p.entries.push(entry);
+    var a = byPid[p.pid] || {};
+    p.r.list.insertAdjacentHTML('beforeend', entryHtml(entry, p.view, a.cwd));
+    while (p.entries.length > MAX_ENTRIES) {
+      p.entries.shift();
+      if (p.r.list.firstElementChild) p.r.list.removeChild(p.r.list.firstElementChild);
+    }
+    if (stick) p.r.msgs.scrollTop = p.r.msgs.scrollHeight;
+  }
+
+  /* ---------- Data ---------- */
+  function onAgents(data) {
+    var list = Array.isArray(data) ? data : (data && Array.isArray(data.agents) ? data.agents : null);
+    if (!list) return;
+    list = list.filter(isRealAgent);
+    var firstLoad = knownPids === null;
+    var prevKnown = knownPids || {};
+    agents = list.slice().sort(function (a, b) {
+      var ea = isEnded(a) ? 1 : 0, eb = isEnded(b) ? 1 : 0;
+      if (ea !== eb) return ea - eb;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+    byPid = {};
+    knownPids = {};
+    agents.forEach(function (a) { byPid[a.pid] = a; knownPids[a.pid] = true; });
+
+    var before = selected.join(',');
+    selected = selected.filter(function (pid) { return byPid[pid]; });
+    if (firstLoad) {
+      if (!selected.length) {
+        selected = agents.filter(function (a) { return !isEnded(a); })
+          .sort(function (a, b) { return Date.parse(b.lastActivity || 0) - Date.parse(a.lastActivity || 0); })
+          .slice(0, MAX_AUTO_PANELS).map(function (a) { return a.pid; });
+      }
+    } else {
+      // Newly started sessions open as panels automatically
+      agents.forEach(function (a) {
+        if (!prevKnown[a.pid] && !isEnded(a) && selected.indexOf(a.pid) < 0 && selected.length < 6) selected.push(a.pid);
+      });
+    }
+    if (selected.join(',') !== before) saveSelection();
+
+    L.tabs.setBadge('claude', agents.filter(function (a) { return !isEnded(a) && isWaiting(a); }).length);
+    if (!root) return;
+    renderKpis();
+    renderChips();
+    syncPanels();
+  }
+
+  function onLogLine(data) {
+    if (!data || !data.pid || !data.line) return;
+    var p = panels[data.pid];
+    if (!p) return;
+    var entry = parseLogLine(data.line);
+    if (entry) appendEntry(p, entry);
+  }
+
+  function loadAgents() {
+    return L.api('/api/claude/agents', { silent: true }).then(onAgents).catch(function (err) {
+      if (knownPids === null && els.panels) {
+        els.panels.innerHTML = '<div class="ct-panels-empty"><div class="l-card l-empty"><h3>Could not reach the session monitor</h3><p>' + esc(err.message) + '</p><button type="button" class="l-btn" data-act="retry-agents">Try again</button></div></div>';
+      }
+    });
+  }
+
+  function unavailable(err) { return err && (err.status === 404 || err.status === 501); }
+
+  function loadUsageSessions() {
+    return L.api('/api/usage/claude/sessions', { silent: true }).then(function (d) {
+      usageSessions = Array.isArray(d && d.sessions) ? d.sessions : [];
+    }).catch(function (err) {
+      usageSessions = unavailable(err) ? 'unavailable' : (Array.isArray(usageSessions) ? usageSessions : 'error');
+    }).then(function () {
+      Object.keys(panels).forEach(function (k) { if (byPid[k]) renderCost(panels[k], byPid[k]); });
+      renderChips();
+    });
+  }
+
+  function loadPlan() {
+    return L.api('/api/usage', { silent: true }).then(function (d) {
+      plan = (d && d.claude) || {};
+    }).catch(function (err) {
+      plan = unavailable(err) ? 'unavailable' : (plan && plan !== 'unavailable' ? plan : 'unavailable');
+    }).then(renderKpis);
+  }
+
+  function fetchSummary(r) {
+    return L.api('/api/usage/claude/summary?range=' + encodeURIComponent(r), { silent: true });
+  }
+  function loadSummaries() {
+    var jobs = [fetchSummary('today').then(function (d) { summaryToday = d || {}; if (range === 'today') summaryRange = summaryToday; })
+      .catch(function (err) { summaryToday = unavailable(err) ? 'unavailable' : 'error'; if (range === 'today') summaryRange = summaryToday; })];
+    if (range !== 'today') {
+      var want = range;
+      jobs.push(fetchSummary(want).then(function (d) { if (range === want) summaryRange = d || {}; })
+        .catch(function (err) { if (range === want) summaryRange = unavailable(err) ? 'unavailable' : 'error'; }));
+    }
+    return Promise.all(jobs).then(function () { renderKpis(); renderCosts(); });
+  }
+
+  function setRangeButtons() {
+    if (!els.range) return;
+    els.range.querySelectorAll('[data-range]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-range') === range)); });
+  }
+
+  function barList(items, labelKey, colorFn) {
+    var max = items.reduce(function (m, it) { return Math.max(m, it.costUsd || 0); }, 0) || 1;
+    return '<div class="l-barlist">' + items.map(function (it, i) {
+      var w = Math.max(1, Math.round(((it.costUsd || 0) / max) * 100));
+      var label = labelKey === 'model' ? prettyModel(it.model) : (it.project || 'Other');
+      return '<div class="l-barlist-row"><span class="ct-bar-label" title="' + esc(labelKey === 'model' ? it.model : it.project) + '">' + esc(label) + '</span>' +
+        '<span class="l-progress" role="img" aria-label="' + esc(label + ' ' + L.fmt.usd(it.costUsd || 0)) + '"><span class="' + colorFn(i) + '" style="width:' + w + '%"></span></span>' +
+        '<span>' + esc(L.fmt.usd(it.costUsd || 0)) + '</span></div>';
+    }).join('') + '</div>';
+  }
+  var MODEL_COLORS = ['ct-c-purple', 'ct-c-blue', 'ct-c-teal', 'ct-c-gold', 'ct-c-green', 'ct-c-slate'];
+  function renderCosts() {
+    if (!els.byProject) return;
+    var rLabel = (RANGES.filter(function (x) { return x.id === range; })[0] || RANGES[0]).label.toLowerCase();
+    els.projSub.textContent = rLabel + ' · API-equivalent';
+    els.modelSub.textContent = rLabel + ' · input, output and cache';
+    var s = summaryRange;
+    if (s === null) {
+      var skel = '<div class="l-barlist">' + [80, 60, 40].map(function (w) { return '<div class="l-skeleton" style="height:16px;width:' + w + '%"></div>'; }).join('') + '</div>';
+      els.byProject.innerHTML = skel; els.byModel.innerHTML = skel;
+      return;
+    }
+    if (s === 'unavailable' || s === 'error') {
+      var msg = s === 'unavailable' ? '<div class="l-empty ct-cost-empty"><h3>Cost tracking not available yet</h3><p>Costs appear once usage telemetry is connected.</p></div>'
+        : '<div class="l-empty ct-cost-empty"><h3>Could not load costs</h3><button type="button" class="l-btn sm" data-act="retry-costs">Try again</button></div>';
+      els.byProject.innerHTML = msg; els.byModel.innerHTML = msg;
+      return;
+    }
+    var proj = (s.byProject || []).slice().sort(function (a, b) { return (b.costUsd || 0) - (a.costUsd || 0); });
+    var mods = (s.byModel || []).slice().sort(function (a, b) { return (b.costUsd || 0) - (a.costUsd || 0); });
+    var none = '<div class="l-empty ct-cost-empty"><p>No usage recorded for ' + esc(rLabel) + '.</p></div>';
+    els.byProject.innerHTML = proj.length ? barList(proj.slice(0, 10), 'project', function () { return 'ct-c-claude'; }) : none;
+    els.byModel.innerHTML = mods.length ? barList(mods, 'model', function (i) { return MODEL_COLORS[i % MODEL_COLORS.length]; }) : none;
+  }
+
+  /* ---------- Actions ---------- */
+  function panelPid(el) {
+    var panel = el.closest('.ct-panel');
+    return panel ? Number(panel.getAttribute('data-pid')) : null;
+  }
+
+  function onClick(e) {
+    var b = e.target.closest('[data-act], [data-layout], [data-range]');
+    if (!b || !root.contains(b)) return;
+    if (b.hasAttribute('data-layout')) return setLayout(b.getAttribute('data-layout'));
+    if (b.hasAttribute('data-range')) {
+      range = b.getAttribute('data-range');
+      lsSet('ct-cost-range', range);
+      setRangeButtons();
+      summaryRange = range === 'today' && summaryToday ? summaryToday : null;
+      renderCosts();
+      loadSummaries();
+      return;
+    }
+    var act = b.getAttribute('data-act');
+    var pid = panelPid(b);
+    switch (act) {
+      case 'chip': return toggleSelected(Number(b.getAttribute('data-pid')));
+      case 'refresh':
+        L.busy(b, L.api('/api/claude/refresh', { method: 'POST', errorPrefix: 'Re-scan' }).then(loadAgents));
+        return;
+      case 'retry-agents': return loadAgents();
+      case 'retry-costs': summaryRange = null; renderCosts(); return loadSummaries();
+      case 'new-session': return openNewSession(b);
+      case 'more': {
+        var t = b.previousElementSibling;
+        var collapsed = t.classList.toggle('is-collapsed');
+        b.textContent = collapsed ? 'Show more' : 'Show less';
+        return;
+      }
+      case 'reload-logs': if (panels[pid]) loadLogs(panels[pid]); return;
+      case 'view': return setPanelView(pid, b.getAttribute('data-view'));
+      case 'focus': return focusSession(pid, b);
+      case 'terminal': return openTerminal(pid, b);
+      case 'exit': return exitSession(pid, b);
+    }
+  }
+
+  function onKeydown(e) {
+    // Enter in the input sends; handled by the form submit. Esc clears the draft.
+    if (e.key === 'Escape' && e.target.matches && e.target.matches('.ct-input .l-input') && e.target.value) {
+      e.target.value = '';
+      e.stopPropagation();
+    }
+  }
+
+  function onSubmit(e) {
+    var form = e.target.closest('.ct-input');
+    if (!form) return;
+    e.preventDefault();
+    var pid = panelPid(form);
+    var p = panels[pid];
+    if (!p) return;
+    var text = p.r.input.value.trim();
+    if (!text) return;
+    p.r.send.disabled = true;
+    L.api('/api/claude/agents/' + pid + '/input', { method: 'POST', body: { text: text }, errorPrefix: 'Send failed' })
+      .then(function () {
+        p.r.input.value = '';
+        L.toast('Sent to ' + ((byPid[pid] || {}).name || 'session'), 'ok');
+      })
+      .catch(function () { /* toast shown by Lumina.api; keep the draft */ })
+      .then(function () { p.r.send.disabled = !!(byPid[pid] && isEnded(byPid[pid])); p.r.input.focus(); });
+  }
+
+  function toggleSelected(pid) {
+    var i = selected.indexOf(pid);
+    if (i >= 0) selected.splice(i, 1); else selected.push(pid);
+    saveSelection();
+    renderChips();
+    syncPanels();
+    if (i < 0 && panels[pid]) panels[pid].el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function setPanelView(pid, view) {
+    var p = panels[pid];
+    if (!p || p.view === view) return;
+    p.view = view;
+    p.el.querySelectorAll('[data-act="view"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === view)); });
+    if (p.loaded) renderEntries(p);
+  }
+
+  function focusSession(pid, btn) {
+    var a = byPid[pid];
+    if (!a) return;
+    L.busy(btn, L.api('/api/claude/agents/' + pid + '/focus', { method: 'POST', errorPrefix: 'Focus' }).then(function (r) {
+      if (r && r.ok === false) L.toast('Could not focus ' + a.name + (r.error ? ': ' + r.error : ''), 'warn');
+      else L.toast('Brought ' + a.name + ' to the front', 'ok');
+    }).catch(function () {}));
+  }
+
+  function projectsList() {
+    return L.store.projects().then(function (d) {
+      var list = (d && d.projects) || [];
+      return { kind: 'projects', list: list };
+    }).catch(function () {
+      return L.store.games().then(function (g) {
+        var arr = Array.isArray(g) ? g : ((g && g.games) || []);
+        return { kind: 'games', list: arr };
+      }).catch(function () { return { kind: 'none', list: [] }; });
+    });
+  }
+
+  function openTerminal(pid, btn) {
+    var a = byPid[pid];
+    if (!a || !a.cwd) return L.toast('This session has no known working folder', 'warn');
+    var cwd = normPath(a.cwd);
+    var job = projectsList().then(function (res) {
+      if (res.kind === 'projects') {
+        var proj = res.list.filter(function (pr) { return pr.path && normPath(pr.path) === cwd; })[0];
+        if (proj) return L.api('/api/projects/' + encodeURIComponent(proj.id) + '/terminal', { method: 'POST', body: {}, errorPrefix: 'Terminal' }).then(function () { return 'terminal'; });
+      } else if (res.kind === 'games') {
+        var m = /\\games\\([^\\]+)$/.exec(cwd);
+        if (m) {
+          var game = res.list.filter(function (g) { return String(g.folder || '').toLowerCase() === m[1]; })[0];
+          if (game) return L.api('/api/open-terminal/' + encodeURIComponent(game.folder), { method: 'POST', errorPrefix: 'Terminal' }).then(function () { return 'terminal'; });
         }
-        return null;
-    }
+      }
+      // Not a known project: open the folder itself (paths under Z:\Development only)
+      var dev = 'z:\\development\\';
+      if (cwd.indexOf(dev) !== 0 && cwd !== dev.slice(0, -1)) {
+        L.toast('Can only open folders inside Z:\\Development', 'warn');
+        return 'none';
+      }
+      var rel = a.cwd.replace(/\//g, '\\').slice(dev.length);
+      return L.api('/api/open-terminal-path', { method: 'POST', body: { root: 'development', path: rel }, errorPrefix: 'Terminal' }).then(function () { return 'terminal'; });
+    }).then(function (how) {
+      if (how === 'terminal') L.toast('Terminal opening in ' + a.cwd, 'ok');
+      else if (how === 'folder') L.toast('Opened ' + a.cwd + ' in Explorer', 'info');
+    }).catch(function () {});
+    L.busy(btn, job);
+  }
 
-    function ansiToHtml(str) {
-        var text = String(str || '');
-        var parts = text.split(/\x1b\[([0-9;]*)m/);
-        var html = '', spanDepth = 0, bold = false;
-        for (var i = 0; i < parts.length; i++) {
-            if (i % 2 === 0) {
-                html += escapeHtml(parts[i]);
-            } else {
-                var codes = parts[i] === '' ? [0] : parts[i].split(';').map(Number);
-                var style = parseSGR(codes);
-                if (style === null) {
-                    for (var c = 0; c < spanDepth; c++) html += '</span>';
-                    spanDepth = 0; bold = false;
-                } else if (style.bold !== undefined) {
-                    if (style.bold) { bold = true; html += '<span style="font-weight:bold">'; spanDepth++; }
-                    else { bold = false; if (spanDepth > 0) { html += '</span>'; spanDepth--; } }
-                } else if (style.color) {
-                    html += '<span style="color:' + style.color + (bold ? ';font-weight:bold' : '') + '">'; spanDepth++;
-                }
-            }
-        }
-        for (var j = 0; j < spanDepth; j++) html += '</span>';
-        return html;
-    }
+  function exitSession(pid, btn) {
+    var a = byPid[pid];
+    if (!a) return;
+    L.confirm('End the Claude session in ' + a.name + ' (PID ' + pid + ')? Its terminal process will be killed and any unsent work in it is lost.', { title: 'Exit session?', okLabel: 'Exit session', danger: true })
+      .then(function (ok) {
+        if (!ok) return;
+        L.busy(btn, L.api('/api/claude/agents/' + pid + '/kill', { method: 'POST', errorPrefix: 'Exit' }).then(function (r) {
+          if (r && r.ok === false) { L.toast('Could not end ' + a.name + (r.error ? ': ' + r.error : ''), 'bad'); return; }
+          L.toast('Ended ' + a.name, 'ok');
+          var i = selected.indexOf(pid);
+          if (i >= 0) { selected.splice(i, 1); saveSelection(); }
+          return loadAgents();
+        }).catch(function () {}));
+      });
+  }
 
-    function renderAnsiText(str) {
-        if (String(str || '').indexOf('\x1b') < 0) return escapeHtml(str);
-        return ansiToHtml(str);
-    }
-
-    function formatTokens(n) {
-        if (!n) return '0';
-        if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
-        if (n >= 1000) return Math.round(n / 1000) + 'K';
-        return String(n);
-    }
-
-    function formatTime(iso) {
-        if (!iso) return '--';
-        var d = new Date(iso);
-        var h = d.getHours(), m = d.getMinutes();
-        var ampm = h >= 12 ? 'PM' : 'AM';
-        h = h % 12 || 12;
-        return h + ':' + (m < 10 ? '0' : '') + m + ' ' + ampm;
-    }
-
-    function attentionColor(state) {
-        var map = { running: '#22c55e', active: '#22c55e', waiting_input: '#f0883e', waiting_permission: '#eab308', inactive: '#8b949e', idle: '#eab308', stalled: '#ef4444', ended: '#6a6450', terminated: '#6a6450', unknown: '#6a6450' };
-        return map[state] || '#6a6450';
-    }
-
-    function attentionLabel(state) {
-        var map = { running: 'Running', active: 'Active', waiting_input: 'Needs Input', waiting_permission: 'Needs Approval', inactive: 'Idle', idle: 'Idle', stalled: 'Stalled', ended: 'Ended', terminated: 'Ended', unknown: 'Unknown' };
-        return map[state] || state || 'Unknown';
-    }
-
-    function contextPercent(a) {
-        if (!a.contextMax) return 0;
-        var used = a.contextUsed || a.tokens || 0;
-        return Math.min(100, Math.round((used / a.contextMax) * 100));
-    }
-
-    function contextBarColor(pct) {
-        if (pct < 50) return '#22c55e';
-        if (pct < 80) return '#d4af37';
-        return '#ef4444';
-    }
-
-    function shortModel(m) {
-        if (!m) return '';
-        if (m.includes('opus')) return 'opus';
-        if (m.includes('sonnet')) return 'sonnet';
-        if (m.includes('haiku')) return 'haiku';
-        return m.split('-').pop();
-    }
-
-    function showToast(msg, type) {
-        var existing = containerEl.querySelector('.ct-toast');
-        if (existing) existing.remove();
-        var toast = document.createElement('div');
-        toast.className = 'ct-toast ct-toast-' + (type || 'info');
-        toast.textContent = msg;
-        containerEl.appendChild(toast);
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () { toast.remove(); }, 3000);
-    }
-
-    function persistGrid() {
-        localStorage.setItem('ct-grid-panels', JSON.stringify(gridPanels));
-        localStorage.setItem('ct-grid-layout', gridLayout);
-    }
-
-    function autoLayout() {
-        var count = gridPanels.length;
-        if (count <= 1) gridLayout = 'full';
-        else if (count === 2) gridLayout = 'split-h';
-        else gridLayout = 'quad';
-    }
-
-    /* ---- Previous attention state for change detection ---- */
-    var prevAttentionStates = {};
-
-    /**
-     * Update the Claude Count tab badge with attention count.
-     * Flash/pulse when states change (session finishes, stalls, needs input).
-     */
-    var acknowledgedPids = {}; /* pid -> true when user has seen the attention state */
-
-    function updateTabBadge() {
-        var attentionStates = ['waiting_input', 'waiting_permission', 'stalled', 'inactive', 'ended'];
-        var tabBtn = document.querySelector('.mode-tab[data-mode="claude"]');
-        if (!tabBtn) return;
-
-        /* If Claude Count tab is active and user has selected a session, mark it acknowledged */
-        var isTabActive = tabBtn.classList.contains('active');
-        if (isTabActive && selectedPid) {
-            acknowledgedPids[selectedPid] = true;
-        }
-
-        /* Count only unacknowledged attention-needing agents */
-        var needsAttention = agents.filter(function (a) {
-            return attentionStates.indexOf(a.attentionState) >= 0 && !acknowledgedPids[a.pid];
+  /* ---------- New session ---------- */
+  var CAT_ORDER = { game: 1, app: 2, tool: 3, device: 4, docs: 5, asset: 6 };
+  function sessionTargets() {
+    return projectsList().then(function (res) {
+      if (res.kind === 'projects') {
+        return res.list.filter(function (p) { return !p.hidden && !p.duplicateOf; }).map(function (p) {
+          return { id: p.id, name: p.name || p.id, sub: p.typeLabel || p.category || '', pinned: !!p.pinned, cat: p.category, kind: 'project' };
+        }).sort(function (a, b) {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          var ca = CAT_ORDER[a.cat] || 9, cb = CAT_ORDER[b.cat] || 9;
+          if (ca !== cb) return ca - cb;
+          return a.name.localeCompare(b.name);
         });
-        var count = needsAttention.length;
+      }
+      var out = [{ id: 'lumina', name: 'Lumina', sub: 'This dashboard', pinned: true, cat: 'app', kind: 'claude' }];
+      res.list.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); }).forEach(function (g) {
+        out.push({ id: g.id, name: g.name || g.id, sub: g.engine || 'Game', pinned: false, cat: 'game', kind: 'claude' });
+      });
+      return out;
+    });
+  }
 
-        /* Clear acknowledgements when agent state changes back to running */
-        for (var ci = 0; ci < agents.length; ci++) {
-            if (agents[ci].attentionState === 'running') {
-                delete acknowledgedPids[agents[ci].pid];
-            }
-        }
-
-        /* Get or create badge element */
-        var badge = tabBtn.querySelector('.ct-tab-badge');
-        if (!badge) {
-            badge = document.createElement('span');
-            badge.className = 'ct-tab-badge';
-            tabBtn.insertBefore(badge, tabBtn.querySelector('.tab-detach'));
-        }
-
-        if (count > 0) {
-            badge.textContent = count;
-            badge.style.display = 'inline-flex';
-        } else {
-            badge.style.display = 'none';
-        }
-
-        /* Detect state changes — flash on new attention events */
-        var changed = false;
-        for (var i = 0; i < agents.length; i++) {
-            var a = agents[i];
-            var prev = prevAttentionStates[a.pid];
-            if (prev && prev !== a.attentionState && attentionStates.indexOf(a.attentionState) >= 0 && !acknowledgedPids[a.pid]) {
-                changed = true;
-            }
-            prevAttentionStates[a.pid] = a.attentionState;
-        }
-
-        if (changed) {
-            badge.classList.remove('ct-badge-flash');
-            void badge.offsetWidth;
-            badge.classList.add('ct-badge-flash');
-            tabBtn.classList.remove('ct-tab-flash');
-            void tabBtn.offsetWidth;
-            tabBtn.classList.add('ct-tab-flash');
-        }
-    }
-
-    /* ============================================================
-       STYLES
-       ============================================================ */
-    function injectStyles() {
-        if (document.getElementById('claude-tab-styles')) return;
-        var s = document.createElement('style');
-        s.id = 'claude-tab-styles';
-        s.textContent = [
-            '#claude-tab-root { display:flex; flex-direction:column; height:100%; font-family:"Segoe UI",Tahoma,Geneva,Verdana,sans-serif; color:#e0dcd0; background:#111120; }',
-
-            /* Tab badge + flash animations */
-            '.ct-tab-badge { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:#ef4444; color:#fff; font-size:10px; font-weight:700; margin-left:6px; vertical-align:middle; }',
-            '.ct-badge-flash { animation:ct-flash-badge 2s ease-in-out; }',
-            '.ct-tab-flash { animation:ct-flash-tab 2s ease-in-out; }',
-            '@keyframes ct-flash-badge { 0%,100%{transform:scale(1);} 10%{transform:scale(1.4);} 20%{transform:scale(1);} 30%{transform:scale(1.3);} 40%{transform:scale(1);} 50%,70%{opacity:0.3;} 60%,80%{opacity:1;} }',
-            '@keyframes ct-flash-tab { 0%,100%{box-shadow:none;} 10%,30%,50%{box-shadow:0 0 12px rgba(239,68,68,0.6);} 20%,40%{box-shadow:none;} }',
-
-            /* Summary strip */
-            '.ct-summary-strip { display:flex; gap:10px; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.10); flex-shrink:0; }',
-            '.ct-stat-card { flex:1; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); border-radius:6px; padding:8px 12px; display:flex; flex-direction:column; gap:2px; }',
-            '.ct-stat-label { font-size:0.6rem; text-transform:uppercase; letter-spacing:0.08em; color:#6a6450; }',
-            '.ct-stat-value { font-size:1.1rem; font-weight:600; color:#d4af37; }',
-
-            /* Sub-tab bar */
-            '.ct-subtab-bar { display:flex; align-items:center; padding:0 14px; border-bottom:1px solid rgba(255,255,255,0.10); flex-shrink:0; min-height:50px; background:rgba(255,255,255,0.02); }',
-            '.ct-subtab-left { display:flex; }',
-            '.ct-subtab { font-size:0.65rem; font-weight:600; padding:8px 14px; border:none; border-bottom:2px solid transparent; background:none; color:#6a6450; cursor:pointer; text-transform:uppercase; letter-spacing:0.06em; transition:color 0.15s,border-color 0.15s; }',
-            '.ct-subtab:hover { color:#e0dcd0; }',
-            '.ct-subtab.active { color:#d4af37; border-bottom-color:#d4af37; }',
-            '.ct-subtab-right { margin-left:auto; display:flex; gap:4px; align-items:center; }',
-            '.ct-layout-btn { font-size:0.55rem; padding:4px 8px; border:1px solid rgba(255,255,255,0.08); border-radius:3px; background:rgba(255,255,255,0.03); color:#6a6450; cursor:pointer; transition:all 0.15s; }',
-            '.ct-layout-btn:hover { border-color:rgba(212,175,55,0.3); color:#e0dcd0; }',
-            '.ct-layout-btn.active { color:#d4af37; border-color:rgba(212,175,55,0.3); background:rgba(212,175,55,0.08); }',
-
-            /* Body */
-            '.ct-body { flex:1; min-height:0; overflow:hidden; display:flex; }',
-            '.ct-view { display:none; flex:1; overflow:hidden; }',
-            '.ct-view.active { display:flex; flex-direction:column; }',
-
-            /* Session picker */
-            '.ct-picker { padding:6px 10px; border-bottom:1px solid rgba(255,255,255,0.10); flex-shrink:0; display:flex; align-items:center; gap:6px; overflow-x:auto; min-height:50px; background:rgba(255,255,255,0.02); }',
-            '.ct-picker::-webkit-scrollbar { height:3px; }',
-            '.ct-picker::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.2); border-radius:2px; }',
-            '.ct-picker-label { font-size:0.55rem; text-transform:uppercase; letter-spacing:0.06em; color:#6a6450; font-weight:700; white-space:nowrap; }',
-            '.ct-picker-chip { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border:1px solid rgba(255,255,255,0.08); border-radius:14px; font-size:0.6rem; cursor:pointer; white-space:nowrap; transition:all 0.15s; }',
-            '.ct-picker-chip:hover { border-color:rgba(212,175,55,0.4); }',
-            '.ct-picker-chip.in-grid { border-color:#d4af37; background:rgba(212,175,55,0.08); color:#d4af37; }',
-            '.ct-picker-model { font-size:0.5rem; color:#00d4ff; }',
-
-            /* Grid workspace */
-            '.ct-workspace-wrap { flex:1; display:flex; min-height:0; overflow:hidden; }',
-            '.ct-workspace { flex:1; display:grid; gap:6px; padding:6px; min-height:0; overflow:hidden; }',
-            '.ct-workspace.layout-auto { grid-template-columns:repeat(auto-fill,minmax(400px,1fr)); grid-auto-rows:1fr; }',
-            '.ct-workspace.layout-full { grid-template-columns:1fr; grid-template-rows:1fr; }',
-            '.ct-workspace.layout-split-h { grid-template-columns:1fr 1fr; grid-template-rows:1fr; }',
-            '.ct-workspace.layout-split-v { grid-template-columns:1fr; grid-template-rows:1fr 1fr; }',
-            '.ct-workspace.layout-quad { grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; }',
-            '.ct-workspace.layout-triple { grid-template-columns:1fr 1fr 1fr; grid-template-rows:1fr; }',
-
-            /* Workspace panel */
-            '.ct-ws-panel { display:flex; flex-direction:column; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.10); border-radius:6px; overflow:hidden; min-height:0; }',
-            '.ct-ws-panel.selected { border-color:#d4af37; }',
-            '.ct-ws-panel.drag-over-panel { border-color:#388bfd; border-style:dashed; }',
-            '.ct-ws-panel-header { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 10px; border-bottom:1px solid rgba(255,255,255,0.06); background:rgba(255,255,255,0.02); flex-shrink:0; cursor:pointer; }',
-            '.ct-ws-panel-header:hover { background:rgba(255,255,255,0.04); }',
-            '.ct-ws-hrow1 { display:flex; align-items:center; gap:8px; width:100%; }',
-            '.ct-ws-hname { font-size:0.75rem; font-weight:600; }',
-            '.ct-ws-hmodel { font-size:0.5rem; color:#00d4ff; }',
-            '.ct-ws-htokens { font-size:0.5rem; color:#d4af37; }',
-            '.ct-ws-hbar { flex:1; max-width:200px; height:8px; background:rgba(255,255,255,0.06); border-radius:4px; overflow:hidden; }',
-            '.ct-ws-hbar-fill { height:100%; border-radius:4px; transition:width 0.3s; }',
-            '.ct-ws-hpct { font-size:0.5rem; color:#6a6450; }',
-            '.ct-ws-hclose { margin-left:auto; cursor:pointer; color:#6a6450; font-size:0.65rem; padding:2px 6px; border:none; background:none; border-radius:3px; }',
-            '.ct-ws-hclose:hover { color:#ef4444; background:rgba(239,68,68,0.1); }',
-            /* Info row (selected panel only) */
-            '.ct-ws-hinfo { display:flex; align-items:center; gap:12px; width:100%; font-size:0.55rem; color:#6a6450; padding:2px 0; }',
-            '.ct-ws-hinfo-item { display:flex; gap:3px; }',
-            '.ct-ws-hinfo-val { color:#e0dcd0; }',
-            '.ct-ws-hinfo-status { font-weight:600; }',
-            /* Action buttons row (selected panel only) */
-            '.ct-ws-hactions { display:flex; align-items:center; gap:4px; width:100%; padding:2px 0; }',
-            '.ct-ws-action-btn { font-size:0.55rem; padding:3px 10px; border:1px solid rgba(255,255,255,0.08); border-radius:3px; background:rgba(255,255,255,0.03); color:#e0dcd0; cursor:pointer; transition:all 0.15s; }',
-            '.ct-ws-action-btn:hover { border-color:rgba(212,175,55,0.35); background:rgba(212,175,55,0.07); color:#f0c850; }',
-            '.ct-ws-action-btn.primary { border-color:rgba(212,175,55,0.25); color:#d4af37; }',
-            '.ct-ws-action-btn.danger { border-color:rgba(239,68,68,0.25); color:#ef4444; }',
-            '.ct-ws-action-btn.danger:hover { background:rgba(239,68,68,0.1); }',
-
-            /* Panel chat body */
-            '.ct-ws-panel-body { flex:1; overflow-y:auto; padding:6px 8px; display:flex; flex-direction:column; gap:4px; min-height:0; }',
-            '.ct-ws-panel-body::-webkit-scrollbar { width:4px; }',
-            '.ct-ws-panel-body::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.15); border-radius:2px; }',
-
-            /* Chat entries (shared between workspace panels and logs view) */
-            '.ct-chat-entry { border-radius:4px; padding:6px 8px; font-size:0.6rem; line-height:1.45; }',
-            '.ct-chat-entry.user { background:rgba(0,212,255,0.06); border-left:2px solid #00d4ff; }',
-            '.ct-chat-entry.assistant { background:rgba(212,175,55,0.04); border-left:2px solid rgba(212,175,55,0.3); }',
-            '.ct-chat-role { font-size:0.5rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:2px; }',
-            '.ct-chat-role.user { color:#00d4ff; }',
-            '.ct-chat-role.assistant { color:#d4af37; }',
-            '.ct-chat-text { color:#e0dcd0; white-space:pre-wrap; word-break:break-word; max-height:120px; overflow:hidden; }',
-            '.ct-chat-tools { margin-top:3px; }',
-            '.ct-chat-tool { font-size:0.5rem; color:#a78bfa; padding:1px 5px; background:rgba(167,139,250,0.1); border-radius:3px; display:inline-block; margin:1px 3px 1px 0; }',
-            '.ct-chat-time { font-size:0.45rem; color:#6a6450; float:right; }',
-
-            /* Empty workspace */
-            '.ct-ws-empty { display:flex; align-items:center; justify-content:center; height:100%; color:#6a6450; font-size:0.7rem; text-align:center; flex-direction:column; gap:8px; }',
-
-            /* Detail panel (right sidebar) */
-            '.ct-detail-col { width:300px; flex-shrink:0; display:flex; flex-direction:column; overflow-y:auto; padding:12px 14px; border-left:1px solid rgba(255,255,255,0.10); background:rgba(255,255,255,0.03); }',
-            '.ct-detail-col::-webkit-scrollbar { width:4px; }',
-            '.ct-detail-col::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.2); border-radius:2px; }',
-            '.ct-detail-empty { display:flex; align-items:center; justify-content:center; height:100%; color:#6a6450; font-size:0.7rem; text-align:center; }',
-            '.ct-detail-name { font-size:1rem; font-weight:700; color:#e0dcd0; margin-bottom:2px; }',
-            '.ct-detail-model { font-size:0.7rem; color:#00d4ff; margin-bottom:10px; }',
-            '.ct-detail-section { margin-bottom:14px; }',
-            '.ct-detail-section-title { font-size:0.6rem; text-transform:uppercase; letter-spacing:0.08em; color:#6a6450; margin-bottom:6px; }',
-            '.ct-detail-row { display:flex; justify-content:space-between; align-items:center; font-size:0.7rem; padding:3px 0; }',
-            '.ct-detail-row-label { color:#6a6450; }',
-            '.ct-detail-row-value { color:#e0dcd0; font-weight:500; }',
-            '.ct-context-bar-wrap { margin:8px 0 14px 0; }',
-            '.ct-context-bar-label { display:flex; justify-content:space-between; font-size:0.65rem; color:#6a6450; margin-bottom:4px; }',
-            '.ct-context-bar-track { width:100%; height:12px; background:rgba(255,255,255,0.06); border-radius:6px; overflow:hidden; }',
-            '.ct-context-bar-fill { height:100%; border-radius:6px; transition:width 0.3s; }',
-
-            /* CLI view */
-            '.ct-cli-view { flex:1; overflow-y:auto; background:#0c0c0c; padding:8px; font-family:"Cascadia Mono","Consolas","Courier New",monospace; font-size:12px; line-height:1.5; color:#cccccc; }',
-            '.ct-cli-view::-webkit-scrollbar { width:6px; }',
-            '.ct-cli-view::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.15); border-radius:3px; }',
-            '.ct-cli-prompt { color:#22c55e; }',
-            '.ct-cli-assistant { color:#d4af37; }',
-            '.ct-cli-tool { color:#a78bfa; font-style:italic; }',
-            '.ct-cli-separator { color:#333; margin:4px 0; }',
-            '.ct-cli-timestamp { color:#555; font-size:10px; }',
-
-            /* Board view */
-            '.ct-board { display:flex; flex:1; overflow:hidden; }',
-            '.ct-board-main { flex:1; display:flex; flex-direction:column; overflow:hidden; }',
-            '.ct-board-columns { display:flex; flex:1; gap:10px; padding:10px; overflow-x:auto; min-height:0; }',
-            '.ct-board-col { flex:1; min-width:200px; display:flex; flex-direction:column; background:rgba(255,255,255,0.02); border-radius:6px; overflow:hidden; }',
-            '.ct-board-col-header { padding:8px 10px; font-size:0.65rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.06); }',
-            '.ct-board-col-count { font-size:0.55rem; background:rgba(255,255,255,0.06); padding:1px 6px; border-radius:8px; color:#6a6450; font-weight:500; }',
-            '.ct-board-col-body { flex:1; overflow-y:auto; padding:6px; display:flex; flex-direction:column; gap:6px; }',
-            '.ct-board-col-body::-webkit-scrollbar { width:3px; }',
-            '.ct-board-col-body::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.15); border-radius:2px; }',
-            '.ct-task-card { background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); border-radius:5px; padding:8px; cursor:grab; transition:border-color 0.15s; }',
-            '.ct-task-card:hover { border-color:rgba(212,175,55,0.3); }',
-            '.ct-task-card.dragging { opacity:0.5; }',
-            '.ct-task-title { font-size:0.7rem; font-weight:600; color:#e0dcd0; margin-bottom:3px; }',
-            '.ct-task-desc { font-size:0.6rem; color:#6a6450; max-height:30px; overflow:hidden; }',
-            '.ct-task-agent { font-size:0.55rem; color:#a78bfa; margin-top:4px; }',
-            '.ct-board-add-btn { font-size:0.6rem; padding:6px; border:1px dashed rgba(255,255,255,0.1); border-radius:5px; background:none; color:#6a6450; cursor:pointer; text-align:center; margin:4px 6px; }',
-            '.ct-board-add-btn:hover { border-color:rgba(212,175,55,0.3); color:#d4af37; }',
-            '.ct-agents-section { border-top:1px solid rgba(255,255,255,0.06); padding:10px; flex-shrink:0; }',
-            '.ct-agents-section-title { font-size:0.6rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#6a6450; margin-bottom:8px; display:flex; align-items:center; gap:6px; }',
-            '.ct-agents-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:8px; }',
-            '.ct-agent-mini { background:rgba(255,255,255,0.025); border:1px solid rgba(255,255,255,0.06); border-radius:5px; padding:8px; display:flex; align-items:center; gap:8px; font-size:0.65rem; }',
-
-            /* Logs view */
-            '.ct-logs-view { flex:1; display:flex; flex-direction:column; overflow:hidden; }',
-            '.ct-logs-header { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.06); flex-shrink:0; }',
-            '.ct-logs-select { font-size:0.65rem; padding:4px 8px; border:1px solid rgba(255,255,255,0.08); border-radius:4px; background:rgba(255,255,255,0.04); color:#e0dcd0; }',
-            '.ct-logs-body { flex:1; overflow-y:auto; padding:10px 14px; display:flex; flex-direction:column; gap:8px; }',
-            '.ct-logs-body::-webkit-scrollbar { width:4px; }',
-            '.ct-logs-body::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.2); border-radius:2px; }',
-            '.ct-log-entry { border-radius:5px; padding:8px 10px; font-size:0.65rem; line-height:1.5; }',
-            '.ct-log-entry.user { background:rgba(0,212,255,0.06); border-left:3px solid #00d4ff; }',
-            '.ct-log-entry.assistant { background:rgba(212,175,55,0.04); border-left:3px solid rgba(212,175,55,0.3); }',
-            '.ct-log-role { font-size:0.55rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:4px; }',
-            '.ct-log-role.user { color:#00d4ff; }',
-            '.ct-log-role.assistant { color:#d4af37; }',
-            '.ct-log-text { color:#e0dcd0; white-space:pre-wrap; word-break:break-word; }',
-            '.ct-log-tools { margin-top:6px; }',
-            '.ct-log-tool { font-size:0.55rem; color:#a78bfa; padding:2px 6px; background:rgba(167,139,250,0.1); border-radius:3px; display:inline-block; margin:2px 4px 2px 0; }',
-            '.ct-log-time { font-size:0.5rem; color:#6a6450; float:right; }',
-            '.ct-log-empty { text-align:center; color:#6a6450; padding:40px; font-size:0.7rem; }',
-
-            /* Status dot */
-            '.ct-status-dot { width:6px; height:6px; border-radius:50%; display:inline-block; }',
-            '.ct-status-dot.pulse { animation:ct-pulse 1.5s infinite; }',
-            '@keyframes ct-pulse { 0%,100%{opacity:1;} 50%{opacity:0.3;} }',
-
-            /* Toast, Confirm, Modal */
-            '.ct-toast { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); padding:8px 16px; border-radius:6px; font-size:0.65rem; font-weight:600; z-index:100; animation:ct-toast-in 0.2s; }',
-            '.ct-toast-info { background:rgba(212,175,55,0.9); color:#000; }',
-            '.ct-toast-error { background:rgba(239,68,68,0.9); color:#fff; }',
-            '.ct-toast-success { background:rgba(34,197,94,0.9); color:#000; }',
-            '@keyframes ct-toast-in { from{opacity:0;transform:translateX(-50%) translateY(10px);} to{opacity:1;transform:translateX(-50%) translateY(0);} }',
-            '.ct-confirm { position:absolute; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:200; }',
-            '.ct-confirm-box { background:#1a1f2e; border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:20px; max-width:320px; text-align:center; }',
-            '.ct-confirm-msg { font-size:0.75rem; margin-bottom:14px; }',
-            '.ct-confirm-btns { display:flex; gap:8px; justify-content:center; }',
-            '.ct-modal { position:absolute; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:200; }',
-            '.ct-modal-box { background:#1a1f2e; border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:20px; min-width:300px; }',
-            '.ct-modal-title { font-size:0.8rem; font-weight:700; margin-bottom:12px; }',
-            '.ct-modal-field { margin-bottom:10px; }',
-            '.ct-modal-field label { display:block; font-size:0.6rem; color:#6a6450; margin-bottom:4px; text-transform:uppercase; }',
-            '.ct-modal-field input,.ct-modal-field textarea,.ct-modal-field select { width:100%; padding:6px 8px; border:1px solid rgba(255,255,255,0.08); border-radius:4px; background:rgba(255,255,255,0.04); color:#e0dcd0; font-size:0.7rem; font-family:inherit; }',
-            '.ct-modal-field textarea { resize:vertical; min-height:60px; }',
-            '.ct-modal-btns { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }',
-
-            /* Ctrl button */
-            '.ct-ctrl-btn { font-size:0.6rem; font-weight:600; padding:5px 12px; border:1px solid rgba(255,255,255,0.08); border-radius:4px; background:rgba(255,255,255,0.04); color:#e0dcd0; cursor:pointer; transition:all 0.15s; }',
-            '.ct-ctrl-btn:hover { border-color:rgba(212,175,55,0.4); background:rgba(212,175,55,0.08); }',
-            '.ct-ctrl-btn.primary { border-color:rgba(212,175,55,0.3); color:#d4af37; }',
-            '.ct-ctrl-btn.danger { border-color:rgba(239,68,68,0.3); color:#ef4444; }',
-            '.ct-ctrl-btn.danger:hover { background:rgba(239,68,68,0.1); }',
-        ].join('\n');
-        document.head.appendChild(s);
-    }
-
-    /* ============================================================
-       RENDER — Summary Strip
-       ============================================================ */
-    function renderSummaryStrip() {
-        var active = agents.filter(function (a) { return a.status === 'active'; }).length;
-        var totalTokens = agents.reduce(function (s, a) { return s + (a.tokens || 0); }, 0);
-        var pending = agents.filter(function (a) { return a.attentionState === 'waiting_input' || a.attentionState === 'waiting_permission'; }).length;
-        var today = new Date().toDateString();
-        var completed = agents.filter(function (a) { return a.status === 'terminated' && a.terminatedAt && new Date(a.terminatedAt).toDateString() === today; }).length;
-
-        return '<div class="ct-summary-strip">' +
-            '<div class="ct-stat-card"><span class="ct-stat-label">Active Sessions</span><span class="ct-stat-value">' + active + '</span></div>' +
-            '<div class="ct-stat-card"><span class="ct-stat-label">Total Tokens</span><span class="ct-stat-value">' + formatTokens(totalTokens) + '</span></div>' +
-            '<div class="ct-stat-card"><span class="ct-stat-label">Pending Input</span><span class="ct-stat-value">' + pending + '</span></div>' +
-            '<div class="ct-stat-card"><span class="ct-stat-label">Completed Today</span><span class="ct-stat-value">' + completed + '</span></div>' +
-            '</div>';
-    }
-
-    /* ============================================================
-       RENDER — Sub-tab bar with layout presets and action buttons
-       ============================================================ */
-    function renderSubtabBar() {
-        var tabs = [
-            { key: 'sessions', label: 'Sessions' },
-        ];
-        var html = '<div class="ct-subtab-bar"><div class="ct-subtab-left">';
-        for (var i = 0; i < tabs.length; i++) {
-            html += '<button class="ct-subtab' + (viewMode === tabs[i].key ? ' active' : '') + '" data-view="' + tabs[i].key + '">' + tabs[i].label + '</button>';
-        }
-        if (viewMode === 'sessions') {
-            /* Controls right after tabs */
-            html += '<span style="width:1px;height:16px;background:rgba(255,255,255,0.1);margin:0 8px;"></span>';
-            html += '<button class="ct-ctrl-btn primary" id="ct-refresh-all" style="font-size:0.55rem;padding:3px 10px;">Refresh</button>';
-            html += '<span style="width:1px;height:16px;background:rgba(255,255,255,0.1);margin:0 6px;"></span>';
-            html += '<button class="ct-layout-btn' + (sessionPickerOpen ? ' active' : '') + '" id="ct-toggle-picker" title="Toggle session picker">&#9776;</button>';
-            var presets = [
-                { key: 'auto', label: 'Auto' },
-                { key: 'full', label: '1' },
-                { key: 'split-h', label: '1|1' },
-                { key: 'quad', label: '2x2' },
-                { key: 'triple', label: '3' },
-            ];
-            for (var p = 0; p < presets.length; p++) {
-                html += '<button class="ct-layout-btn' + (gridLayout === presets[p].key ? ' active' : '') + '" data-grid-layout="' + presets[p].key + '" title="' + presets[p].label + ' layout">' + presets[p].label + '</button>';
-            }
-        }
-        html += '</div></div>';
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — Chat entries (shared renderer)
-       ============================================================ */
-    function renderChatEntries(entries, maxEntries) {
-        var show = entries.slice(-(maxEntries || 50));
-        var html = '';
-        for (var i = 0; i < show.length; i++) {
-            var e = show[i];
-            html += '<div class="ct-chat-entry ' + e.type + '">';
-            html += '<span class="ct-chat-role ' + e.type + '">' + e.type.toUpperCase() + '</span>';
-            if (e.timestamp) html += '<span class="ct-chat-time">' + formatTime(e.timestamp) + '</span>';
-            if (e.text) html += '<div class="ct-chat-text">' + renderAnsiText(e.text) + '</div>';
-            if (e.tools && e.tools.length > 0) {
-                html += '<div class="ct-chat-tools">';
-                for (var k = 0; k < e.tools.length; k++) {
-                    var toolName = typeof e.tools[k] === 'string' ? e.tools[k] : (e.tools[k].name || 'unknown');
-                    html += '<span class="ct-chat-tool">' + escapeHtml(toolName) + '</span>';
-                }
-                html += '</div>';
-            }
-            html += '</div>';
-        }
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — CLI View (terminal-style)
-       ============================================================ */
-    function renderCliEntries(entries) {
-        var show = entries.slice(-100);
-        var html = '';
-        for (var i = 0; i < show.length; i++) {
-            var e = show[i];
-            if (e.type === 'user') {
-                html += '<div style="margin:6px 0 2px;"><span class="ct-cli-timestamp">' + formatTime(e.timestamp) + '</span></div>';
-                html += '<span class="ct-cli-prompt">&gt; </span>' + renderAnsiText(e.text) + '\n';
-            } else if (e.type === 'assistant') {
-                html += '<div style="margin:6px 0 2px;"><span class="ct-cli-timestamp">' + formatTime(e.timestamp) + '</span></div>';
-                if (e.tools && e.tools.length > 0) {
-                    for (var t = 0; t < e.tools.length; t++) {
-                        var tn = typeof e.tools[t] === 'string' ? e.tools[t] : (e.tools[t].name || 'unknown');
-                        html += '<span class="ct-cli-tool">  ' + escapeHtml(tn) + '</span>\n';
-                    }
-                }
-                if (e.text) {
-                    html += '<span class="ct-cli-assistant">' + renderAnsiText(e.text) + '</span>\n';
-                }
-                html += '<div class="ct-cli-separator">────────────────────────────────</div>';
-            }
-        }
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — Session Picker (horizontal chip bar)
-       ============================================================ */
-    function renderSessionPicker() {
-        if (!sessionPickerOpen) return '';
-        var html = '<div class="ct-picker">';
-        html += '<span class="ct-picker-label">Add:</span>';
-        for (var i = 0; i < agents.length; i++) {
-            var a = agents[i];
-            var inGrid = gridPanels.indexOf(a.pid) >= 0;
-            var sc = attentionColor(a.attentionState || a.status);
-            html += '<div class="ct-picker-chip' + (inGrid ? ' in-grid' : '') + '" data-picker-pid="' + a.pid + '">';
-            html += '<span class="ct-status-dot" style="background:' + sc + '"></span>';
-            html += '<span>' + escapeHtml(a.name || 'PID ' + a.pid) + '</span>';
-            if (a.model) html += '<span class="ct-picker-model">' + shortModel(a.model) + '</span>';
-            html += '</div>';
-        }
-        if (agents.length === 0) html += '<span style="font-size:0.6rem;color:#6a6450;">No agents detected</span>';
-        html += '</div>';
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — Workspace Panel (single session with chat log)
-       ============================================================ */
-    function renderWorkspacePanel(a) {
-        var pct = contextPercent(a);
-        var sc = attentionColor(a.attentionState || a.status);
-        var isSelected = a.pid === selectedPid;
-        var isAttention = a.attentionState === 'waiting_input' || a.attentionState === 'waiting_permission';
-
-        var html = '<div class="ct-ws-panel' + (isSelected ? ' selected' : '') + '" data-ws-pid="' + a.pid + '">';
-
-        /* Header — draggable, clickable to select */
-        html += '<div class="ct-ws-panel-header" draggable="true" data-ws-select="' + a.pid + '" data-drag-pid="' + a.pid + '">';
-
-        /* Row 1: name, model, tokens, context bar, close */
-        html += '<div class="ct-ws-hrow1">';
-        html += '<span class="ct-status-dot' + (isAttention ? ' pulse' : '') + '" style="background:' + sc + '"></span>';
-        html += '<span class="ct-ws-hname">' + escapeHtml(a.name || 'Unknown') + '</span>';
-        if (a.model) html += '<span class="ct-ws-hmodel">' + shortModel(a.model) + '</span>';
-        html += '<span class="ct-ws-htokens">' + formatTokens(a.contextUsed || a.tokens) + '</span>';
-        html += '<div class="ct-ws-hbar"><div class="ct-ws-hbar-fill" style="width:' + pct + '%;background:' + contextBarColor(pct) + '"></div></div>';
-        html += '<span class="ct-ws-hpct">' + pct + '%</span>';
-        html += '<button class="ct-ws-hclose" data-ws-close="' + a.pid + '" title="Remove panel">&times;</button>';
-        html += '</div>';
-
-        /* Row 2: action buttons (always visible) */
-        html += '<div class="ct-ws-hactions">';
-        html += '<button class="ct-ws-action-btn primary" data-action="focus" title="Bring terminal window to foreground">Focus</button>';
-        var isCli = panelViewMode[a.pid] === 'cli';
-        html += '<button class="ct-ws-action-btn' + (isCli ? ' primary' : '') + '" data-action="toggle-cli" title="Toggle CLI terminal view">CLI View</button>';
-        html += '<button class="ct-ws-action-btn" data-action="terminal" title="Open cmd in working directory">Terminal</button>';
-        html += '<button class="ct-ws-action-btn" data-action="refresh" title="Force re-scan agents">Refresh</button>';
-        html += '<button class="ct-ws-action-btn danger" data-action="exit" title="Kill this Claude process">Exit</button>';
-        html += '</div>';
-
-        html += '</div>'; /* end header */
-
-        /* Body — Chat view or CLI view */
-        var isCli = panelViewMode[a.pid] === 'cli';
-        var logs = panelLogs[a.pid];
-        if (isCli) {
-            html += '<div class="ct-cli-view" data-panel-pid="' + a.pid + '">';
-            if (logs && logs.length > 0) {
-                html += renderCliEntries(logs);
-            } else {
-                html += '<span style="color:#555;">Waiting for conversation data...</span>';
-            }
-            html += '</div>';
-        } else {
-            html += '<div class="ct-ws-panel-body" data-panel-pid="' + a.pid + '">';
-            if (logs && logs.length > 0) {
-                html += renderChatEntries(logs, 100);
-            } else {
-                html += '<div style="text-align:center;color:#6a6450;padding:20px;font-size:0.6rem;">Loading conversation...</div>';
-            }
-            html += '</div>';
-        }
-
-        html += '</div>';
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — Sessions View (Grid Workspace)
-       ============================================================ */
-    function renderSessionsView() {
-        var html = '<div class="ct-view active" id="ct-view-sessions">';
-
-        /* Session picker */
-        html += renderSessionPicker();
-
-        /* Workspace + Detail panel */
-        html += '<div class="ct-workspace-wrap">';
-
-        html += '<div class="ct-workspace layout-' + gridLayout + '">';
-        var validPanels = gridPanels.filter(function (pid) {
-            return agents.some(function (a) { return a.pid === pid; });
+  function launchTarget(t, btn) {
+    var job;
+    if (t.kind === 'project') {
+      job = L.api('/api/projects/' + encodeURIComponent(t.id) + '/claude', { method: 'POST', body: {}, silent: true })
+        .then(function () { L.toast('Claude is opening in ' + t.name, 'ok'); })
+        .catch(function (err) {
+          if (t.cat === 'game' && err.status === 404) return L.launch.claude(t.id);
+          L.toast('Claude: ' + err.message, 'bad');
         });
-        if (validPanels.length === 0) {
-            html += '<div class="ct-ws-empty"><div style="font-size:1.2rem;opacity:0.3;">&#9670;</div><div>Click sessions in the picker above to add them here</div></div>';
-        } else {
-            for (var i = 0; i < validPanels.length; i++) {
-                var a = agents.find(function (x) { return x.pid === validPanels[i]; });
-                if (a) html += renderWorkspacePanel(a);
-            }
-        }
-        html += '</div>';
-
-        /* Detail panel (right sidebar) */
-        html += renderDetailPanel();
-
-        html += '</div>'; /* workspace-wrap */
-        html += '</div>';
-        return html;
+    } else {
+      job = L.launch.claude(t.id).catch(function () {});
     }
+    return L.busy(btn, job);
+  }
 
-    /* ============================================================
-       RENDER — Detail Panel (right sidebar)
-       ============================================================ */
-    function renderDetailPanel() {
-        var html = '<div class="ct-detail-col">';
-        if (!selectedPid) {
-            html += '<div class="ct-detail-empty">Select a session to view details</div></div>';
-            return html;
-        }
-        var a = agents.find(function (x) { return x.pid === selectedPid; });
-        if (!a) {
-            html += '<div class="ct-detail-empty">Session not found</div></div>';
-            return html;
-        }
+  function catIcon(t) { return t.pinned ? 'pin' : t.cat === 'game' ? 'gamepad' : t.cat === 'device' ? 'phone' : t.cat === 'docs' ? 'edit' : 'code'; }
 
-        var sc = attentionColor(a.attentionState || a.status);
-        var pct = contextPercent(a);
-        var barColor = contextBarColor(pct);
+  function openNewSession(btn) {
+    L.busy(btn, sessionTargets().then(function (targets) {
+      if (!targets.length) { L.toast('No projects found', 'warn'); return; }
+      if (targets.length <= 10) {
+        L.menu(btn, targets.map(function (t) {
+          return { label: t.name, icon: catIcon(t), onClick: function () { launchTarget(t, btn); } };
+        }));
+        return;
+      }
+      openPicker(targets, btn);
+    }));
+  }
 
-        html += '<div class="ct-detail-name">' + escapeHtml(a.name) + '</div>';
-        html += '<div class="ct-detail-model">' + escapeHtml(a.model || 'unknown') + '</div>';
-
-        /* Token usage */
-        html += '<div class="ct-detail-section"><div class="ct-detail-section-title">Token Usage</div>';
-        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Context</span><span class="ct-detail-row-value" style="color:#d4af37">' + formatTokens(a.contextUsed || a.tokens) + '</span></div>';
-        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Window</span><span class="ct-detail-row-value">' + formatTokens(a.contextMax) + '</span></div>';
-        html += '</div>';
-
-        /* Context bar — LARGE */
-        html += '<div class="ct-context-bar-wrap"><div class="ct-context-bar-label"><span>Context</span><span>' + pct + '%</span></div>';
-        html += '<div class="ct-context-bar-track"><div class="ct-context-bar-fill" style="width:' + pct + '%;background:' + barColor + '"></div></div></div>';
-
-        /* Session info */
-        html += '<div class="ct-detail-section"><div class="ct-detail-section-title">Session Info</div>';
-        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Status</span><span class="ct-detail-row-value" style="color:' + sc + '">' + attentionLabel(a.attentionState || a.status) + '</span></div>';
-        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">PID</span><span class="ct-detail-row-value">' + a.pid + '</span></div>';
-        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Started</span><span class="ct-detail-row-value">' + formatTime(a.started) + '</span></div>';
-        html += '<div class="ct-detail-row"><span class="ct-detail-row-label">Last Activity</span><span class="ct-detail-row-value">' + formatTime(a.lastActivity) + '</span></div>';
-        html += '</div>';
-
-        if (a.cwd) {
-            html += '<div class="ct-detail-section"><div class="ct-detail-section-title">Working Directory</div>';
-            html += '<div style="font-size:0.65rem;color:#6a6450;word-break:break-all;">' + escapeHtml(a.cwd) + '</div></div>';
-        }
-
-        html += '</div>';
-        return html;
+  function openPicker(targets, btn) {
+    var body = document.createElement('div');
+    body.className = 'ct-picker';
+    body.innerHTML =
+      '<label class="l-search ct-picker-search">' + L.icon('search', 16) + '<span class="l-sr">Search projects</span><input type="search" placeholder="Search projects…" autofocus></label>' +
+      '<div class="ct-picker-list" role="listbox" aria-label="Projects"></div>';
+    var input = body.querySelector('input');
+    var list = body.querySelector('.ct-picker-list');
+    var modal;
+    function draw() {
+      var q = input.value.trim().toLowerCase();
+      var hits = targets.filter(function (t) { return !q || t.name.toLowerCase().indexOf(q) >= 0 || String(t.id).toLowerCase().indexOf(q) >= 0; });
+      var lastGroup = null;
+      list.innerHTML = hits.length ? hits.map(function (t, i) {
+        var g = t.pinned ? 'Pinned' : t.cat === 'game' ? 'Games' : t.cat === 'app' ? 'Apps' : 'Other';
+        var head = g !== lastGroup ? '<div class="l-label ct-picker-group">' + g + '</div>' : '';
+        lastGroup = g;
+        return head + '<button type="button" class="ct-picker-item" role="option" data-i="' + targets.indexOf(t) + '"' + (i === 0 ? ' data-first' : '') + '>' +
+          L.icon(catIcon(t), 16) + '<span class="ct-picker-name">' + esc(t.name) + '</span><span class="ct-picker-sub">' + esc(t.sub) + '</span></button>';
+      }).join('') : '<div class="l-empty"><p>No project matches “' + esc(input.value) + '”.</p></div>';
     }
+    input.addEventListener('input', draw);
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { var f = list.querySelector('[data-first]'); if (f) f.click(); }
+      if (e.key === 'ArrowDown') { var n = list.querySelector('.ct-picker-item'); if (n) { e.preventDefault(); n.focus(); } }
+    });
+    list.addEventListener('keydown', function (e) {
+      var items = Array.prototype.slice.call(list.querySelectorAll('.ct-picker-item'));
+      var i = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' && i < items.length - 1) { e.preventDefault(); items[i + 1].focus(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); if (i > 0) items[i - 1].focus(); else input.focus(); }
+    });
+    list.addEventListener('click', function (e) {
+      var it = e.target.closest('.ct-picker-item');
+      if (!it) return;
+      var t = targets[Number(it.getAttribute('data-i'))];
+      modal.close();
+      launchTarget(t, btn);
+    });
+    draw();
+    modal = L.modal({ title: 'New Claude session', body: body });
+  }
 
-    /* ============================================================
-       RENDER — Board View
-       ============================================================ */
-    function renderBoardView() {
-        var columns = [
-            { key: 'queued', label: 'Queued', color: '#8b949e' },
-            { key: 'in_progress', label: 'In Progress', color: '#f0883e' },
-            { key: 'done', label: 'Done', color: '#3fb950' },
-            { key: 'failed', label: 'Failed', color: '#f85149' },
-        ];
-        var html = '<div class="ct-view" id="ct-view-board"><div class="ct-board"><div class="ct-board-main">';
-        html += '<div class="ct-board-columns">';
-        for (var c = 0; c < columns.length; c++) {
-            var col = columns[c];
-            var items = tasks.filter(function (t) { return t.status === col.key; });
-            html += '<div class="ct-board-col" data-col-status="' + col.key + '">';
-            html += '<div class="ct-board-col-header" style="color:' + col.color + '">' + col.label + '<span class="ct-board-col-count">' + items.length + '</span></div>';
-            html += '<div class="ct-board-col-body" data-drop-status="' + col.key + '">';
-            for (var t = 0; t < items.length; t++) {
-                var task = items[t];
-                html += '<div class="ct-task-card" draggable="true" data-task-id="' + task.id + '">';
-                html += '<div class="ct-task-title">' + escapeHtml(task.title) + '</div>';
-                if (task.description) html += '<div class="ct-task-desc">' + escapeHtml(task.description) + '</div>';
-                html += '</div>';
-            }
-            html += '</div>';
-            if (col.key === 'queued') html += '<button class="ct-board-add-btn" id="ct-add-task">+ Add Task</button>';
-            html += '</div>';
-        }
-        html += '</div>';
-        html += '<div class="ct-agents-section">';
-        html += '<div class="ct-agents-section-title">Active Agents <span class="ct-board-col-count">' + agents.filter(function (a) { return a.status === 'active'; }).length + '</span></div>';
-        html += '<div class="ct-agents-grid">';
-        for (var ai = 0; ai < agents.length; ai++) {
-            var ag = agents[ai];
-            if (ag.status === 'terminated') continue;
-            var asc = attentionColor(ag.attentionState || ag.status);
-            html += '<div class="ct-agent-mini"><span class="ct-status-dot" style="background:' + asc + '"></span>';
-            html += '<div style="min-width:0;flex:1;"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(ag.name || 'Unknown') + '</div>';
-            html += '<div style="font-size:0.55rem;color:#6a6450;">' + attentionLabel(ag.attentionState || ag.status) + '</div></div></div>';
-        }
-        html += '</div></div></div></div></div>';
-        return html;
-    }
+  /* ---------- Lifecycle ---------- */
+  var subscribed = false;
+  function subscribe() {
+    if (subscribed) return;
+    subscribed = true;
+    L.sse.on('agents-updated', onAgents);
+    L.sse.on('agent-log-line', onLogLine);
+    L.sse.onStatus(setLive);
+  }
 
-    /* ============================================================
-       RENDER — Logs View
-       ============================================================ */
-    function renderLogsView() {
-        var html = '<div class="ct-view" id="ct-view-logs"><div class="ct-logs-view">';
-        html += '<div class="ct-logs-header">';
-        html += '<select class="ct-logs-select" id="ct-logs-select"><option value="">Select agent...</option>';
-        for (var i = 0; i < agents.length; i++) {
-            html += '<option value="' + agents[i].pid + '"' + (logPid === agents[i].pid ? ' selected' : '') + '>' + escapeHtml(agents[i].name || 'PID ' + agents[i].pid) + '</option>';
-        }
-        html += '</select>';
-        html += '<button class="ct-ctrl-btn" id="ct-logs-refresh">Refresh</button>';
-        html += '</div><div class="ct-logs-body" id="ct-logs-body">';
-        if (!logPid) { html += '<div class="ct-log-empty">Select an agent to view conversation logs</div>'; }
-        else if (logEntries.length === 0) { html += '<div class="ct-log-empty">No logs available</div>'; }
-        else {
-            for (var j = 0; j < logEntries.length; j++) {
-                var e = logEntries[j];
-                html += '<div class="ct-log-entry ' + e.type + '">';
-                html += '<span class="ct-log-role ' + e.type + '">' + e.type.toUpperCase() + '</span>';
-                if (e.timestamp) html += '<span class="ct-log-time">' + formatTime(e.timestamp) + '</span>';
-                if (e.text) html += '<div class="ct-log-text">' + escapeHtml(e.text) + '</div>';
-                if (e.tools && e.tools.length > 0) {
-                    html += '<div class="ct-log-tools">';
-                    for (var k = 0; k < e.tools.length; k++) {
-                        var tn = typeof e.tools[k] === 'string' ? e.tools[k] : (e.tools[k].name || 'unknown');
-                        html += '<span class="ct-log-tool">' + escapeHtml(tn) + '</span>';
-                    }
-                    html += '</div>';
-                }
-                html += '</div>';
-            }
-        }
-        html += '</div></div></div>';
-        return html;
-    }
+  function init(container) {
+    root = container || document.getElementById('mode-claude');
+    if (!root) return;
+    loadPrefs();
+    buildShell();
+    subscribe();
+    setLive(L.sse.status());
+    loadAgents();
+  }
 
-    /* ============================================================
-       RENDER — Full layout
-       ============================================================ */
-    function render() {
-        if (!containerEl) return;
+  function onShow() {
+    if (!root) return;
+    stops.forEach(function (s) { s(); });
+    // Load once now even if the window is in the background, then poll
+    loadUsageSessions(); loadPlan(); loadSummaries();
+    stops = [
+      L.poll('claude', loadUsageSessions, 30000, { immediate: false }),
+      L.poll('claude', loadPlan, 60000, { immediate: false }),
+      L.poll('claude', loadSummaries, 60000, { immediate: false })
+    ];
+    if (knownPids !== null) loadAgents();
+  }
 
-        // Save scroll positions before re-render (both chat and CLI views)
-        var scrollState = {};
-        var scrollables = containerEl.querySelectorAll('.ct-ws-panel-body, .ct-cli-view');
-        for (var si = 0; si < scrollables.length; si++) {
-            var pid = scrollables[si].getAttribute('data-panel-pid');
-            if (pid) {
-                scrollState[pid] = {
-                    top: scrollables[si].scrollTop,
-                    atBottom: scrollables[si].scrollTop + scrollables[si].clientHeight >= scrollables[si].scrollHeight - 30
-                };
-            }
-        }
+  function onHide() {
+    stops.forEach(function (s) { s(); });
+    stops = [];
+  }
 
-        var html = '<div id="claude-tab-root">';
-        html += renderSummaryStrip();
-        html += renderSubtabBar();
-        html += '<div class="ct-body">';
-        html += renderSessionsView();
-        html += '</div></div>';
-        containerEl.innerHTML = html;
-
-        var activeView = containerEl.querySelector('#ct-view-' + viewMode);
-        if (activeView) activeView.classList.add('active');
-
-        wireEvents();
-
-
-        // Restore scroll positions (both chat and CLI views)
-        var newPanels = containerEl.querySelectorAll('.ct-ws-panel-body, .ct-cli-view');
-        for (var ri = 0; ri < newPanels.length; ri++) {
-            var rpid = newPanels[ri].getAttribute('data-panel-pid');
-            if (rpid && scrollState[rpid]) {
-                if (scrollState[rpid].atBottom) {
-                    newPanels[ri].scrollTop = newPanels[ri].scrollHeight;
-                } else {
-                    newPanels[ri].scrollTop = scrollState[rpid].top;
-                }
-            } else if (rpid) {
-                // New panel — scroll to bottom
-                newPanels[ri].scrollTop = newPanels[ri].scrollHeight;
-            }
-        }
-
-        /* logs view removed — kept for legacy safety */
-    }
-
-    /* ============================================================
-       EVENT WIRING
-       ============================================================ */
-    function wireEvents() {
-        /* Sub-tab clicks */
-        var subtabs = containerEl.querySelectorAll('.ct-subtab');
-        for (var i = 0; i < subtabs.length; i++) {
-            subtabs[i].addEventListener('click', function () {
-                viewMode = this.getAttribute('data-view');
-                localStorage.setItem('ct-view', viewMode);
-                render();
-            });
-        }
-
-        /* Picker toggle */
-        var pickerBtn = document.getElementById('ct-toggle-picker');
-        if (pickerBtn) pickerBtn.addEventListener('click', function () { sessionPickerOpen = !sessionPickerOpen; render(); });
-
-        /* Layout preset buttons */
-        var gridBtns = containerEl.querySelectorAll('[data-grid-layout]');
-        for (var gl = 0; gl < gridBtns.length; gl++) {
-            gridBtns[gl].addEventListener('click', function () {
-                gridLayout = this.getAttribute('data-grid-layout');
-                persistGrid();
-                render();
-            });
-        }
-
-        /* Session picker chip clicks */
-        var chips = containerEl.querySelectorAll('.ct-picker-chip');
-        for (var ci = 0; ci < chips.length; ci++) {
-            chips[ci].addEventListener('click', function () {
-                var pid = parseInt(this.getAttribute('data-picker-pid'), 10);
-                var idx = gridPanels.indexOf(pid);
-                if (idx >= 0) {
-                    gridPanels.splice(idx, 1);
-                    delete panelLogs[pid];
-                } else {
-                    gridPanels.push(pid);
-                    loadPanelLogs(pid);
-                }
-                autoLayout();
-                persistGrid();
-                render();
-            });
-        }
-
-        /* Workspace panel header clicks (select) */
-        var wsHeaders = containerEl.querySelectorAll('[data-ws-select]');
-        for (var wh = 0; wh < wsHeaders.length; wh++) {
-            wsHeaders[wh].addEventListener('click', function (e) {
-                if (e.target.hasAttribute('data-ws-close') || e.target.hasAttribute('data-action')) return;
-                var pid = parseInt(this.getAttribute('data-ws-select'), 10);
-                selectedPid = (selectedPid === pid) ? null : pid;
-                updateTabBadge(); /* acknowledge the selected session */
-                render();
-            });
-        }
-
-        /* Workspace panel close buttons */
-        var wsClose = containerEl.querySelectorAll('[data-ws-close]');
-        for (var wc = 0; wc < wsClose.length; wc++) {
-            wsClose[wc].addEventListener('click', function (e) {
-                e.stopPropagation();
-                var pid = parseInt(this.getAttribute('data-ws-close'), 10);
-                var idx = gridPanels.indexOf(pid);
-                if (idx >= 0) gridPanels.splice(idx, 1);
-                delete panelLogs[pid];
-                if (selectedPid === pid) selectedPid = null;
-                persistGrid();
-                render();
-            });
-        }
-
-        /* Panel header action buttons (Focus, Terminal, Refresh, Exit) */
-        var actionBtns = containerEl.querySelectorAll('.ct-ws-action-btn');
-        for (var ab = 0; ab < actionBtns.length; ab++) {
-            actionBtns[ab].addEventListener('click', function (e) {
-                e.stopPropagation();
-                var action = this.getAttribute('data-action');
-                if (!action || !selectedPid) return;
-                handleAction(action, selectedPid);
-            });
-        }
-
-        /* Panel drag-and-drop reordering */
-        var dragHeaders = containerEl.querySelectorAll('[data-drag-pid]');
-        for (var dh = 0; dh < dragHeaders.length; dh++) {
-            dragHeaders[dh].addEventListener('dragstart', function (e) {
-                e.dataTransfer.setData('panel-pid', this.getAttribute('data-drag-pid'));
-                e.dataTransfer.effectAllowed = 'move';
-            });
-        }
-        var panels = containerEl.querySelectorAll('.ct-ws-panel');
-        for (var dp = 0; dp < panels.length; dp++) {
-            panels[dp].addEventListener('dragover', function (e) {
-                if (e.dataTransfer.types.indexOf('panel-pid') >= 0) {
-                    e.preventDefault();
-                    this.classList.add('drag-over-panel');
-                }
-            });
-            panels[dp].addEventListener('dragleave', function () { this.classList.remove('drag-over-panel'); });
-            panels[dp].addEventListener('drop', function (e) {
-                this.classList.remove('drag-over-panel');
-                var draggedPid = parseInt(e.dataTransfer.getData('panel-pid'), 10);
-                var targetPid = parseInt(this.getAttribute('data-ws-pid'), 10);
-                if (!draggedPid || !targetPid || draggedPid === targetPid) return;
-                e.preventDefault();
-                /* Swap positions in gridPanels */
-                var fromIdx = gridPanels.indexOf(draggedPid);
-                var toIdx = gridPanels.indexOf(targetPid);
-                if (fromIdx >= 0 && toIdx >= 0) {
-                    gridPanels[fromIdx] = targetPid;
-                    gridPanels[toIdx] = draggedPid;
-                    persistGrid();
-                    render();
-                }
-            });
-        }
-
-        /* Refresh All */
-        var refreshBtn = document.getElementById('ct-refresh-all');
-        if (refreshBtn) refreshBtn.addEventListener('click', function () {
-            apiFetch('/refresh', { method: 'POST' }).then(function () { return apiFetch('/agents'); }).then(function (data) {
-                if (Array.isArray(data)) { agents = data; render(); }
-                showToast('Refreshed', 'success');
-            });
-        });
-
-        /* Board: Add task */
-        var addTaskBtn = document.getElementById('ct-add-task');
-        if (addTaskBtn) addTaskBtn.addEventListener('click', function () { showAddTaskModal(); });
-
-        /* Board: Drag and drop */
-        var taskCards = containerEl.querySelectorAll('.ct-task-card');
-        for (var tc = 0; tc < taskCards.length; tc++) {
-            taskCards[tc].addEventListener('dragstart', function (e) { e.dataTransfer.setData('text/plain', this.getAttribute('data-task-id')); this.classList.add('dragging'); });
-            taskCards[tc].addEventListener('dragend', function () { this.classList.remove('dragging'); });
-        }
-        var dropZones = containerEl.querySelectorAll('.ct-board-col-body');
-        for (var dz = 0; dz < dropZones.length; dz++) {
-            dropZones[dz].addEventListener('dragover', function (e) { e.preventDefault(); });
-            dropZones[dz].addEventListener('drop', function (e) {
-                e.preventDefault();
-                var taskId = e.dataTransfer.getData('text/plain');
-                var newStatus = this.getAttribute('data-drop-status');
-                if (taskId && newStatus) apiFetch('/tasks/' + taskId, { method: 'PUT', body: { status: newStatus } }).then(function () { loadTasks(); });
-            });
-        }
-
-        /* Mobile controls */
-        /* Logs */
-        var ls = document.getElementById('ct-logs-select');
-        if (ls) ls.addEventListener('change', function () { var p = parseInt(this.value, 10); if (p) { logPid = p; loadLogs(p); } else { logPid = null; logEntries = []; render(); } });
-        var lr = document.getElementById('ct-logs-refresh');
-        if (lr) lr.addEventListener('click', function () { if (logPid) loadLogs(logPid); });
-    }
-
-    /* ============================================================
-       ACTION HANDLERS
-       ============================================================ */
-    function handleAction(action, pid) {
-        var agent = agents.find(function (a) { return a.pid === pid; });
-        switch (action) {
-            case 'focus':
-                apiFetch('/agents/' + pid + '/focus', { method: 'POST' }).then(function () { showToast('Focus sent', 'success'); });
-                break;
-            case 'terminal':
-                if (agent && agent.cwd) {
-                    var folder = agent.cwd.split('\\').pop().split('/').pop();
-                    fetch('/api/open-terminal/' + encodeURIComponent(folder), { method: 'POST' });
-                    showToast('Opening terminal', 'info');
-                }
-                break;
-            case 'toggle-cli':
-                panelViewMode[pid] = panelViewMode[pid] === 'cli' ? 'chat' : 'cli';
-                render();
-                /* Scroll to bottom after switching view */
-                var el = containerEl.querySelector('[data-panel-pid="' + pid + '"]');
-                if (el) el.scrollTop = el.scrollHeight;
-                break;
-            case 'refresh':
-                apiFetch('/refresh', { method: 'POST' }).then(function () { return apiFetch('/agents'); }).then(function (data) {
-                    if (Array.isArray(data)) { agents = data; render(); }
-                    showToast('Refreshed', 'success');
-                });
-                break;
-            case 'exit':
-                showConfirm('Exit session PID ' + pid + '? This kills the process.', function () {
-                    apiFetch('/agents/' + pid + '/kill', { method: 'POST' }).then(function (r) {
-                        if (r.ok) { selectedPid = null; showToast('Session terminated', 'success'); apiFetch('/agents').then(function (d) { if (Array.isArray(d)) { agents = d; render(); } }); }
-                        else showToast('Failed: ' + (r.error || 'unknown'), 'error');
-                    });
-                });
-                break;
-        }
-    }
-
-    function showConfirm(message, onConfirm) {
-        var overlay = document.createElement('div');
-        overlay.className = 'ct-confirm';
-        overlay.innerHTML = '<div class="ct-confirm-box"><div class="ct-confirm-msg">' + escapeHtml(message) + '</div><div class="ct-confirm-btns"><button class="ct-ctrl-btn" id="ct-confirm-cancel">Cancel</button><button class="ct-ctrl-btn danger" id="ct-confirm-ok">Exit</button></div></div>';
-        containerEl.appendChild(overlay);
-        document.getElementById('ct-confirm-cancel').addEventListener('click', function () { overlay.remove(); });
-        document.getElementById('ct-confirm-ok').addEventListener('click', function () { overlay.remove(); onConfirm(); });
-        overlay.addEventListener('click', function (e) { if (e.target === overlay) overlay.remove(); });
-    }
-
-    function showAddTaskModal() {
-        var overlay = document.createElement('div');
-        overlay.className = 'ct-modal';
-        overlay.innerHTML = '<div class="ct-modal-box"><div class="ct-modal-title">Add Task</div><div class="ct-modal-field"><label>Title</label><input type="text" id="ct-task-title" placeholder="Task title"></div><div class="ct-modal-field"><label>Description</label><textarea id="ct-task-desc" placeholder="Optional description"></textarea></div><div class="ct-modal-btns"><button class="ct-ctrl-btn" id="ct-modal-cancel">Cancel</button><button class="ct-ctrl-btn primary" id="ct-modal-save">Create</button></div></div>';
-        containerEl.appendChild(overlay);
-        document.getElementById('ct-modal-cancel').addEventListener('click', function () { overlay.remove(); });
-        document.getElementById('ct-modal-save').addEventListener('click', function () {
-            var title = document.getElementById('ct-task-title').value.trim();
-            if (!title) { showToast('Title required', 'error'); return; }
-            apiFetch('/tasks', { method: 'POST', body: { title: title, description: document.getElementById('ct-task-desc').value.trim() } }).then(function () { overlay.remove(); loadTasks(); showToast('Task created', 'success'); });
-        });
-        overlay.addEventListener('click', function (e) { if (e.target === overlay) overlay.remove(); });
-    }
-
-    /* ============================================================
-       DATA LOADING
-       ============================================================ */
-    function loadAgents() {
-        return apiFetch('/agents').then(function (data) {
-            if (Array.isArray(data)) {
-                agents = data;
-                render();
-            }
-        }).catch(function () {});
-    }
-
-    function loadTasks() {
-        return apiFetch('/tasks').then(function (data) {
-            if (Array.isArray(data)) { tasks = data; render(); }
-        }).catch(function () {});
-    }
-
-    function loadLogs(pid) {
-        return apiFetch('/agents/' + pid + '/logs').then(function (data) {
-            if (Array.isArray(data)) { logEntries = data; render(); }
-        }).catch(function () {});
-    }
-
-    function loadPanelLogs(pid) {
-        return apiFetch('/agents/' + pid + '/logs').then(function (data) {
-            if (Array.isArray(data)) {
-                panelLogs[pid] = data;
-                render();
-                /* Ensure scroll-to-bottom after initial log load */
-                setTimeout(function () {
-                    var el = containerEl.querySelector('[data-panel-pid="' + pid + '"]');
-                    if (el) el.scrollTop = el.scrollHeight;
-                }, 50);
-            }
-        }).catch(function () {});
-    }
-
-    function loadAllPanelLogs() {
-        gridPanels.forEach(function (pid) {
-            if (!panelLogs[pid]) loadPanelLogs(pid);
-        });
-    }
-
-    /* ============================================================
-       SSE CONNECTION
-       ============================================================ */
-    function connectSSE() {
-        if (eventSource) { try { eventSource.close(); } catch {} }
-        eventSource = new EventSource('/api/claude/events');
-
-        eventSource.addEventListener('agents-updated', function (e) {
-            try {
-                var data = JSON.parse(e.data);
-                if (data.agents && Array.isArray(data.agents)) {
-                    var hadNone = agents.length === 0;
-                    agents = data.agents;
-                    updateTabBadge();
-                    // If agents just appeared (startup race recovery), sync grid
-                    if (hadNone && agents.length > 0) {
-                        syncGridToAgents();
-                    } else if (viewMode === 'sessions') {
-                        render();
-                    }
-                }
-            } catch {}
-        });
-
-        eventSource.addEventListener('agent-log-line', function (e) {
-            try {
-                var data = JSON.parse(e.data);
-                if (!data.pid || !data.line) return;
-                var entry = parseLogLine(data.line);
-                if (!entry) return;
-                var pid = data.pid;
-                if (panelLogs[pid]) {
-                    panelLogs[pid].push(entry);
-                    if (panelLogs[pid].length > 200) panelLogs[pid] = panelLogs[pid].slice(-200);
-                    // Targeted DOM insert instead of full re-render
-                    var body = containerEl.querySelector('.ct-ws-panel-body[data-panel-pid="' + pid + '"]');
-                    if (body) {
-                        body.insertAdjacentHTML('beforeend', renderChatEntries([entry], 1));
-                        body.scrollTop = body.scrollHeight;
-                    }
-                    // Also update CLI view if active
-                    var cliBody = containerEl.querySelector('.ct-cli-view[data-panel-pid="' + pid + '"]');
-                    if (cliBody) {
-                        cliBody.insertAdjacentHTML('beforeend', renderCliEntries([entry]));
-                        cliBody.scrollTop = cliBody.scrollHeight;
-                    }
-                }
-            } catch {}
-        });
-
-        eventSource.onerror = function () {};
-    }
-
-    function parseLogLine(line) {
-        if (line.type === 'assistant') {
-            var content = line.message && line.message.content;
-            if (!Array.isArray(content)) return null;
-            var textParts = content.filter(function (b) { return b.type === 'text' && b.text; }).map(function (b) { return b.text; });
-            var tools = content.filter(function (b) { return b.type === 'tool_use'; }).map(function (t) { return { name: t.name || 'unknown' }; });
-            if (textParts.length === 0 && tools.length === 0) return null;
-            return { type: 'assistant', text: textParts.join('\n'), tools: tools, timestamp: line.timestamp || null };
-        }
-        if (line.type === 'user') {
-            var c = line.message && line.message.content;
-            var text = '';
-            if (typeof c === 'string') text = c;
-            else if (Array.isArray(c)) text = c.filter(function (b) { return b.type === 'text' && b.text; }).map(function (b) { return b.text; }).join('\n');
-            if (!text) return null;
-            return { type: 'user', text: text, timestamp: line.timestamp || null };
-        }
-        return null;
-    }
-
-    /* ============================================================
-       INIT
-       ============================================================ */
-    function syncGridToAgents() {
-        var agentPids = {};
-        agents.forEach(function (a) { agentPids[a.pid] = true; });
-
-        // Prune stale PIDs from gridPanels (old sessions no longer running)
-        var validPanels = gridPanels.filter(function (pid) { return agentPids[pid]; });
-
-        // If no valid panels remain, auto-add all non-terminated agents
-        if (validPanels.length === 0 && agents.length > 0) {
-            validPanels = [];
-            agents.forEach(function (a) { if (a.status !== 'terminated') validPanels.push(a.pid); });
-        }
-
-        // Replace gridPanels with only valid entries
-        gridPanels.length = 0;
-        validPanels.forEach(function (pid) { gridPanels.push(pid); });
-        autoLayout();
-        persistGrid();
-
-        // Auto-select: ensure selectedPid points to a valid agent
-        if (!selectedPid || !agentPids[selectedPid]) {
-            if (agents.length > 0) {
-                var sorted = agents.slice().sort(function (a, b) {
-                    return new Date(b.lastActivity || 0) - new Date(a.lastActivity || 0);
-                });
-                selectedPid = sorted[0].pid;
-                if (gridPanels.indexOf(selectedPid) < 0) {
-                    gridPanels.push(selectedPid);
-                    persistGrid();
-                }
-            } else {
-                selectedPid = null;
-            }
-        }
-
-        render();
-        updateTabBadge();
-        loadAllPanelLogs();
-    }
-
-    function init() {
-        containerEl = document.getElementById('mode-claude');
-        if (!containerEl) return;
-        containerEl.style.position = 'relative';
-
-        injectStyles();
-        render();
-
-        loadAgents().then(function () {
-            syncGridToAgents();
-
-            // Retry if first load got empty (startup race with monitor scan)
-            if (agents.length === 0) {
-                var retries = 0;
-                var retryInterval = setInterval(function () {
-                    retries++;
-                    loadAgents().then(function () {
-                        if (agents.length > 0 || retries >= 5) {
-                            clearInterval(retryInterval);
-                            if (agents.length > 0) syncGridToAgents();
-                        }
-                    });
-                }, 2000);
-            }
-        });
-
-        connectSSE();
-    }
-
-    return { init: init };
+  return { init: init, onShow: onShow, onHide: onHide };
 })();

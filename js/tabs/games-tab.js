@@ -1,1324 +1,1486 @@
 /* ============================================================
-   js/tabs/games-tab.js — Games tab (formerly the inline "Lumina"
-   tab in lumina dashboard.html). Renders into #mode-games.
+   js/tabs/games-tab.js — Games tab (home).
+   Renders into #mode-games:
+     1. KPI row
+     2. Workspace dock + Batocera card
+     3. Games card (cards / table) + detail drawer
+   Also exposes:
+     window.GamesTab      { init, onShow, onHide }   (tab contract)
+     window.WorkspaceDock { openPopover(anchorEl) }  (header ▦ button)
+     window.luminaDockTab(mode)                      (dock a tab beside Games)
+   Uses only js/core/lumina-core.js helpers and css/tabs/games.css.
    ============================================================ */
-window.GamesTab = (function () {
-  var MARKUP = '<div id="summaryBar">\n  <div class="stat-box"><div class="sv" id="sP">—</div><div class="sl">Projects</div></div>\n  <div class="stat-box"><div class="sv" id="sC">—</div><div class="sl">Avg Completion</div></div>\n  <div class="stat-box"><div class="sv" id="sF">—</div><div class="sl">Full Compliance</div></div>\n  <div class="stat-box"><div class="sv" id="sM">—</div><div class="sl">Missing Files</div></div>\n</div>\n\n<div class="toolbar">\n  <input type="text" id="searchInput" placeholder="Search games...">\n  <span class="chip" data-filter="engine" data-value="godot">Godot</span>\n  <span class="chip" data-filter="engine" data-value="html">HTML5</span>\n  <span class="chip-sep"></span>\n  <span class="chip" data-filter="genre" data-value="2d">2D</span>\n  <span class="chip" data-filter="genre" data-value="3d">3D</span>\n  <span class="chip" data-filter="genre" data-value="rpg">RPG</span>\n  <span class="chip" data-filter="genre" data-value="action">Action</span>\n  <span class="chip" data-filter="genre" data-value="platformer">Platformer</span>\n  <span class="chip-sep"></span>\n  <span class="chip" data-filter="compliance" data-value="full">Full (8/8)</span>\n  <span class="chip" data-filter="compliance" data-value="gaps">Has Gaps</span>\n  <span class="game-count" id="gameCount"></span>\n  <span class="toolbar-spacer"></span>\n  <div class="group-toggles">\n    <span class="gt-label">Columns</span>\n    <div class="gtog gtog-core" data-group="core" title="Core">C</div>\n    <div class="gtog gtog-feat off" data-group="feat" title="Features">F</div>\n    <div class="gtog gtog-prog off" data-group="prog" title="Progress">G</div>\n    <div class="gtog gtog-comp off" data-group="comp" title="Compliance">P</div>\n    <div class="gtog gtog-cat off" data-group="cat" title="Categories">K</div>\n    <div class="gtog gtog-track" data-group="track" title="Tracking">T</div>\n  </div>\n  <button id="matrixBtn" class="btn-matrix">Package Matrix</button>\n  <button id="runAllBtn">Run All Tests</button>\n  <button id="refreshBtn" class="primary">Refresh</button>\n  <button id="dockToggleBtn" class="dock-toggle" title="Toggle dock panel">\n    <svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1" y="1" width="12" height="12" rx="1.5"/><line x1="8.5" y1="1" x2="8.5" y2="13"/><line x1="8.5" y1="5" x2="13" y2="5"/></svg>\n    Dock\n  </button>\n</div>\n\n<div class="matrix-section" id="matrixSection">\n  <div id="matrixContent"></div>\n</div>\n\n<div class="dock-layout">\n<div class="dock-main">\n<div class="table-wrap">\n  <table>\n    <thead>\n      <tr>\n        <th colspan="6"></th>\n        <th class="gc core-col" colspan="6">Core</th>\n        <th class="gf feat-col" colspan="6">Features</th>\n        <th class="gm prog-col" colspan="3" style="color:#e879f9;border-color:rgba(232,121,249,0.3)">Progress</th>\n        <th class="gp comp-col" colspan="5">Compliance</th>\n        <th class="gk cat-col" colspan="5">Categories</th>\n        <th class="gt track-col" colspan="4">Tracking</th>\n      </tr>\n      <tr id="sortRow">\n        <th data-sort="index" style="width:26px">#</th>\n        <th style="width:28px"></th>\n        <th style="width:26px"></th>\n        <th style="width:36px"></th>\n        <th data-sort="name" class="al" style="width:180px">Game <span class="sa"></span></th>\n        <th data-sort="lastUpdated" style="width:90px">Updated <span class="sa"></span></th>\n        <th data-sort="engine" class="core-col" style="width:70px">Engine <span class="sa"></span></th>\n        <th data-sort="phase" class="core-col" style="width:65px">Phase <span class="sa"></span></th>\n        <th data-sort="subphase" class="core-col" style="width:52px">Sub#</th>\n        <th data-sort="completion" class="core-col" style="width:72px">Comp% <span class="sa"></span></th>\n        <th data-sort="status" class="core-col" style="width:46px">Status</th>\n        <th class="al core-col" style="width:80px">Next Step</th>\n        <th data-sort="controllerSupport" class="feat-col" style="width:42px">Ctrl</th>\n        <th data-sort="firstVisualUpgrade" class="feat-col" style="width:42px">Visual</th>\n        <th data-sort="achievements" class="feat-col" style="width:42px">Achv.</th>\n        <th data-sort="testingScripts" class="feat-col" style="width:42px">Tests</th>\n        <th data-sort="documentationComplete" class="feat-col" style="width:42px">Docs</th>\n        <th class="feat-col" style="width:46px">Assets</th>\n        <th class="al prog-col" style="width:130px">Goal</th>\n        <th class="al prog-col" style="width:120px">Task</th>\n        <th data-sort="workMode" class="prog-col" style="width:58px">Mode</th>\n        <th data-sort="complianceScore" class="comp-col" style="width:46px">Score <span class="sa"></span></th>\n        <th class="comp-col" style="width:40px">CL</th>\n        <th class="comp-col" style="width:40px">Dir</th>\n        <th class="comp-col" style="width:40px">Test</th>\n        <th class="comp-col" style="width:40px">Stat</th>\n        <th class="cat-col" style="width:48px">Gfx</th>\n        <th class="cat-col" style="width:48px">Play</th>\n        <th class="cat-col" style="width:48px">Menu</th>\n        <th class="cat-col" style="width:48px">Ctrl</th>\n        <th class="cat-col" style="width:48px">Music</th>\n        <th data-sort="lastEditFile" class="al track-col" style="width:110px">Last Edit <span class="sa"></span></th>\n        <th class="al track-col" style="width:160px">Last Change</th>\n        <th data-sort="lastGameplay" class="track-col" style="width:80px">Gameplay</th>\n        <th data-sort="lastArt" class="track-col" style="width:80px">Art</th>\n      </tr>\n    </thead>\n    <tbody id="tBody">\n      <tr><td colspan="35" class="loading">Loading game data...</td></tr>\n    </tbody>\n  </table>\n</div>\n</div><!-- /dock-main -->\n\n<div id="dockPanel" class="dock-panel">\n  <div class="dock-resize-handle" id="dockResizeHandle"></div>\n  <div class="dock-slot" id="dockSlot0">\n    <div class="dock-slot-empty"><button class="dock-add-btn" data-slot="0">+ Add Module</button></div>\n  </div>\n</div>\n</div><!-- /dock-layout -->\n\n<div id="toast"></div>\n\n<div class="modal-overlay" id="pkgModal">\n  <div class="modal-box">\n    <div class="modal-header">\n      <h3 id="pkgModalTitle">Manage Packages</h3>\n      <button class="modal-close" id="pkgModalClose">&times;</button>\n    </div>\n    <div class="modal-body" id="pkgModalBody"></div>\n    <div class="modal-footer">\n      <button id="pkgModalCancel">Cancel</button>\n      <button class="modal-save" id="pkgModalSave">Save Changes</button>\n    </div>\n  </div>\n</div>';
+(function () {
+  'use strict';
+  var L = window.Lumina;
+  var TAB = 'games';
+  var esc = L.esc;
 
-  function init(el) {
-    el.innerHTML = MARKUP;
-    run();
+  var PALETTE = ['blue', 'green', 'purple', 'red', 'orange', 'teal', 'gold', 'slate'];
+  var STALE_DAYS = 14;
+  var DOCK_MODES = [
+    { id: 'pipeline', label: 'Pipeline' }, { id: 'claude', label: 'Claude Count' },
+    { id: 'hunyuan', label: 'Hunyuan' }, { id: 'audio', label: 'Audio' },
+    { id: 'kanban', label: 'Kanban' }, { id: 'mobile', label: 'Mobile' }
+  ];
+  var MAX_SLOTS = 3;
+
+  /* ---------- small helpers ---------- */
+  function lsGet(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function hash(s) { var h = 0; s = String(s || ''); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
+  function colorKey(id, preferred) { return PALETTE.indexOf(preferred) >= 0 ? preferred : PALETTE[hash(id) % PALETTE.length]; }
+  function initials(name) {
+    var words = String(name || '?').replace(/[_-]+/g, ' ').trim().split(/\s+/);
+    if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
+    var w = words[0] || '?';
+    return (w[0] + (w[1] || '')).toUpperCase();
   }
+  function fileUrl(p) { return '/' + String(p).split('/').map(encodeURIComponent).join('/'); }
+  function toTime(d) { if (!d) return 0; var t = new Date(d).getTime(); return isNaN(t) ? 0 : t; }
+  function clampPct(n) { n = Number(n) || 0; return Math.max(0, Math.min(100, Math.round(n))); }
+  function dash() { return '<span class="gm-faint">—</span>'; }
+  function api(path, opts) { return L.api(path, opts); }
+  function byId(list, id) { for (var i = 0; i < (list || []).length; i++) if (list[i].id === id) return list[i]; return null; }
 
-  function run() {
-(function() {
-  var allGames = [];
-  var allPackages = [];
-  var sortCol = 'lastUpdated';
-  var sortDir = 'desc';
-  var expandedId = null;
-  var activeFilters = { engine: {}, compliance: {}, genre: {} };
-  var searchTimer = null;
-  var pkgModalGameId = null;
-  var pkgModalSelected = [];
+  /* ---------- game derived values ---------- */
+  function dates(g) { return (g.dashboard && g.dashboard.dates) || {}; }
+  function compliance(g) { return (g.dashboard && g.dashboard.compliance) || {}; }
+  function daysSince(g) {
+    var d = dates(g);
+    if (typeof d.daysSinceUpdate === 'number') return d.daysSinceUpdate;
+    var t = toTime(d.lastCodeUpdate);
+    return t ? Math.floor((Date.now() - t) / 86400000) : null;
+  }
+  function isStale(g) { var d = daysSince(g); return d === null || d >= STALE_DAYS; }
+  function testsOf(g) { return (g.health && g.health.tests) || {}; }
+  function testInfo(g) {
+    var t = testsOf(g), s = String(t.status || (g.testingStatus && g.testingStatus.status) || '').toLowerCase();
+    if (s === 'red' || s === 'fail' || s === 'failed' || s === 'error') return { st: 'bad', label: t.failed ? t.failed + ' failing' : 'Tests failing' };
+    if (s === 'orange' || s === 'yellow' || s === 'warn' || s === 'warning') return { st: 'warn', label: 'Test warnings' };
+    if (s === 'green' || s === 'pass' || s === 'passed') return { st: 'ok', label: t.total ? t.passed + '/' + t.total + ' tests' : 'Tests pass' };
+    return { st: 'idle', label: g.hasTestRunner ? 'Not run' : 'No tests' };
+  }
+  function hasTests(g) { return !!(g.hasTestRunner || testsOf(g).total); }
+  function hasGaps(g) { var c = compliance(g); return (c.complianceScore || 0) < (c.complianceTotal || 8); }
+  function needsAttention(g) { return testInfo(g).st === 'bad' || isStale(g) || hasGaps(g); }
+  function healthOf(g) {
+    var t = testInfo(g);
+    if (t.st === 'bad' || t.st === 'ok' || t.st === 'warn') return t;
+    var d = daysSince(g);
+    if (isStale(g)) return { st: 'warn', label: d === null ? 'No updates' : 'Stale ' + d + 'd' };
+    return t;
+  }
+  function phaseLine(g) {
+    var p = g.phase || 'No phase';
+    if (g.subphase !== null && g.subphase !== undefined && String(p).indexOf(String(g.subphase)) < 0) p += ' · ' + g.subphase;
+    if (g.currentGoal) p += ' · ' + g.currentGoal;
+    return p;
+  }
+  function phaseRank(g) {
+    var p = String(g.phase || '').toLowerCase();
+    if (p.indexOf('concept') >= 0) return 0;
+    if (p.indexOf('prototype') >= 0) return 1;
+    if (p.indexOf('production') >= 0 || p.indexOf('release') >= 0) return 3;
+    return 2;
+  }
+  function lastTestRun(g) { return testsOf(g).lastRun || (g.testingStatus && (g.testingStatus.lastRunAt || g.testingStatus.lastRun)) || null; }
+  function lastCommit(g) { var d = dates(g); return (d.recentCommits && d.recentCommits[0] && d.recentCommits[0].date) || (g.health && g.health.lastCommit) || null; }
+  function gameColor(g) { return colorKey(g.id); }
 
-  var tbody = document.getElementById('tBody');
-  var searchInput = document.getElementById('searchInput');
-  var gcEl = document.getElementById('gameCount');
+  /* ============================================================
+     STATE
+     ============================================================ */
+  var root = null;            // #mode-games
+  var els = {};
+  var S = {
+    games: null, gamesError: null, packages: [],
+    filter: lsGet('lumina-games-filter', 'all'),
+    q: '',
+    sort: lsGet('lumina-games-sort', { key: 'updated', dir: 'desc' }),
+    view: lsGet('lumina-games-view', 'cards'),
+    groups: lsGet('lumina-games-groups', { core: true, feat: false, prog: false, comp: false, track: true }),
+    hiddenCols: lsGet('lumina-games-hidden-cols', []),
+    pinned: lsGet('lumina-pinned-games', []),
+    focus: -1,
+    drawerId: null, drawerImg: 0,
+    pendingDeepLink: null,
+    claudeToday: undefined,   // undefined = loading, null = unavailable, object = data
+    visible: []
+  };
+  var stops = [];
 
-  /* ---- Data ---- */
-  function loadData() {
-    return fetch('/api/games').then(function(r) {
-      console.log('[Dashboard] API response status:', r.status);
-      if (!r.ok) { console.error('[Dashboard] API not ok'); return []; }
-      return r.json();
-    }).then(function(data) {
-      console.log('[Dashboard] Loaded', data.length, 'games');
-      return data;
-    }).catch(function(err) {
-      console.error('[Dashboard] Fetch failed:', err);
-      tbody.innerHTML = '<tr><td colspan="35" style="text-align:center;padding:2rem;color:var(--red)">Failed to load games. Is the server running on this port?</td></tr>';
-      return [];
+  /* ============================================================
+     TABLE COLUMNS — single source of truth for the table view
+     group: 'base' (always) | core | feat | prog | comp | track
+     ============================================================ */
+  var GROUPS = [
+    { id: 'core', label: 'Core' }, { id: 'feat', label: 'Features' }, { id: 'prog', label: 'Progress' },
+    { id: 'comp', label: 'Compliance' }, { id: 'track', label: 'Tracking' }
+  ];
+  function tri(v) {
+    if (v === 'complete') return '<span class="gm-tri ok" title="Complete">' + L.icon('check', 14) + '</span>';
+    if (v === 'partial') return '<span class="gm-tri warn" title="Partial"><span class="l-dot warn"></span></span>';
+    if (v === 'missing') return '<span class="gm-tri bad" title="Missing">' + L.icon('close', 14) + '</span>';
+    return dash();
+  }
+  function bool(v) { return v ? '<span class="gm-tri ok" title="Present">' + L.icon('check', 14) + '</span>' : '<span class="gm-tri bad" title="Missing">' + L.icon('close', 14) + '</span>'; }
+  function relCell(d) { return d ? '<span title="' + esc(L.fmt.dateTime(d)) + '">' + esc(L.fmt.relTime(d)) + '</span>' : dash(); }
+  function textCell(v, max) { return v ? '<span class="gm-clip" style="max-width:' + (max || 180) + 'px" title="' + esc(v) + '">' + esc(v) + '</span>' : dash(); }
+  function ff(g, k) { return ((g.dashboard && g.dashboard.featureFlags) || {})[k]; }
+  function triRank(v) { return v === 'complete' ? 0 : v === 'partial' ? 1 : v === 'missing' ? 2 : 3; }
+
+  var COLS = [
+    { id: 'name', label: 'Game', group: 'base', sort: function (g) { return String(g.name || '').toLowerCase(); },
+      cell: function (g) {
+        return '<span class="gm-namecell"><span class="gm-ini sm gm-c-' + gameColor(g) + '" aria-hidden="true">' + esc(initials(g.name)) + '</span>' +
+          '<span class="gm-clip">' + esc(g.name) + '</span>' + (isPinned(g.id) ? '<span class="gm-pin-mark" title="Pinned">' + L.icon('pin', 14) + '</span>' : '') + '</span>';
+      } },
+    { id: 'updated', label: 'Last code update', group: 'base', dir: 'desc', sort: function (g) { return toTime(dates(g).lastCodeUpdate); },
+      cell: function (g) { return relCell(dates(g).lastCodeUpdate); } },
+    { id: 'engine', label: 'Engine', group: 'core', sort: function (g) { return String(g.engine || '').toLowerCase(); }, cell: function (g) { return esc(g.engine || '—'); } },
+    { id: 'phase', label: 'Macro phase', group: 'core', sort: function (g) { return phaseRank(g) * 1000 + (g.completion || 0); }, cell: function (g) { return textCell(g.phase, 200); } },
+    { id: 'subphase', label: 'Subphase', group: 'core', sort: function (g) { return g.subphase === null || g.subphase === undefined ? -1 : Number(g.subphase) || 0; },
+      cell: function (g) { return g.subphase === null || g.subphase === undefined ? dash() : esc(g.subphase); } },
+    { id: 'completion', label: 'Completion', group: 'core', dir: 'desc', sort: function (g) { return g.completion || 0; },
+      cell: function (g) { var p = clampPct(g.completion); return '<span class="gm-pctcell gm-c-' + gameColor(g) + '"><span class="l-progress gm-tile-bar"><span style="width:' + p + '%"></span></span><b class="l-num">' + p + '%</b></span>'; } },
+    { id: 'tests', label: 'Tests', group: 'core', sort: function (g) { return ['bad', 'warn', 'idle', 'ok'].indexOf(testInfo(g).st); },
+      cell: function (g) { var t = testInfo(g); return '<span class="gm-health"><span class="l-dot ' + t.st + '"></span>' + esc(t.label) + '</span>'; } },
+    { id: 'ctrl', label: 'Controller', group: 'feat', sort: function (g) { return triRank(ff(g, 'controllerSupport')); }, cell: function (g) { return tri(ff(g, 'controllerSupport')); }, center: true },
+    { id: 'visual', label: 'Visual pass', group: 'feat', sort: function (g) { return triRank(ff(g, 'firstVisualUpgrade')); }, cell: function (g) { return tri(ff(g, 'firstVisualUpgrade')); }, center: true },
+    { id: 'achv', label: 'Achievements', group: 'feat', sort: function (g) { return triRank(ff(g, 'achievements')); }, cell: function (g) { return tri(ff(g, 'achievements')); }, center: true },
+    { id: 'testscripts', label: 'Test scripts', group: 'feat', sort: function (g) { return triRank(ff(g, 'testingScripts')); }, cell: function (g) { return tri(ff(g, 'testingScripts')); }, center: true },
+    { id: 'docs', label: 'Docs', group: 'feat', sort: function (g) { return triRank(ff(g, 'documentationComplete')); }, cell: function (g) { return tri(ff(g, 'documentationComplete')); }, center: true },
+    { id: 'assets', label: 'Assets', group: 'feat', sort: function (g) { return (g.sharedAssetPackages || []).length; },
+      cell: function (g) { var n = (g.sharedAssetPackages || []).length; return n ? '<span class="l-pill accent">' + n + ' pkg</span>' : dash(); }, center: true },
+    { id: 'goal', label: 'Current goal', group: 'prog', sort: function (g) { return String(g.currentGoal || '~').toLowerCase(); }, cell: function (g) { return textCell(g.currentGoal, 220); } },
+    { id: 'task', label: 'Current task', group: 'prog', sort: function (g) { return String(g.currentTask || '~').toLowerCase(); }, cell: function (g) { return textCell(g.currentTask, 220); } },
+    { id: 'mode', label: 'Work mode', group: 'prog', sort: function (g) { return String(g.workMode || '~').toLowerCase(); }, cell: function (g) { return g.workMode ? '<span class="l-pill">' + esc(g.workMode) + '</span>' : dash(); } },
+    { id: 'score', label: 'Compliance', group: 'comp', dir: 'desc', sort: function (g) { return compliance(g).complianceScore || 0; },
+      cell: function (g) { var c = compliance(g), s = c.complianceScore || 0, t = c.complianceTotal || 8; return '<span class="l-pill ' + (s >= t ? 'ok' : s >= 5 ? 'warn' : 'bad') + '">' + s + '/' + t + '</span>'; }, center: true },
+    { id: 'claudemd', label: 'CLAUDE.md', group: 'comp', sort: function (g) { return compliance(g).hasClaudeMd ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasClaudeMd); }, center: true },
+    { id: 'direction', label: 'Direction', group: 'comp', sort: function (g) { return compliance(g).hasGameDirection ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasGameDirection); }, center: true },
+    { id: 'testplan', label: 'Test plan', group: 'comp', sort: function (g) { return compliance(g).hasTestPlan ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasTestPlan); }, center: true },
+    { id: 'statusjson', label: 'Status JSON', group: 'comp', sort: function (g) { return compliance(g).hasProjectStatus ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasProjectStatus); }, center: true },
+    { id: 'editfile', label: 'Last edit', group: 'track', sort: function (g) { return String(dates(g).lastCodeFile || '~').toLowerCase(); },
+      cell: function (g) { var f = dates(g).lastCodeFile; return f ? '<span class="gm-clip gm-mono" style="max-width:160px" title="' + esc(f) + '">' + esc(f.split('/').pop()) + '</span>' : dash(); } },
+    { id: 'commit', label: 'Last git commit', group: 'track', dir: 'desc', sort: function (g) { return toTime(lastCommit(g)); },
+      cell: function (g) { var m = dates(g).lastCommitMsg, d = lastCommit(g); return d || m ? '<span class="gm-stack">' + relCell(d) + (m ? '<span class="gm-clip gm-faint" style="max-width:220px" title="' + esc(m) + '">' + esc(m) + '</span>' : '') + '</span>' : dash(); } },
+    { id: 'gameplay', label: 'Last gameplay', group: 'track', dir: 'desc', sort: function (g) { return toTime(dates(g).lastGameplayUpdate); }, cell: function (g) { return relCell(dates(g).lastGameplayUpdate); } },
+    { id: 'art', label: 'Last art', group: 'track', dir: 'desc', sort: function (g) { return toTime(dates(g).lastArtUpdate); }, cell: function (g) { return relCell(dates(g).lastArtUpdate); } },
+    { id: 'testrun', label: 'Last test run', group: 'track', dir: 'desc', sort: function (g) { return toTime(lastTestRun(g)); }, cell: function (g) { return relCell(lastTestRun(g)); } },
+    { id: 'actions', label: '', group: 'base', actions: true,
+      cell: function (g) {
+        return '<span class="gm-rowact">' +
+          '<button type="button" class="l-icon-btn sm gm-play-sq" data-act="play" data-id="' + esc(g.id) + '" aria-label="Play ' + esc(g.name) + '" title="Play">' + L.icon('play', 14) + '</button>' +
+          '<button type="button" class="l-icon-btn sm claude" data-act="claude" data-id="' + esc(g.id) + '" aria-label="Launch Claude in ' + esc(g.name) + '" title="Claude">' + L.icon('claude', 18) + '</button></span>';
+      } }
+  ];
+  var SORT_OPTIONS = [
+    { key: 'updated', label: 'Last update' }, { key: 'completion', label: 'Completion' },
+    { key: 'phase', label: 'Phase' }, { key: 'name', label: 'Name' }
+  ];
+  function colById(id) { return byId(COLS, id); }
+  function visibleCols() {
+    return COLS.filter(function (c) {
+      if (S.hiddenCols.indexOf(c.id) >= 0) return false;
+      return c.group === 'base' || S.groups[c.group];
     });
   }
 
+  /* ============================================================
+     LAYOUT
+     ============================================================ */
+  function init(container) {
+    root = container;
+    root.classList.add('gm-host');
+    root.innerHTML =
+      '<div class="gm-layout">' +
+        '<div class="gm-main" id="gm-main">' +
+          '<section class="l-kpis" id="gm-kpis" aria-label="Portfolio summary"></section>' +
+          '<div class="gm-row">' +
+            '<section class="l-card gm-dock" id="gm-dock" aria-labelledby="gm-ws-title"></section>' +
+            '<section class="l-card gm-bat" id="gm-bat" aria-labelledby="gm-bat-title"></section>' +
+          '</div>' +
+          '<section class="l-card gm-games" aria-labelledby="gm-games-title">' +
+            '<div class="l-card-head">' +
+              '<h2 class="l-card-title" id="gm-games-title">Games</h2>' +
+              '<div class="gm-chips" id="gm-chips" role="group" aria-label="Filter games"></div>' +
+              '<span class="shell-spacer"></span>' +
+              '<label class="l-search">' + L.icon('search', 16) + '<span class="l-sr">Search games</span><input type="search" id="gm-search" placeholder="Search games" autocomplete="off"></label>' +
+              '<label class="gm-sortlbl"><span class="l-sr">Sort games</span><select class="l-select" id="gm-sort"></select></label>' +
+              '<div class="l-seg" id="gm-view" role="group" aria-label="Games view">' +
+                '<button type="button" data-view="cards">Cards</button><button type="button" data-view="table">Table</button>' +
+              '</div>' +
+              '<button type="button" class="l-icon-btn" id="gm-refresh" aria-label="Refresh games" title="Refresh">' + L.icon('refresh', 16) + '</button>' +
+              '<button type="button" class="l-icon-btn" id="gm-more" aria-label="More game actions" title="More">' + L.icon('more', 16) + '</button>' +
+            '</div>' +
+            '<div class="gm-colbar" id="gm-colbar" hidden></div>' +
+            '<div class="gm-gbody" id="gm-gbody"></div>' +
+          '</section>' +
+        '</div>' +
+        '<aside class="gm-side" id="gm-side" hidden aria-label="Docked tabs"></aside>' +
+      '</div>' +
+      '<div class="gm-scrim" id="gm-scrim" hidden></div>' +
+      '<aside class="gm-drawer" id="gm-drawer" role="dialog" aria-modal="false" aria-labelledby="gm-dr-title" hidden></aside>';
+
+    ['gm-main', 'gm-kpis', 'gm-dock', 'gm-bat', 'gm-chips', 'gm-search', 'gm-sort', 'gm-view', 'gm-refresh', 'gm-more', 'gm-colbar', 'gm-gbody', 'gm-side', 'gm-scrim', 'gm-drawer']
+      .forEach(function (id) { els[id.replace('gm-', '')] = document.getElementById(id); });
+
+    els.sort.innerHTML = SORT_OPTIONS.map(function (o) { return '<option value="' + o.key + '">' + esc(o.label) + '</option>'; }).join('') +
+      '<option value="" hidden>Custom (table)</option>';
+
+    wireGames();
+    wireDrawer();
+    Dock.mount(els.dock);
+    Bat.mount(els.bat);
+    Side.restore();
+
+    var m = (location.hash || '').match(/^#games\/(.+)$/);
+    if (m) S.pendingDeepLink = decodeURIComponent(m[1]);
+
+    window.addEventListener('hashchange', onHash);
+    document.addEventListener('lumina:pad', onPad);
+    L.hotkeys.bind(TAB, onKey);
+    renderKpis();
+    renderGames();
+  }
+
+  function onShow() {
+    loadGames(false);
+    loadClaudeToday();
+    Dock.load(false);
+    Bat.refresh();
+    stops.push(L.poll(TAB, Bat.refresh, 30000, { immediate: false }));
+    stops.push(L.poll(TAB, Dock.refreshRunning, 30000, { immediate: false }));
+    stops.push(L.poll(TAB, loadClaudeToday, 120000, { immediate: false }));
+    if (S.drawerId) setTimeout(function () { setHash(S.drawerId); }, 0);
+  }
+
+  function onHide() {
+    stops.forEach(function (s) { s(); });
+    stops = [];
+    setPadFocus(-1);
+  }
+
+  /* ============================================================
+     DATA
+     ============================================================ */
+  function loadGames(force) {
+    var p = L.store.games(force);
+    return Promise.all([p, S.packages.length && !force ? Promise.resolve(null) : loadPackages()]).then(function (r) {
+      var list = Array.isArray(r[0]) ? r[0] : (r[0] && r[0].games) || [];
+      var changed = list !== S._raw;
+      S._raw = r[0];
+      S.games = list;
+      S.gamesError = null;
+      if (changed || force) { renderKpis(); renderGames(); }
+      if (S.pendingDeepLink) { var id = S.pendingDeepLink; S.pendingDeepLink = null; if (byId(S.games, id)) openDrawer(id); }
+      else if (S.drawerId) renderDrawer();
+    }).catch(function (err) {
+      S.gamesError = err;
+      if (!S.games) { renderKpis(); renderGames(); }
+      else L.toast('Could not refresh games: ' + err.message, 'bad');
+    });
+  }
   function loadPackages() {
-    return fetch('/api/assets/packages').then(function(r) {
-      if (!r.ok) return [];
-      return r.json();
-    }).then(function(data) {
-      return (data && data.packages) || [];
-    }).catch(function() { return []; });
+    return api('/api/assets/packages', { silent: true })
+      .then(function (d) { S.packages = (d && d.packages) || []; })
+      .catch(function () { S.packages = []; });
+  }
+  function loadClaudeToday() {
+    return api('/api/usage/claude/summary?range=today', { silent: true })
+      .then(function (d) { S.claudeToday = d || null; })
+      .catch(function () { S.claudeToday = null; })
+      .then(renderKpis);
   }
 
-  /* ---- Summary ---- */
-  function renderSummary(games) {
-    var tc = 0, fc = 0, tm = 0;
-    games.forEach(function(g) {
-      tc += (g.completion || 0);
-      if (g.dashboard && g.dashboard.compliance) {
-        if (g.dashboard.compliance.complianceScore === 8) fc++;
-        tm += g.dashboard.compliance.missingFiles.length;
-      }
-    });
-    document.getElementById('sP').textContent = games.length;
-    document.getElementById('sC').textContent = (games.length ? Math.round(tc / games.length) : 0) + '%';
-    document.getElementById('sF').textContent = fc;
-    document.getElementById('sM').textContent = tm;
+  /* ============================================================
+     KPIs
+     ============================================================ */
+  function kpi(label, value, unit, sub, cls, bar) {
+    return '<div class="l-card l-kpi">' +
+      '<span class="l-label">' + esc(label) + '</span>' +
+      '<div class="l-kpi-value"><b class="' + (cls || '') + '">' + value + '</b>' + (unit ? '<span>' + esc(unit) + '</span>' : '') + '</div>' +
+      (bar ? '<div class="l-progress ' + bar.cls + '"><span style="width:' + clampPct(bar.pct) + '%"></span></div>' : '') +
+      '<span class="l-kpi-sub">' + esc(sub) + '</span></div>';
   }
-
-  /* ---- Render helpers ---- */
-  function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-
-  function triIcon(v) {
-    if (v === 'complete') return '<span class="ic">\u2714</span>';
-    if (v === 'partial') return '<span class="ip">\u25CF</span>';
-    if (v === 'missing') return '<span class="im">\u2716</span>';
-    return '<span class="iu">\u2014</span>';
-  }
-
-  function boolIcon(v) {
-    return v ? '<span class="ic">\u2714</span>' : '<span class="im">\u2716</span>';
-  }
-
-  function compClr(p) {
-    if (p < 25) return 'var(--red)';
-    if (p < 50) return 'var(--orange)';
-    if (p < 75) return 'var(--yellow)';
-    return 'var(--green)';
-  }
-
-  function compBar(p) {
-    var v = Math.max(0, Math.min(100, p));
-    return '<div class="cb"><div class="cbar"><div class="cfill" style="width:' + v + '%;background:' + compClr(p) + '"></div></div><span class="ctxt">' + p + '%</span></div>';
-  }
-
-  function catCell(v) {
-    if (v === null || v === undefined) return '<span class="iu">\u2014</span>';
-    return '<div class="kbar"><div class="kfill" style="width:' + v + '%;background:' + compClr(v) + '"></div></div>' + v + '%';
-  }
-
-  function cBadge(s, t) {
-    var c = s >= 7 ? 'badge-g' : s >= 5 ? 'badge-y' : 'badge-r';
-    return '<span class="badge ' + c + '">' + s + '/' + t + '</span>';
-  }
-
-  function daysAgo(d) {
-    if (d === null || d === undefined) return '<span class="iu">\u2014</span>';
-    var c = d <= 7 ? 'dg' : d <= 30 ? 'dy' : 'dr';
-    return '<span class="' + c + '">' + d + 'd</span>';
-  }
-
-  function fmtTimestamp(iso) {
-    if (!iso) return '<span class="iu">\u2014</span>';
-    var d = new Date(iso);
-    var now = Date.now();
-    var diffMs = now - d.getTime();
-    var days = Math.floor(diffMs / 86400000);
-    var c = days <= 7 ? 'dg' : days <= 30 ? 'dy' : 'dr';
-    var totalMin = Math.floor(diffMs / 60000);
-    var label;
-    if (totalMin < 1) {
-      label = 'just now';
-    } else if (totalMin < 60) {
-      label = totalMin + 'm';
-    } else if (days < 1) {
-      var h = Math.floor(totalMin / 60);
-      var m = totalMin % 60;
-      label = m > 0 ? h + 'h ' + m + 'm' : h + 'h';
-    } else if (days < 30) {
-      var leftoverH = Math.floor((totalMin % 1440) / 60);
-      label = leftoverH > 0 ? days + 'd ' + leftoverH + 'h' : days + 'd';
-    } else {
-      label = days + 'd';
-    }
-    var mo = d.getMonth() + 1;
-    var dy = d.getDate();
-    var hr = d.getHours();
-    var mn = String(d.getMinutes()).padStart(2, '0');
-    var ampm = hr >= 12 ? 'pm' : 'am';
-    var hr12 = hr % 12 || 12;
-    var absolute = mo + '/' + dy + ' ' + hr12 + ':' + mn + ampm;
-    return '<span class="' + c + '" title="' + absolute + '">' + label + '</span>';
-  }
-
-  function fmtEditFile(f) {
-    if (!f) return '<span class="iu">\u2014</span>';
-    var name = f.indexOf('/') !== -1 ? f.substring(f.lastIndexOf('/') + 1) : f;
-    return '<span style="font-size:0.68rem;color:var(--text-dim)" title="' + esc(f) + '">' + esc(name) + '</span>';
-  }
-
-  function fmtCommitMsg(msg) {
-    if (!msg) return '<span class="iu">\u2014</span>';
-    var short = msg.length > 28 ? msg.substring(0, 26) + '\u2026' : msg;
-    return '<span style="font-size:0.66rem;color:var(--text-dim)" title="' + esc(msg) + '">' + esc(short) + '</span>';
-  }
-
-  function fmtDateOnly(d) {
-    if (!d) return '<span class="iu">\u2014</span>';
-    var dt = new Date(d);
-    if (isNaN(dt.getTime())) return '<span class="iu">\u2014</span>';
-    var now = Date.now();
-    var days = Math.floor((now - dt.getTime()) / 86400000);
-    var c = days <= 14 ? 'dg' : days <= 60 ? 'dy' : 'dr';
-    var mo = dt.getMonth() + 1;
-    var dy = dt.getDate();
-    return '<span class="' + c + '" title="' + d + '">' + mo + '/' + dy + '</span>';
-  }
-
-  function fmtWorkMode(mode) {
-    if (!mode) return '<span class="iu">\u2014</span>';
-    var m = mode.toLowerCase();
-    var c = m === 'in_progress' || m === 'active' ? 'dg' : m === 'feature' ? 'dy' : m === 'complete' || m === 'done' ? 'dg' : '';
-    var label = mode.length > 10 ? mode.substring(0, 8) + '\u2026' : mode;
-    return '<span class="' + c + '" style="font-size:0.72rem" title="' + esc(mode) + '">' + esc(label) + '</span>';
-  }
-
-  function assetBadge(g) {
-    var h = (g.projectHealth && g.projectHealth.sharedAssetSync) || (g.health && g.health.sharedAssetSync);
-    if (!h) return '<span class="iu">\u2014</span>';
-    var s = h.synced || 0, e = h.eligible || 0;
-    var c = e === 0 ? 'badge-y' : s >= e ? 'badge-g' : s > 0 ? 'badge-y' : 'badge-r';
-    return '<span class="badge ' + c + '" title="' + s + ' synced / ' + e + ' eligible">' + s + '/' + e + '</span>';
-  }
-
-  function engCls(t) { return t === 'godot' ? 'eg' : t === 'unity' ? 'eu' : t === 'html' ? 'eh' : ''; }
-
-  function phsCls(p) {
-    var l = (p || '').toLowerCase();
-    if (l.indexOf('concept') !== -1) return 'pc';
-    if (l.indexOf('prototype') !== -1) return 'pp';
-    if (l.indexOf('production') !== -1) return 'pr';
-    return 'pd';
-  }
-
-  /* ---- Art helpers ---- */
-  function artPlaceholderColor(name) {
-    var h = 0;
-    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) & 0x7fffffff;
-    return 'hsl(' + (h % 360) + ',45%,35%)';
-  }
-
-  function artPlaceholderLetter(name) {
-    return (name || '?').charAt(0).toUpperCase();
-  }
-
-  function artThumb(g) {
-    var art = g.art || {};
-    var color = artPlaceholderColor(g.folder || g.name);
-    var letter = artPlaceholderLetter(g.name);
-    var ph = '<span class="art-placeholder" style="background:' + color + '">' + letter + '</span>';
-    if (!art.thumbnail) return '<div class="art-thumb-cell">' + ph + '</div>';
-    return '<div class="art-thumb-cell">' +
-      '<img class="art-thumb" src="/' + esc(art.thumbnail) + '" onerror="this.classList.add(\'art-hidden\');this.nextElementSibling.style.display=\'flex\'">' +
-      '<span class="art-placeholder" style="background:' + color + ';display:none">' + letter + '</span></div>';
-  }
-
-  function buildArtPanel(g) {
-    var art = g.art || {};
-    var gallery = art.gallery || [];
-    var color = artPlaceholderColor(g.folder || g.name);
-    var letter = artPlaceholderLetter(g.name);
-
-    if (gallery.length === 0) {
-      return '<div class="ex-art-panel"><div class="art-placeholder-lg" style="background:' + color + '">' + letter + '</div></div>';
-    }
-
-    var h = '<div class="ex-art-panel" onmouseenter="window._pauseArt()" onmouseleave="window._resumeArt()">';
-    gallery.forEach(function(src, i) {
-      h += '<img src="/' + esc(src) + '" class="art-gallery-img' + (i === 0 ? ' art-active' : '') + '" onerror="this.classList.add(\'art-hidden\');this.classList.remove(\'art-active\')">';
-    });
-    if (gallery.length > 1) {
-      h += '<div class="ex-art-counter"><span class="art-idx">1</span> / ' + gallery.length + '</div>';
-      h += '<div class="ex-art-dots">';
-      gallery.forEach(function(_, i) {
-        h += '<div class="dot' + (i === 0 ? ' active' : '') + '"></div>';
-      });
-      h += '</div>';
-    }
-    h += '</div>';
-    return h;
-  }
-
-  /* ---- Art rotation state ---- */
-  var artCycleTimer = null;
-  var artCycleIdx = 0;
-  var artCyclePaused = false;
-
-  function startArtCycle() {
-    stopArtCycle();
-    artCycleIdx = 0;
-    artCyclePaused = false;
-    artCycleTimer = setInterval(function() {
-      if (artCyclePaused) return;
-      var panel = document.querySelector('.ex-art-panel');
-      if (!panel) { stopArtCycle(); return; }
-      var imgs = panel.querySelectorAll('.art-gallery-img');
-      if (imgs.length <= 1) return;
-
-      // Collect visible (non-errored) images
-      var visible = [];
-      for (var i = 0; i < imgs.length; i++) {
-        if (!imgs[i].classList.contains('art-hidden')) visible.push(i);
-      }
-      if (visible.length <= 1) return;
-
-      // Find current active among visible
-      var curVisIdx = -1;
-      for (var j = 0; j < visible.length; j++) {
-        if (imgs[visible[j]].classList.contains('art-active')) { curVisIdx = j; break; }
-      }
-      var nextVisIdx = (curVisIdx + 1) % visible.length;
-
-      // Swap active
-      for (var k = 0; k < imgs.length; k++) imgs[k].classList.remove('art-active');
-      imgs[visible[nextVisIdx]].classList.add('art-active');
-
-      // Update dots + counter
-      var dots = panel.querySelectorAll('.dot');
-      for (var d = 0; d < dots.length; d++) dots[d].classList.remove('active');
-      if (dots[visible[nextVisIdx]]) dots[visible[nextVisIdx]].classList.add('active');
-      var counter = panel.querySelector('.art-idx');
-      if (counter) counter.textContent = visible[nextVisIdx] + 1;
-    }, 4000);
-  }
-
-  function stopArtCycle() {
-    if (artCycleTimer) { clearInterval(artCycleTimer); artCycleTimer = null; }
-    artCycleIdx = 0;
-  }
-
-  window._pauseArt = function() { artCyclePaused = true; };
-  window._resumeArt = function() { artCyclePaused = false; };
-
-  function nextStep(g) {
-    if (g.status === 'placeholder') return 'Manual launch';
-    var p = (g.phase || '').toLowerCase();
-    if (p.indexOf('concept') !== -1) return 'Build prototype';
-    if (p.indexOf('prototype') !== -1) return 'Core mechanics';
-    if ((g.completion || 0) >= 80) return 'Polish & ship';
-    if ((g.completion || 0) >= 50) return 'Content pass';
-    if ((g.completion || 0) >= 25) return 'Continue dev';
-    return 'Early dev';
-  }
-
-  /* ---- Render table ---- */
-  function renderTable(games) {
-    gcEl.textContent = games.length + ' game' + (games.length !== 1 ? 's' : '');
-    if (!games.length) {
-      tbody.innerHTML = '<tr><td colspan="35" style="text-align:center;padding:2rem;color:var(--text-dark)">No games match your filters.</td></tr>';
+  function renderKpis() {
+    if (!els.kpis) return;
+    var g = S.games;
+    if (!g) {
+      var sk = '';
+      for (var i = 0; i < 5; i++) sk += '<div class="l-card l-kpi"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-kpi"></span><span class="l-skeleton gm-sk-sub"></span></div>';
+      els.kpis.innerHTML = S.gamesError ? kpi('Games', '—', '', 'Could not load games', '') : sk;
       return;
     }
-    var h = '';
-    games.forEach(function(g, i) {
-      var d = g.dashboard || {};
-      var c = d.compliance || {};
-      var f = d.featureFlags || {};
-      var cat = d.categoryCompletion || {};
-      var dt = d.dates || {};
-      var ex = expandedId === g.id;
-
-      h += '<tr data-id="' + g.id + '" class="game-row">';
-      /* Always visible */
-      h += '<td class="ci">' + (i + 1) + '</td>';
-      h += '<td><button class="play-btn" data-game="' + g.id + '" data-name="' + esc(g.name) + '" title="Launch ' + esc(g.name) + '">\u25B6</button></td>';
-      h += '<td><button class="claude-btn" data-game="' + g.id + '" title="Launch Claude Code"><svg viewBox="0 0 16 16" width="14" height="14" shape-rendering="crispEdges"><rect x="3" y="0" width="2" height="4" fill="#cc5b3e"/><rect x="11" y="0" width="2" height="4" fill="#cc5b3e"/><rect x="2" y="4" width="12" height="8" fill="#cc5b3e"/><rect x="5" y="6" width="2" height="2" fill="#fff"/><rect x="9" y="6" width="2" height="2" fill="#fff"/><rect x="3" y="12" width="3" height="2" fill="#cc5b3e"/><rect x="10" y="12" width="3" height="2" fill="#cc5b3e"/></svg></button></td>';
-      h += '<td>' + artThumb(g) + '</td>';
-      h += '<td class="al cn">' + esc(g.name);
-      if (c.missingFiles && c.missingFiles.length > 0 && (c.complianceScore || 0) < 5) {
-        h += '<span class="mpill" title="Missing: ' + esc(c.missingFiles.join(', ')) + '">' + c.missingFiles.length + ' gaps</span>';
+    var godot = 0, html = 0, sum = 0, tTotal = 0, tPass = 0, tFail = 0, tWarn = 0, stale = 0;
+    g.forEach(function (x) {
+      if (x.engineType === 'godot') godot++;
+      else if (x.engineType === 'html') html++;
+      sum += x.completion || 0;
+      if (hasTests(x)) {
+        tTotal++;
+        var st = testInfo(x).st;
+        if (st === 'ok') tPass++; else if (st === 'bad') tFail++; else if (st === 'warn') tWarn++;
       }
-      h += '</td>';
-      /* Updated (always visible) */
-      h += '<td>' + fmtTimestamp(dt.lastCodeUpdate) + '</td>';
-      /* Core */
-      h += '<td class="core-col ' + engCls(g.engineType) + '">' + esc(g.engine) + '</td>';
-      h += '<td class="core-col ' + phsCls(g.phase) + '">' + esc(g.phase) + '</td>';
-      h += '<td class="core-col ci">' + (g.subphase != null ? g.subphase : '<span style="color:var(--text-dark)">\u2014</span>') + '</td>';
-      h += '<td class="core-col">' + compBar(g.completion || 0) + '</td>';
-      h += '<td class="core-col"><span class="sa-' + g.status + '">' + esc(g.status) + '</span></td>';
-      h += '<td class="al core-col" style="font-size:0.68rem;color:var(--text-dim)">' + nextStep(g) + '</td>';
-      /* Features */
-      h += '<td class="feat-col">' + triIcon(f.controllerSupport) + '</td>';
-      h += '<td class="feat-col">' + triIcon(f.firstVisualUpgrade) + '</td>';
-      h += '<td class="feat-col">' + triIcon(f.achievements) + '</td>';
-      h += '<td class="feat-col">' + triIcon(f.testingScripts) + '</td>';
-      h += '<td class="feat-col">' + triIcon(f.documentationComplete) + '</td>';
-      h += '<td class="feat-col">' + assetBadge(g) + '</td>';
-      /* Progress */
-      h += '<td class="al prog-col" style="font-size:0.68rem;color:var(--text-dim);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(g.currentGoal || '') + '">' + esc(g.currentGoal || '\u2014') + '</td>';
-      h += '<td class="al prog-col" style="font-size:0.68rem;color:var(--text-dim);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(g.currentTask || '') + '">' + esc(g.currentTask || '\u2014') + '</td>';
-      h += '<td class="prog-col">' + fmtWorkMode(g.workMode) + '</td>';
-      /* Compliance */
-      h += '<td class="comp-col">' + cBadge(c.complianceScore || 0, c.complianceTotal || 8) + '</td>';
-      h += '<td class="comp-col">' + boolIcon(c.hasClaudeMd) + '</td>';
-      h += '<td class="comp-col">' + boolIcon(c.hasGameDirection) + '</td>';
-      h += '<td class="comp-col">' + boolIcon(c.hasTestPlan) + '</td>';
-      h += '<td class="comp-col">' + boolIcon(c.hasStatusHtml) + '</td>';
-      /* Categories */
-      h += '<td class="cat-col">' + catCell(cat.graphics) + '</td>';
-      h += '<td class="cat-col">' + catCell(cat.gameplay) + '</td>';
-      h += '<td class="cat-col">' + catCell(cat.menus) + '</td>';
-      h += '<td class="cat-col">' + catCell(cat.controls) + '</td>';
-      h += '<td class="cat-col">' + catCell(cat.music) + '</td>';
-      /* Tracking */
-      h += '<td class="al track-col">' + fmtEditFile(dt.lastCodeFile) + '</td>';
-      h += '<td class="al track-col">' + fmtCommitMsg(dt.lastCommitMsg) + '</td>';
-      h += '<td class="track-col">' + fmtDateOnly(dt.lastGameplayUpdate) + '</td>';
-      h += '<td class="track-col">' + fmtDateOnly(dt.lastArtUpdate) + '</td>';
-      h += '</tr>';
-
-      if (ex) h += buildExpand(g);
+      if (isStale(x)) stale++;
     });
-    tbody.innerHTML = h;
+    var other = g.length - godot - html;
+    var avg = g.length ? Math.round(sum / g.length) : 0;
+    var ct = S.claudeToday;
+    var claudeVal = ct === undefined ? '<span class="l-skeleton gm-sk-inline"></span>' : ct && ct.costUsd !== undefined ? esc(L.fmt.usd(ct.costUsd)) : '—';
+    var claudeSub = ct === undefined ? 'Loading…' : ct ? (ct.sessions || 0) + ' session' + (ct.sessions === 1 ? '' : 's') + ' · API-equivalent' : 'Usage tracking not available yet';
+    els.kpis.innerHTML =
+      kpi('Games', String(g.length), '', godot + ' Godot · ' + html + ' HTML5' + (other ? ' · ' + other + ' other' : ''), '') +
+      kpi('Avg completion', String(avg), '%', 'across ' + g.length + ' games', 'gm-v-blue', { cls: 'brand', pct: avg }) +
+      kpi('Tests passing', String(tPass), '/ ' + tTotal, tFail + ' failing · ' + (tTotal - tPass - tFail - tWarn) + ' not run' + (tWarn ? ' · ' + tWarn + ' warning' : ''), 'gm-v-green', { cls: 'ok', pct: tTotal ? 100 * tPass / tTotal : 0 }) +
+      kpi('Stale repos', String(stale), '', 'no code update in ' + STALE_DAYS + '+ days', stale ? 'gm-v-orange' : '') +
+      kpi('Claude today', claudeVal, '', claudeSub, 'gm-v-claude');
   }
 
-  /* ---- Expand row ---- */
-  function buildExpand(g) {
-    var d = g.dashboard || {};
-    var c = d.compliance || {};
-    var ms = g.milestones || {};
-    var tech = g.tech || {};
-    var ts = g.testingStatus || {};
-
-    var h = '<tr class="expand-row"><td colspan="35"><div class="ex-content">';
-
-    /* Art panel */
-    h += buildArtPanel(g);
-
-    /* Info grid */
-    h += '<div class="ex-info-grid">';
-
-    /* Left: compliance grid */
-    h += '<div class="ex-section"><h4>File Compliance (' + (c.complianceScore || 0) + '/8)</h4><div class="ex-grid">';
-    var files = [
-      ['CLAUDE.md', c.hasClaudeMd], ['game_direction.md', c.hasGameDirection],
-      ['test_plan.md', c.hasTestPlan], ['status.html', c.hasStatusHtml],
-      ['game.config.json', c.hasGameConfig], ['project_status.json', c.hasProjectStatus],
-      ['achievements.json', c.hasAchievements], ['achievements_integration.md', c.hasAchievementsIntegration]
-    ];
-    files.forEach(function(f) { h += '<div class="ex-item">' + boolIcon(f[1]) + ' ' + esc(f[0]) + '</div>'; });
-    h += '</div></div>';
-
-    /* Center: milestones */
-    h += '<div class="ex-section"><h4>Milestones</h4>';
-    var mlist = [
-      ['First Graphics Pass', ms.firstGraphicsPass],
-      ['Controller Integration', ms.controllerIntegration],
-      ['Core Gameplay Loop', ms.coreGameplayLoop],
-      ['Vertical Slice', ms.verticalSlice],
-      ['Content Complete', ms.contentComplete],
-      ['Production Ready', ms.productionReady]
-    ];
-    mlist.forEach(function(m) { h += '<div class="ex-item">' + boolIcon(!!m[1]) + ' ' + esc(m[0]) + '</div>'; });
-    h += '</div>';
-
-    /* Right: tech + tests */
-    h += '<div class="ex-section"><h4>Tech Stack</h4>';
-    if (tech.engine) h += '<div class="ex-item">Engine: ' + esc(tech.engine + ' ' + (tech.engineVersion || '')) + '</div>';
-    if (tech.languages && tech.languages.length) h += '<div class="ex-item">Languages: ' + esc(tech.languages.join(', ')) + '</div>';
-    if (tech.graphicsType) h += '<div class="ex-item">Graphics: ' + esc(tech.graphicsType) + '</div>';
-    h += '<h4 style="margin-top:0.6rem">Testing</h4>';
-    if (ts.status) h += '<div class="ex-item">Status: ' + esc(ts.status) + '</div>';
-    if (ts.notes) h += '<div class="ex-item" style="white-space:normal">' + esc(ts.notes) + '</div>';
-    h += '<div id="tr-' + g.id + '"></div>';
-    h += '</div>';
-
-    /* Recent Changes (4th column) */
-    var dt = d.dates || {};
-    var commits = dt.recentCommits || [];
-    h += '<div class="ex-section"><h4>Recent Changes</h4>';
-    if (commits.length > 0) {
-      commits.forEach(function(cm) {
-        var cDate = '';
-        if (cm.date) {
-          var dd = new Date(cm.date);
-          var cmo = dd.getMonth() + 1;
-          var cdy = dd.getDate();
-          var chr = dd.getHours();
-          var cmn = String(dd.getMinutes()).padStart(2, '0');
-          var campm = chr >= 12 ? 'pm' : 'am';
-          var chr12 = chr % 12 || 12;
-          cDate = cmo + '/' + cdy + ' ' + chr12 + ':' + cmn + campm;
-        }
-        h += '<div style="display:flex;gap:0.5rem;align-items:baseline;padding:0.15rem 0;font-size:0.7rem;border-bottom:1px solid rgba(42,37,69,0.5)">';
-        h += '<span style="color:var(--text-dark);flex-shrink:0;min-width:80px;font-size:0.65rem">' + esc(cDate) + '</span>';
-        h += '<span style="color:var(--text);white-space:normal">' + esc(cm.message) + '</span>';
-        h += '</div>';
-      });
-    } else {
-      h += '<div class="ex-item">No git history</div>';
-    }
-    h += '</div>';
-
-    /* 5th column: Shared Assets */
-    h += '<div class="ex-section"><h4>Shared Assets</h4>';
-    var gamePkgs = g.sharedAssetPackages || [];
-    if (gamePkgs.length > 0 && allPackages.length > 0) {
-      gamePkgs.forEach(function(pid) {
-        var pkg = null;
-        for (var pi = 0; pi < allPackages.length; pi++) {
-          if (allPackages[pi].id === pid) { pkg = allPackages[pi]; break; }
-        }
-        if (pkg) {
-          h += '<span class="pkg-badge">' + esc(pkg.name) + '<span class="pkg-count">(' + pkg.assetCount + ')</span></span>';
-        } else {
-          h += '<span class="pkg-badge" style="opacity:0.5">' + esc(pid) + ' <span class="pkg-count">(missing)</span></span>';
-        }
-      });
-    } else if (gamePkgs.length > 0) {
-      gamePkgs.forEach(function(pid) {
-        h += '<span class="pkg-badge" style="opacity:0.5">' + esc(pid) + '</span>';
-      });
-    } else {
-      h += '<div class="ex-item">No packages subscribed</div>';
-    }
-    h += '</div>';
-
-    h += '</div>'; /* end ex-info-grid */
-    h += '</div>'; /* end ex-content */
-
-    /* Actions */
-    h += '<div class="ex-actions">';
-    if (g.files && g.files.claudeMd) h += '<a href="/api/file?path=' + encodeURIComponent(g.files.claudeMd) + '" target="_blank">View CLAUDE.md</a>';
-    if (g.files && g.files.gameDirection) h += '<a href="/api/file?path=' + encodeURIComponent(g.files.gameDirection) + '" target="_blank">View Direction</a>';
-    if (g.hasTestRunner) h += '<button class="btn-t" onclick="event.stopPropagation();window._runTest(\'' + g.id + '\')">Run Tests</button>';
-    h += '<button class="btn-pkg" onclick="event.stopPropagation();window._openPkgModal(\'' + g.id + '\')">Manage Packages</button>';
-    h += '<button class="btn-claude" onclick="event.stopPropagation();launchClaude(\'' + g.id + '\')" title="Launch Claude Code with --dangerously-skip-permissions">Claude Code</button>';
-    h += '<button class="btn-action" onclick="event.stopPropagation();fetch(\'/api/open-terminal/\'+encodeURIComponent(\'' + esc(g.folder) + '\'),{method:\'POST\'})" title="Open Terminal">&gt;_ Terminal</button>';
-    h += '<button class="btn-action" onclick="event.stopPropagation();fetch(\'/api/open-vscode/\'+encodeURIComponent(\'' + esc(g.folder) + '\'),{method:\'POST\'})" title="Open VS Code">{} VS Code</button>';
-    h += '<button class="btn-action" onclick="event.stopPropagation();fetch(\'/api/open-folder/\'+encodeURIComponent(\'' + esc(g.folder) + '\'),{method:\'POST\'})" title="Open Folder">\uD83D\uDCC2 Folder</button>';
-    h += '<button class="btn-action btn-pin" onclick="event.stopPropagation();window.luminaPinGame(\'' + g.id + '\',\'' + esc(g.name).replace(/'/g, "\\'") + '\',' + (g.completion || 0) + ')" title="Pin to tray">\u2606 Pin</button>';
-    h += '<span class="ex-folder">' + esc(g.folder) + '/</span>';
-    h += '</div>';
-
-    h += '</td></tr>';
-    return h;
+  /* ============================================================
+     GAMES CARD
+     ============================================================ */
+  function isPinned(id) { return S.pinned.indexOf(id) >= 0; }
+  function togglePin(id) {
+    var i = S.pinned.indexOf(id);
+    if (i >= 0) S.pinned.splice(i, 1); else S.pinned.push(id);
+    lsSet('lumina-pinned-games', S.pinned);
+    var g = byId(S.games, id);
+    L.toast((i >= 0 ? 'Unpinned ' : 'Pinned ') + (g ? g.name : id), 'ok');
+    renderGames();
+    if (S.drawerId === id) renderDrawer();
   }
 
-  /* ---- Sorting ---- */
-  function sortVal(g, col) {
-    var d = g.dashboard || {};
-    switch (col) {
-      case 'index': return 0;
-      case 'name': return (g.name || '').toLowerCase();
-      case 'engine': return (g.engine || '').toLowerCase();
-      case 'phase': return (g.phase || '').toLowerCase();
-      case 'completion': return g.completion || 0;
-      case 'status': return g.status || '';
-      case 'complianceScore': return d.compliance ? d.compliance.complianceScore : 0;
-      case 'lastUpdated': return d.dates && d.dates.lastCodeUpdate ? d.dates.lastCodeUpdate : '';
-      case 'subphase': return g.subphase != null ? g.subphase : -1;
-      case 'workMode': return (g.workMode || '').toLowerCase();
-      case 'lastGameplay': return d.dates && d.dates.lastGameplayUpdate ? d.dates.lastGameplayUpdate : '';
-      case 'lastArt': return d.dates && d.dates.lastArtUpdate ? d.dates.lastArtUpdate : '';
-      case 'lastEditFile': return d.dates && d.dates.lastCodeFile ? d.dates.lastCodeFile.toLowerCase() : 'zzz';
-      case 'controllerSupport':
-      case 'firstVisualUpgrade':
-      case 'achievements':
-      case 'testingScripts':
-      case 'documentationComplete':
-        var ff = d.featureFlags || {};
-        var v = ff[col] || 'unknown';
-        return v === 'complete' ? 0 : v === 'partial' ? 1 : v === 'missing' ? 2 : 3;
-      default: return 0;
-    }
-  }
-
-  function doSort(games) {
-    if (sortCol === 'index') return games;
-    var dir = sortDir === 'asc' ? 1 : -1;
-    return games.slice().sort(function(a, b) {
-      var va = sortVal(a, sortCol), vb = sortVal(b, sortCol);
-      if (typeof va === 'string') return va.localeCompare(vb) * dir;
-      return (va - vb) * dir;
-    });
-  }
-
-  /* ---- Filtering ---- */
-  function matchesGenreFilter(g, key) {
-    var combined = ((g.genre || '') + ' ' + (g.tags || []).join(' ')).toLowerCase();
-    switch (key) {
-      case '2d': return combined.indexOf('2d') !== -1 || combined.indexOf('platformer') !== -1 || combined.indexOf('side-scroll') !== -1;
-      case '3d': return combined.indexOf('3d') !== -1;
-      case 'rpg': return combined.indexOf('rpg') !== -1;
-      case 'action': return combined.indexOf('action') !== -1 || combined.indexOf('fighter') !== -1 || combined.indexOf('combat') !== -1;
-      case 'platformer': return combined.indexOf('platformer') !== -1 || combined.indexOf('platform') !== -1;
-      default: return true;
-    }
-  }
-
-  function doFilter(games) {
-    var q = searchInput.value.toLowerCase().trim();
-    var ef = Object.keys(activeFilters.engine).filter(function(k) { return activeFilters.engine[k]; });
-    var cf = Object.keys(activeFilters.compliance).filter(function(k) { return activeFilters.compliance[k]; });
-    var gf = Object.keys(activeFilters.genre).filter(function(k) { return activeFilters.genre[k]; });
-
-    return games.filter(function(g) {
+  function filtered() {
+    var q = S.q.toLowerCase().trim();
+    var list = (S.games || []).filter(function (g) {
+      if (S.filter === 'godot' && g.engineType !== 'godot') return false;
+      if (S.filter === 'html' && g.engineType !== 'html') return false;
+      if (S.filter === 'attention' && !needsAttention(g)) return false;
       if (q) {
-        var hay = [g.name, g.folder, g.engine, g.genre, g.phase].join(' ').toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
-      }
-      if (ef.length > 0 && ef.indexOf(g.engineType) === -1) return false;
-      if (gf.length > 0) {
-        var genreMatch = false;
-        for (var gi = 0; gi < gf.length; gi++) {
-          if (matchesGenreFilter(g, gf[gi])) { genreMatch = true; break; }
-        }
-        if (!genreMatch) return false;
-      }
-      if (cf.length > 0) {
-        var cs = g.dashboard && g.dashboard.compliance ? g.dashboard.compliance.complianceScore : 0;
-        var ct = g.dashboard && g.dashboard.compliance ? g.dashboard.compliance.complianceTotal : 8;
-        var match = false;
-        for (var i = 0; i < cf.length; i++) {
-          if (cf[i] === 'full' && cs === ct) match = true;
-          if (cf[i] === 'gaps' && cs < ct) match = true;
-        }
-        if (!match) return false;
+        var hay = [g.name, g.folder, g.engine, g.genre, g.phase, g.currentGoal, (g.tags || []).join(' ')].join(' ').toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
       }
       return true;
     });
-  }
-
-  /* ---- Central render ---- */
-  function filterAndRender() {
-    stopArtCycle();
-    var filtered = doFilter(allGames);
-    var sorted = doSort(filtered);
-    renderSummary(allGames);
-    renderTable(sorted);
-    if (expandedId) startArtCycle();
-  }
-
-  /* ---- Row click → expand/collapse (skip play/claude buttons) ---- */
-  tbody.addEventListener('click', function(e) {
-    var btn = e.target.closest('.play-btn');
-    if (btn) {
-      e.stopPropagation();
-      window._launchGame(btn.getAttribute('data-game'), btn.getAttribute('data-name'));
-      return;
-    }
-    var cbtn = e.target.closest('.claude-btn');
-    if (cbtn) {
-      e.stopPropagation();
-      launchClaude(cbtn.getAttribute('data-game'));
-      return;
-    }
-    var row = e.target.closest('tr.game-row');
-    if (!row) return;
-    var id = row.getAttribute('data-id');
-    if (id) {
-      expandedId = (expandedId === id) ? null : id;
-      filterAndRender();
-    }
-  });
-
-  /* ---- Sort header click ---- */
-  document.getElementById('sortRow').addEventListener('click', function(e) {
-    var th = e.target.closest('th[data-sort]');
-    if (!th) return;
-    var col = th.getAttribute('data-sort');
-    if (sortCol === col) { sortDir = sortDir === 'asc' ? 'desc' : 'asc'; }
-    else { sortCol = col; sortDir = (col === 'lastUpdated' || col === 'completion') ? 'desc' : 'asc'; }
-    updateSortUI();
-    filterAndRender();
-  });
-
-  function updateSortUI() {
-    var ths = document.querySelectorAll('#sortRow th[data-sort]');
-    for (var i = 0; i < ths.length; i++) {
-      var th = ths[i];
-      var arrow = th.querySelector('.sa');
-      th.classList.remove('sorted');
-      if (arrow) arrow.textContent = '';
-      if (th.getAttribute('data-sort') === sortCol) {
-        th.classList.add('sorted');
-        if (arrow) arrow.textContent = sortDir === 'asc' ? ' \u25B2' : ' \u25BC';
-      }
-    }
-  }
-
-  /* ---- Chip toggles ---- */
-  var chips = document.querySelectorAll('.chip');
-  for (var ci = 0; ci < chips.length; ci++) {
-    chips[ci].addEventListener('click', function() {
-      var ft = this.getAttribute('data-filter');
-      var fv = this.getAttribute('data-value');
-      if (activeFilters[ft][fv]) {
-        delete activeFilters[ft][fv];
-        this.classList.remove('active');
-      } else {
-        activeFilters[ft][fv] = true;
-        this.classList.add('active');
-      }
-      filterAndRender();
+    var col = colById(S.sort.key) || colById('updated');
+    var dir = S.sort.dir === 'asc' ? 1 : -1;
+    return list.sort(function (a, b) {
+      var pa = isPinned(a.id), pb = isPinned(b.id);
+      if (pa !== pb) return pa ? -1 : 1;
+      var va = col.sort(a), vb = col.sort(b);
+      var r = typeof va === 'string' ? va.localeCompare(vb) : va - vb;
+      if (r === 0) r = String(a.name).localeCompare(String(b.name)) * (dir === 1 ? 1 : -1);
+      return r * dir;
     });
   }
 
-  /* ---- Search (debounced) ---- */
-  searchInput.addEventListener('input', function() {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(filterAndRender, 250);
-  });
-
-  /* ---- Group column toggles ---- */
-  var tableWrap = document.querySelector('.table-wrap');
-  // Categories, Features, Compliance hidden by default
-  tableWrap.classList.add('hide-cat');
-  tableWrap.classList.add('hide-feat');
-  tableWrap.classList.add('hide-prog');
-  tableWrap.classList.add('hide-comp');
-
-  var gtogs = document.querySelectorAll('.gtog');
-  for (var gi = 0; gi < gtogs.length; gi++) {
-    gtogs[gi].addEventListener('click', function() {
-      var grp = this.getAttribute('data-group');
-      this.classList.toggle('off');
-      tableWrap.classList.toggle('hide-' + grp);
-    });
-  }
-
-  /* ---- Run Tests (single game) ---- */
-  window._runTest = function(gameId) {
-    var el = document.getElementById('tr-' + gameId);
-    if (el) el.innerHTML = '<div class="test-res" style="color:var(--cyan)">Running tests...</div>';
-    fetch('/api/tests/' + gameId, { method: 'POST' })
-      .then(function(r) { return r.json(); })
-      .then(function(res) {
-        if (!el) return;
-        var cls = res.status === 'pass' ? 'tp' : res.status === 'error' ? 'te' : 'tf';
-        var msg = res.status === 'pass'
-          ? 'Passed ' + (res.testsPassed || 0) + '/' + (res.testsTotal || 0)
-          : (res.status || 'fail') + ': ' + (res.testsFailed || 0) + ' failed';
-        if (res.rawOutput) msg += '<br><small style="opacity:0.7">' + esc(res.rawOutput.substring(0, 200)) + '</small>';
-        el.innerHTML = '<div class="test-res ' + cls + '">' + msg + '</div>';
-      })
-      .catch(function(err) {
-        if (el) el.innerHTML = '<div class="test-res te">Error: ' + esc(err.message) + '</div>';
-      });
-  };
-
-  /* ---- Launch Claude Code ---- */
-  function launchClaude(gameId) {
-    fetch('/api/claude/' + gameId, { method: 'POST' })
-      .then(function(r) { return r.json(); })
-      .then(function(res) {
-        if (res.status === 'launched') showToast('Claude Code launched for ' + gameId, 'success');
-        else showToast('Error: ' + (res.error || 'unknown'), 'error');
-      })
-      .catch(function(err) { showToast('Error: ' + err.message, 'error'); });
-  }
-
-  /* ---- Run All Tests ---- */
-  document.getElementById('runAllBtn').addEventListener('click', function() {
-    var btn = this;
-    btn.textContent = 'Running...';
-    btn.disabled = true;
-    fetch('/api/tests/run-all', { method: 'POST' })
-      .then(function(r) { return r.json(); })
-      .then(function(data) {
-        var rs = data.results || [];
-        var p = rs.filter(function(r) { return r.status === 'pass'; }).length;
-        var f = rs.filter(function(r) { return r.status === 'fail' || r.status === 'error'; }).length;
-        var s = rs.filter(function(r) { return r.status === 'skipped'; }).length;
-        showToast(p + ' passed, ' + f + ' failed, ' + s + ' skipped', f > 0 ? 'error' : 'success');
-        btn.textContent = 'Run All Tests'; btn.disabled = false;
-      })
-      .catch(function(err) {
-        showToast('Test run failed: ' + err.message, 'error');
-        btn.textContent = 'Run All Tests'; btn.disabled = false;
-      });
-  });
-
-  /* ---- Refresh ---- */
-  document.getElementById('refreshBtn').addEventListener('click', function() {
-    tbody.innerHTML = '<tr><td colspan="35" class="loading">Refreshing...</td></tr>';
-    loadData().then(function(games) { allGames = games; filterAndRender(); });
-  });
-
-  /* ---- Launch Game ---- */
-  window._launchGame = function(gameId, gameName) {
-    fetch('/launch/' + gameId)
-      .then(function(r) { return r.json(); })
-      .then(function(res) {
-        if (res.status === 'launched') {
-          showToast('Launched ' + gameName, 'success');
-        } else if (res.status === 'embed') {
-          window.open(res.embedUrl, '_blank');
-          showToast('Opened ' + gameName + ' in new tab', 'info');
-        } else if (res.status === 'placeholder') {
-          showToast(gameName + ' — manual launch required', 'info');
-        } else {
-          showToast('Launched ' + gameName, 'success');
-        }
-      })
-      .catch(function(err) {
-        showToast('Failed to launch ' + gameName + ': ' + err.message, 'error');
-      });
-  };
-
-  /* ---- Column Resize ---- */
-  function initColumnResize() {
-    var ths = document.querySelectorAll('#sortRow th');
-    for (var i = 0; i < ths.length; i++) {
-      var handle = document.createElement('div');
-      handle.className = 'th-resize-handle';
-      ths[i].appendChild(handle);
-      handle.addEventListener('mousedown', (function(th) {
-        return function(e) {
-          e.preventDefault();
-          e.stopPropagation();
-          var startX = e.pageX;
-          var startW = th.offsetWidth;
-          this.classList.add('active');
-          var self = this;
-          function onMove(ev) { th.style.width = Math.max(28, startW + ev.pageX - startX) + 'px'; }
-          function onUp() {
-            document.removeEventListener('mousemove', onMove);
-            document.removeEventListener('mouseup', onUp);
-            self.classList.remove('active');
-          }
-          document.addEventListener('mousemove', onMove);
-          document.addEventListener('mouseup', onUp);
-        };
-      })(ths[i]));
-    }
-  }
-
-  /* ---- Toast ---- */
-  function showToast(msg, type) {
-    return window.Lumina.toast(msg, type);
-    var t = document.getElementById('toast');
-    t.textContent = msg;
-    t.className = (type || 'info') + ' show';
-    setTimeout(function() { t.classList.remove('show'); }, 4000);
-  }
-  /* toasts go through Lumina.toast (js/core/lumina-core.js) */
-
-  /* ---- Package Modal ---- */
-  var pkgModalEl = document.getElementById('pkgModal');
-  var pkgModalBody = document.getElementById('pkgModalBody');
-
-  window._openPkgModal = function(gameId) {
-    var game = null;
-    for (var i = 0; i < allGames.length; i++) {
-      if (allGames[i].id === gameId) { game = allGames[i]; break; }
-    }
-    if (!game) return;
-    pkgModalGameId = gameId;
-    pkgModalSelected = (game.sharedAssetPackages || []).slice();
-    document.getElementById('pkgModalTitle').textContent = 'Manage Packages — ' + (game.name || gameId);
-    renderPkgModal();
-    pkgModalEl.classList.add('open');
-  };
-
-  function renderPkgModal() {
-    if (allPackages.length === 0) {
-      pkgModalBody.innerHTML = '<div class="pkg-empty">No packages defined yet.<br>Add packages to <code>shared_assets/packages.json</code> to get started.</div>';
-      return;
-    }
-    var h = '';
-    allPackages.forEach(function(pkg) {
-      var sel = pkgModalSelected.indexOf(pkg.id) !== -1;
-      h += '<div class="pkg-row' + (sel ? ' selected' : '') + '" data-pkg="' + esc(pkg.id) + '">';
-      h += '<div class="pkg-check">' + (sel ? '\u2714' : '') + '</div>';
-      h += '<div class="pkg-info">';
-      h += '<div class="pkg-name">' + esc(pkg.name) + '</div>';
-      if (pkg.description) h += '<div class="pkg-desc">' + esc(pkg.description) + '</div>';
-      h += '<div class="pkg-meta">';
-      h += '<span>' + pkg.assetCount + ' assets</span>';
-      if (pkg.dimension) h += '<span>' + esc(pkg.dimension) + '</span>';
-      if (pkg.theme) h += '<span>' + esc(pkg.theme) + '</span>';
-      if (pkg.category) h += '<span>' + esc(pkg.category) + '</span>';
-      h += '</div></div></div>';
-    });
-    pkgModalBody.innerHTML = h;
-  }
-
-  pkgModalBody.addEventListener('click', function(e) {
-    var row = e.target.closest('.pkg-row');
-    if (!row) return;
-    var pkgId = row.getAttribute('data-pkg');
-    var idx = pkgModalSelected.indexOf(pkgId);
-    if (idx !== -1) pkgModalSelected.splice(idx, 1);
-    else pkgModalSelected.push(pkgId);
-    renderPkgModal();
-  });
-
-  function closePkgModal() {
-    pkgModalEl.classList.remove('open');
-    pkgModalGameId = null;
-    pkgModalSelected = [];
-  }
-
-  document.getElementById('pkgModalClose').addEventListener('click', closePkgModal);
-  document.getElementById('pkgModalCancel').addEventListener('click', closePkgModal);
-  pkgModalEl.addEventListener('click', function(e) {
-    if (e.target === pkgModalEl) closePkgModal();
-  });
-  document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape' && pkgModalEl.classList.contains('open')) closePkgModal();
-  });
-
-  document.getElementById('pkgModalSave').addEventListener('click', function() {
-    if (!pkgModalGameId) return;
-    var btn = this;
-    btn.textContent = 'Saving...';
-    btn.disabled = true;
-    fetch('/api/games/' + pkgModalGameId + '/packages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ packages: pkgModalSelected })
-    }).then(function(r) { return r.json(); })
-    .then(function(res) {
-      if (res.status === 'updated') {
-        showToast('Packages updated for ' + pkgModalGameId, 'success');
-        // Refresh data
-        Promise.all([loadData(), loadPackages()]).then(function(results) {
-          allGames = results[0];
-          allPackages = results[1];
-          filterAndRender();
-          renderMatrix();
-        });
-      } else {
-        showToast('Error: ' + (res.error || 'unknown'), 'error');
-      }
-      closePkgModal();
-      btn.textContent = 'Save Changes'; btn.disabled = false;
-    }).catch(function(err) {
-      showToast('Error: ' + err.message, 'error');
-      btn.textContent = 'Save Changes'; btn.disabled = false;
-    });
-  });
-
-  /* ---- Package Matrix ---- */
-  var matrixSection = document.getElementById('matrixSection');
-  var matrixContent = document.getElementById('matrixContent');
-
-  document.getElementById('matrixBtn').addEventListener('click', function() {
-    this.classList.toggle('active');
-    matrixSection.classList.toggle('open');
-    if (matrixSection.classList.contains('open')) renderMatrix();
-  });
-
-  function renderMatrix() {
-    if (allPackages.length === 0) {
-      matrixContent.innerHTML = '<div class="matrix-empty">No packages defined yet.</div>';
-      return;
-    }
-    // Filter games that have at least one package subscription
-    var subGames = allGames.filter(function(g) {
-      return g.sharedAssetPackages && g.sharedAssetPackages.length > 0;
-    });
-    if (subGames.length === 0) {
-      matrixContent.innerHTML = '<div class="matrix-empty">No games subscribed to packages yet.</div>';
-      return;
-    }
-    var h = '<table class="matrix-table"><thead><tr><th>Game</th>';
-    allPackages.forEach(function(pkg) {
-      h += '<th title="' + esc(pkg.description || pkg.name) + '">' + esc(pkg.name) + '</th>';
-    });
-    h += '</tr></thead><tbody>';
-    subGames.forEach(function(g) {
-      h += '<tr><td>' + esc(g.name) + '</td>';
-      allPackages.forEach(function(pkg) {
-        var has = g.sharedAssetPackages.indexOf(pkg.id) !== -1;
-        h += '<td><span class="matrix-dot ' + (has ? 'on' : 'off') + '"></span></td>';
-      });
-      h += '</tr>';
-    });
-    h += '</tbody></table>';
-    matrixContent.innerHTML = h;
-  }
-
-  /* ---- Init ---- */
-  console.log('[Dashboard] Initializing...');
-  Promise.all([loadData(), loadPackages()]).then(function(results) {
-    allGames = results[0];
-    allPackages = results[1];
-    console.log('[Dashboard] Init complete, rendering', allGames.length, 'games,', allPackages.length, 'packages');
-    filterAndRender();
-    updateSortUI();
-    initColumnResize();
-    initDockPanel();
-    initColumnContextMenu();
-  }).catch(function(err) {
-    console.error('[Dashboard] Init error:', err);
-  });
-
-  /* ============================================================
-     DOCK PANEL — Slot modules into the right side of dashboard
-     ============================================================ */
-  function initDockPanel() {
-    var dockPanel = document.getElementById('dockPanel');
-    var dockToggle = document.getElementById('dockToggleBtn');
-    var dockResize = document.getElementById('dockResizeHandle');
-    if (!dockPanel || !dockToggle) return;
-
-    var dockSlots = []; // { mode, iframe } per occupied slot
-    var maxSlots = 3;
-    var DOCK_MODES = ['pipeline', 'claude', 'hunyuan', 'audio', 'kanban'];
-
-    // Restore saved dock width
-    var savedWidth = localStorage.getItem('lumina-dock-width');
-    if (savedWidth) dockPanel.style.width = savedWidth + 'px';
-
-    // Toggle dock panel
-    dockToggle.addEventListener('click', function() {
-      dockPanel.classList.toggle('open');
-      dockToggle.classList.toggle('active', dockPanel.classList.contains('open'));
-    });
-
-    // Resize handle
-    var resizing = false;
-    dockResize.addEventListener('mousedown', function(e) {
-      e.preventDefault();
-      resizing = true;
-      dockResize.classList.add('active');
-      var startX = e.clientX;
-      var startW = dockPanel.offsetWidth;
-      function onMove(e2) {
-        var diff = startX - e2.clientX;
-        var newW = Math.max(280, Math.min(window.innerWidth * 0.6, startW + diff));
-        dockPanel.style.width = newW + 'px';
-      }
-      function onUp() {
-        resizing = false;
-        dockResize.classList.remove('active');
-        localStorage.setItem('lumina-dock-width', dockPanel.offsetWidth);
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-      }
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
-    });
-
-    // Build slot HTML
-    function renderSlots() {
-      var html = '<div class="dock-resize-handle" id="dockResizeHandle"></div>';
-      for (var i = 0; i < dockSlots.length; i++) {
-        var s = dockSlots[i];
-        html += '<div class="dock-slot" data-slot-idx="' + i + '">' +
-          '<div class="dock-slot-header">' +
-          '<span class="dock-slot-title">' + s.mode.toUpperCase() + '</span>' +
-          '<button class="dock-slot-btn" data-action="popout" data-idx="' + i + '" title="Pop out to window">' +
-          '<svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>' +
-          '</button>' +
-          '<button class="dock-slot-btn close-btn" data-action="close" data-idx="' + i + '" title="Close">&times;</button>' +
-          '</div>' +
-          '<div class="dock-slot-content">' +
-          '<iframe src="lumina%20dashboard.html?detach=' + s.mode + '&docked=true"></iframe>' +
-          '</div>' +
-          '</div>';
-      }
-      // Add empty slot if room
-      if (dockSlots.length < maxSlots) {
-        html += '<div class="dock-slot" data-slot-idx="' + dockSlots.length + '">' +
-          '<div class="dock-slot-empty"><button class="dock-add-btn" data-slot="' + dockSlots.length + '">+ Add Module</button></div>' +
-          '</div>';
-      }
-      dockPanel.innerHTML = html;
-      wireSlotEvents();
-      // Re-wire resize handle
-      var newHandle = dockPanel.querySelector('.dock-resize-handle');
-      if (newHandle) {
-        newHandle.addEventListener('mousedown', function(e) {
-          dockResize.dispatchEvent(new MouseEvent('mousedown', e));
-        });
-      }
-    }
-
-    function wireSlotEvents() {
-      // Close / Popout buttons
-      dockPanel.querySelectorAll('.dock-slot-btn').forEach(function(btn) {
-        btn.addEventListener('click', function() {
-          var idx = parseInt(btn.dataset.idx);
-          var action = btn.dataset.action;
-          if (action === 'close') {
-            dockSlots.splice(idx, 1);
-            renderSlots();
-            if (dockSlots.length === 0) {
-              dockPanel.classList.remove('open');
-              dockToggle.classList.remove('active');
-            }
-          } else if (action === 'popout') {
-            var mode = dockSlots[idx].mode;
-            dockSlots.splice(idx, 1);
-            renderSlots();
-            window.open('lumina%20dashboard.html?detach=' + mode, 'lumina-detach-' + mode, 'width=1200,height=800');
-            if (dockSlots.length === 0) {
-              dockPanel.classList.remove('open');
-              dockToggle.classList.remove('active');
-            }
-          }
-        });
-      });
-      // Add buttons
-      dockPanel.querySelectorAll('.dock-add-btn').forEach(function(btn) {
-        btn.addEventListener('click', function(e) {
-          showDockMenu(btn, parseInt(btn.dataset.slot));
-        });
-      });
-    }
-
-    function showDockMenu(anchor, slotIdx) {
-      // Remove existing menu
-      var old = document.querySelector('.dock-menu');
-      if (old) old.remove();
-      var menu = document.createElement('div');
-      menu.className = 'dock-menu';
-      var usedModes = dockSlots.map(function(s) { return s.mode; });
-      var available = DOCK_MODES.filter(function(m) { return usedModes.indexOf(m) === -1; });
-      if (available.length === 0) {
-        menu.innerHTML = '<div class="dock-menu-item" style="color:#6a6450;cursor:default">All modules docked</div>';
-      } else {
-        for (var i = 0; i < available.length; i++) {
-          var item = document.createElement('button');
-          item.className = 'dock-menu-item';
-          item.textContent = available[i].charAt(0).toUpperCase() + available[i].slice(1);
-          item.dataset.mode = available[i];
-          item.addEventListener('click', function() {
-            var mode = this.dataset.mode;
-            dockSlots.push({ mode: mode });
-            menu.remove();
-            renderSlots();
-          });
-          menu.appendChild(item);
-        }
-      }
-      anchor.parentElement.appendChild(menu);
-      // Close on outside click
-      setTimeout(function() {
-        document.addEventListener('click', function closer(e2) {
-          if (!menu.contains(e2.target)) { menu.remove(); document.removeEventListener('click', closer); }
-        });
-      }, 0);
-    }
-
-    // Expose dock function for tab detach icons
-    window.luminaDockTab = function(mode) {
-      if (dockSlots.length >= maxSlots) return false;
-      var usedModes = dockSlots.map(function(s) { return s.mode; });
-      if (usedModes.indexOf(mode) !== -1) return false;
-      dockSlots.push({ mode: mode });
-      dockPanel.classList.add('open');
-      dockToggle.classList.add('active');
-      renderSlots();
-      return true;
+  function renderChips() {
+    var g = S.games || [];
+    var counts = {
+      all: g.length,
+      godot: g.filter(function (x) { return x.engineType === 'godot'; }).length,
+      html: g.filter(function (x) { return x.engineType === 'html'; }).length,
+      attention: g.filter(needsAttention).length
     };
-
-    // Initial render
-    renderSlots();
+    els.chips.innerHTML = [['all', 'All'], ['godot', 'Godot'], ['html', 'HTML5'], ['attention', 'Needs attention']].map(function (c) {
+      return '<button type="button" class="l-chip" data-filter="' + c[0] + '" aria-pressed="' + (S.filter === c[0]) + '"' +
+        (c[0] === 'attention' ? ' title="Failing tests, no code update in ' + STALE_DAYS + '+ days, or missing compliance files"' : '') + '>' +
+        esc(c[1]) + ' <span class="l-num">' + (S.games ? counts[c[0]] : '') + '</span></button>';
+    }).join('');
   }
 
-  /* ============================================================
-     COLUMN CONTEXT MENU — Right-click to hide, shift-click range
-     ============================================================ */
-  function initColumnContextMenu() {
-    var sortRow = document.getElementById('sortRow');
-    if (!sortRow) return;
-    var headerCells = Array.from(sortRow.children);
-    var hiddenCols = new Set();
-    var rangeStart = -1;
-    var styleEl = document.createElement('style');
-    styleEl.id = 'col-hide-style';
-    document.head.appendChild(styleEl);
+  function renderGames() {
+    if (!els.gbody) return;
+    renderChips();
+    els.view.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.view === S.view)); });
+    var isOpt = SORT_OPTIONS.some(function (o) { return o.key === S.sort.key; });
+    els.sort.value = isOpt ? S.sort.key : '';
+    els.colbar.hidden = S.view !== 'table';
+    if (S.view === 'table') renderColbar();
 
-    // Restore hidden columns from localStorage
-    try {
-      var saved = JSON.parse(localStorage.getItem('lumina-hidden-cols') || '[]');
-      saved.forEach(function(idx) { hiddenCols.add(idx); });
-      applyHiddenCols();
-    } catch(e) {}
-
-    function saveHiddenCols() {
-      localStorage.setItem('lumina-hidden-cols', JSON.stringify(Array.from(hiddenCols)));
-    }
-
-    function applyHiddenCols() {
-      // Build CSS rules for hidden columns (1-indexed for nth-child)
-      var rules = '';
-      hiddenCols.forEach(function(idx) {
-        var n = idx + 1;
-        rules += 'thead tr:nth-child(2) th:nth-child(' + n + '), tbody td:nth-child(' + n + ') { display: none; }\n';
-      });
-      styleEl.textContent = rules;
-      // Update group header colspans
-      updateGroupColspans();
-    }
-
-    function updateGroupColspans() {
-      var groupRow = sortRow.previousElementSibling;
-      if (!groupRow) return;
-      // Define column ranges for each group (0-indexed in headerCells)
-      var groups = [
-        { start: 0, end: 5, th: 0 },    // static cols (colspan=6)
-        { start: 6, end: 11, th: 1 },   // core-col (colspan=6)
-        { start: 12, end: 17, th: 2 },  // feat-col (colspan=6)
-        { start: 18, end: 20, th: 3 },  // prog-col (colspan=3)
-        { start: 21, end: 25, th: 4 },  // comp-col (colspan=5)
-        { start: 26, end: 30, th: 5 },  // cat-col (colspan=5)
-        { start: 31, end: 34, th: 6 },  // track-col (colspan=4)
-      ];
-      var groupThs = groupRow.children;
-      for (var g = 0; g < groups.length; g++) {
-        var grp = groups[g];
-        if (grp.th >= groupThs.length) continue;
-        var visible = 0;
-        for (var c = grp.start; c <= grp.end; c++) {
-          if (!hiddenCols.has(c)) visible++;
-        }
-        groupThs[grp.th].colSpan = Math.max(1, visible);
-        groupThs[grp.th].style.display = visible === 0 ? 'none' : '';
-      }
-    }
-
-    // Shift-click for range selection
-    sortRow.addEventListener('click', function(e) {
-      if (!e.shiftKey) { clearRangeSelection(); return; }
-      var th = e.target.closest('th');
-      if (!th) return;
-      var idx = headerCells.indexOf(th);
-      if (idx < 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-
-      if (rangeStart < 0) {
-        rangeStart = idx;
-        th.classList.add('col-range-selected');
-        // Also highlight column data cells
-        highlightColumnRange(idx, idx);
+    if (!S.games) {
+      if (S.gamesError) {
+        els.gbody.innerHTML = '<div class="l-empty"><h3>Couldn\'t load games</h3><p>' + esc(S.gamesError.message) + '</p>' +
+          '<button type="button" class="l-btn" data-act="retry">' + L.icon('refresh', 16) + 'Try again</button></div>';
       } else {
-        var start = Math.min(rangeStart, idx);
-        var end = Math.max(rangeStart, idx);
-        clearRangeHighlight();
-        highlightColumnRange(start, end);
+        var sk = '<div class="gm-grid">';
+        for (var i = 0; i < 8; i++) sk += '<div class="gm-gcard is-skeleton"><div class="l-skeleton gm-sk-thumb"></div><div class="gm-gcard-body"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-sub"></span><span class="l-skeleton gm-sk-sub"></span></div></div>';
+        els.gbody.innerHTML = sk + '</div>';
+      }
+      return;
+    }
+    var list = filtered();
+    S.visible = list;
+    if (!list.length) {
+      els.gbody.innerHTML = '<div class="l-empty"><h3>' + (S.games.length ? 'No games match' : 'No games found') + '</h3><p>' +
+        (S.games.length ? 'Try a different filter or search.' : 'Add a game folder with game.config.json to the games directory.') + '</p>' +
+        (S.games.length ? '<button type="button" class="l-btn" data-act="clear-filters">Clear filters</button>' : '') + '</div>';
+      return;
+    }
+    els.gbody.innerHTML = S.view === 'table' ? tableHtml(list) : cardsHtml(list);
+    if (S.focus >= list.length) S.focus = list.length - 1;
+    if (S.focus >= 0) setPadFocus(S.focus, true);
+  }
+
+  function thumbHtml(g, big) {
+    var art = g.art || {};
+    var ini = '<span class="gm-thumb-ini" aria-hidden="true">' + esc(initials(g.name)) + '</span>';
+    return '<div class="gm-thumb gm-c-' + gameColor(g) + (art.thumbnail ? ' has-img' : '') + (big ? ' big' : '') + '">' +
+      (art.thumbnail ? '<img class="gm-thumb-img" src="' + esc(fileUrl(art.thumbnail)) + '" alt="" loading="lazy">' : '') + ini + '</div>';
+  }
+
+  function cardsHtml(list) {
+    return '<div class="gm-grid" id="gm-grid">' + list.map(function (g, i) {
+      var h = healthOf(g), p = clampPct(g.completion);
+      var upd = dates(g).lastCodeUpdate;
+      return '<article class="gm-gcard" data-id="' + esc(g.id) + '" data-idx="' + i + '" tabindex="0" aria-label="' + esc(g.name) + ', ' + p + '% complete">' +
+        '<div class="gm-gcard-top">' + thumbHtml(g) +
+          '<span class="gm-ovl gm-ovl-l">' + esc(g.engine || g.engineType || '—') + '</span>' +
+          '<span class="gm-ovl gm-ovl-r"><span class="l-dot ' + h.st + '"></span>' + esc(h.label) + '</span>' +
+        '</div>' +
+        '<div class="gm-gcard-body">' +
+          '<div class="gm-gcard-name"><h3>' + esc(g.name) + '</h3>' + (isPinned(g.id) ? '<span class="gm-pin-mark" title="Pinned">' + L.icon('pin', 14) + '</span>' : '') + '</div>' +
+          '<span class="gm-gcard-phase" title="' + esc(phaseLine(g)) + '">' + esc(phaseLine(g)) + '</span>' +
+          '<div class="gm-pctcell gm-c-' + gameColor(g) + '"><span class="l-progress gm-tile-bar"><span style="width:' + p + '%"></span></span><b class="l-num">' + p + '%</b></div>' +
+          '<div class="gm-gcard-foot">' +
+            '<span class="gm-updated' + (isStale(g) ? ' is-stale' : '') + '" title="' + esc(upd ? L.fmt.dateTime(upd) : 'No code update recorded') + '">' + (upd ? 'Updated ' + esc(L.fmt.relTime(upd)) : 'No updates') + '</span>' +
+            '<button type="button" class="l-btn primary" data-act="play" data-id="' + esc(g.id) + '" aria-label="Play ' + esc(g.name) + '">' + L.icon('play', 14) + 'Play</button>' +
+            '<button type="button" class="l-icon-btn claude" data-act="claude" data-id="' + esc(g.id) + '" aria-label="Launch Claude in ' + esc(g.name) + '" title="Claude">' + L.icon('claude', 20) + '</button>' +
+          '</div>' +
+        '</div></article>';
+    }).join('') + '</div>';
+  }
+
+  function renderColbar() {
+    var hiddenN = S.hiddenCols.length;
+    els.colbar.innerHTML = '<span class="l-label">Columns</span>' + GROUPS.map(function (gr) {
+      return '<button type="button" class="l-chip gm-grp gm-grp-' + gr.id + '" data-group="' + gr.id + '" aria-pressed="' + !!S.groups[gr.id] + '">' + esc(gr.label) + '</button>';
+    }).join('') +
+      (hiddenN ? '<button type="button" class="l-btn sm ghost" data-act="show-cols">Show ' + hiddenN + ' hidden column' + (hiddenN === 1 ? '' : 's') + '</button>' : '') +
+      '<span class="gm-faint gm-hint">Right-click a header to hide it</span>';
+  }
+
+  function tableHtml(list) {
+    var cols = visibleCols();
+    // Group row: consecutive visible columns sharing a group → one cell (colspan computed, never hardcoded)
+    var groupRow = '', run = null;
+    function flush() { if (run) groupRow += '<th colspan="' + run.n + '" class="gm-gh' + (run.g === 'base' ? '' : ' gm-gh-' + run.g) + '">' + (run.g === 'base' ? '' : esc((byId(GROUPS, run.g) || {}).label || '')) + '</th>'; }
+    cols.forEach(function (c) {
+      if (run && run.g === c.group) run.n++;
+      else { flush(); run = { g: c.group, n: 1 }; }
+    });
+    flush();
+    var head = cols.map(function (c) {
+      var sorted = S.sort.key === c.id;
+      var aria = sorted ? (S.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none';
+      return '<th scope="col" data-col="' + c.id + '"' + (c.sort ? ' class="is-sortable' + (sorted ? ' is-sorted' : '') + '" aria-sort="' + aria + '" tabindex="0"' : '') + (c.center ? ' data-center' : '') + '>' +
+        esc(c.label) + (sorted ? '<span class="gm-sortarrow" aria-hidden="true">' + (S.sort.dir === 'asc' ? '▲' : '▼') + '</span>' : '') + '</th>';
+    }).join('');
+    var body = list.map(function (g, i) {
+      return '<tr class="gm-row-g" data-id="' + esc(g.id) + '" data-idx="' + i + '" tabindex="0">' + cols.map(function (c) {
+        return '<td' + (c.center ? ' data-center' : '') + (c.actions ? ' class="gm-td-act"' : '') + '>' + c.cell(g) + '</td>';
+      }).join('') + '</tr>';
+    }).join('');
+    return '<div class="gm-tablepad"><div class="l-table-wrap gm-tablewrap"><table class="l-table gm-table">' +
+      '<thead><tr class="gm-grouprow">' + groupRow + '</tr><tr class="gm-colrow">' + head + '</tr></thead>' +
+      '<tbody>' + body + '</tbody></table></div></div>';
+  }
+
+  function wireGames() {
+    els.chips.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-filter]');
+      if (!b) return;
+      S.filter = b.dataset.filter;
+      lsSet('lumina-games-filter', S.filter);
+      S.focus = -1;
+      renderGames();
+    });
+    var t = null;
+    els.search.addEventListener('input', function () {
+      clearTimeout(t);
+      t = setTimeout(function () { S.q = els.search.value; S.focus = -1; renderGames(); }, 150);
+    });
+    els.sort.addEventListener('change', function () {
+      var k = els.sort.value;
+      if (!k) return;
+      var c = colById(k);
+      S.sort = { key: k, dir: c && c.dir === 'desc' ? 'desc' : 'asc' };
+      if (k === 'phase') S.sort.dir = 'desc';
+      lsSet('lumina-games-sort', S.sort);
+      renderGames();
+    });
+    els.view.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-view]');
+      if (!b) return;
+      S.view = b.dataset.view;
+      lsSet('lumina-games-view', S.view);
+      S.focus = -1;
+      renderGames();
+    });
+    els.refresh.addEventListener('click', function () {
+      L.busy(els.refresh, Promise.all([loadGames(true), Dock.load(true), Bat.refresh(), loadClaudeToday()]));
+    });
+    els.more.addEventListener('click', function () {
+      L.menu(els.more, [
+        { label: 'Run all tests', icon: 'check', onClick: runAllTests },
+        { label: 'Package matrix', icon: 'grid', onClick: openMatrix },
+        '-',
+        { label: 'Dock a tab beside Games…', icon: 'external', onClick: function () { Side.pick(els.more); } }
+      ]);
+    });
+    els.colbar.addEventListener('click', function (e) {
+      var g = e.target.closest('[data-group]');
+      if (g) {
+        S.groups[g.dataset.group] = !S.groups[g.dataset.group];
+        lsSet('lumina-games-groups', S.groups);
+        renderGames();
+        return;
+      }
+      if (e.target.closest('[data-act="show-cols"]')) {
+        S.hiddenCols = [];
+        lsSet('lumina-games-hidden-cols', S.hiddenCols);
+        renderGames();
+      }
+    });
+
+    els.gbody.addEventListener('click', function (e) {
+      var act = e.target.closest('[data-act]');
+      if (act) {
+        var a = act.dataset.act;
+        if (a === 'retry') { S.gamesError = null; renderGames(); renderKpis(); loadGames(true); return; }
+        if (a === 'clear-filters') { S.filter = 'all'; S.q = ''; els.search.value = ''; lsSet('lumina-games-filter', 'all'); renderGames(); return; }
+        e.stopPropagation();
+        var g = byId(S.games, act.dataset.id);
+        if (g && a === 'play') playGame(g, act);
+        if (g && a === 'claude') L.launch.claude(g.id, act);
+        return;
+      }
+      var th = e.target.closest('th.is-sortable');
+      if (th) { sortBy(th.dataset.col); return; }
+      var item = e.target.closest('[data-id]');
+      if (item) { S.focus = Number(item.dataset.idx); openDrawer(item.dataset.id); }
+    });
+    els.gbody.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      var th = e.target.closest('th.is-sortable');
+      if (th) { e.preventDefault(); sortBy(th.dataset.col); return; }
+      if (e.target.matches('[data-id]') && !e.target.matches('button')) { e.preventDefault(); openDrawer(e.target.dataset.id); }
+    });
+    els.gbody.addEventListener('contextmenu', function (e) {
+      var th = e.target.closest('.gm-colrow th[data-col]');
+      if (!th) return;
+      var c = colById(th.dataset.col);
+      if (!c || c.id === 'name' || c.actions) return;
+      e.preventDefault();
+      var items = [{ label: 'Hide "' + c.label + '"', icon: 'eye', onClick: function () {
+        S.hiddenCols.push(c.id);
+        lsSet('lumina-games-hidden-cols', S.hiddenCols);
+        renderGames();
+      } }];
+      if (S.hiddenCols.length) items.push({ label: 'Show all hidden columns (' + S.hiddenCols.length + ')', onClick: function () {
+        S.hiddenCols = []; lsSet('lumina-games-hidden-cols', S.hiddenCols); renderGames();
+      } });
+      L.menu(th, items);
+    });
+    // Broken thumbnails fall back to initials
+    root.addEventListener('error', function (e) {
+      var img = e.target;
+      if (img && img.classList && (img.classList.contains('gm-thumb-img') || img.classList.contains('gm-car-img'))) {
+        if (img.parentNode && img.parentNode.classList) img.parentNode.classList.remove('has-img');
+        img.remove();
       }
     }, true);
+  }
 
-    function highlightColumnRange(start, end) {
-      // Highlight header cells
-      for (var i = start; i <= end; i++) {
-        if (headerCells[i]) headerCells[i].classList.add('col-range-selected');
+  function sortBy(key) {
+    var c = colById(key);
+    if (!c || !c.sort) return;
+    if (S.sort.key === key) S.sort.dir = S.sort.dir === 'asc' ? 'desc' : 'asc';
+    else S.sort = { key: key, dir: c.dir || 'asc' };
+    lsSet('lumina-games-sort', S.sort);
+    renderGames();
+  }
+
+  /* ---------- Game actions ---------- */
+  function playGame(g, btn) {
+    return L.busy(btn, api('/launch/' + encodeURIComponent(g.id), { errorPrefix: 'Launch ' + g.name }).then(function (res) {
+      res = res || {};
+      if (res.status === 'embed' && res.embedUrl) { window.open(res.embedUrl, '_blank', 'noopener'); L.toast('Opened ' + g.name + ' in a new tab', 'info'); }
+      else if (res.status === 'placeholder') L.toast(res.message || g.name + ' needs a manual launch', 'info');
+      else if (res.status === 'already_running' || res.status === 'running') L.toast(g.name + ' is already running', 'info');
+      else L.toast('Launched ' + g.name, 'ok');
+    })).catch(function () {});
+  }
+  function folderAction(g, kind, btn) {
+    var label = { vscode: 'VS Code', terminal: 'Terminal', folder: 'Folder' }[kind];
+    return L.busy(btn, api('/api/open-' + kind + '/' + encodeURIComponent(g.folder), { method: 'POST', errorPrefix: label }))
+      .then(function () { L.toast(label + ' opened for ' + g.name, 'ok'); }).catch(function () {});
+  }
+  function runAllTests() {
+    L.confirm('Run the test suite of every game with a test runner? This runs them one after another and can take a few minutes.', { okLabel: 'Run all tests' }).then(function (ok) {
+      if (!ok) return;
+      var done = L.toast('Running all tests…', 'info', { duration: 600000 });
+      api('/api/tests/run-all', { method: 'POST', errorPrefix: 'Run all tests' }).then(function (d) {
+        var rs = (d && d.results) || [];
+        var p = rs.filter(function (r) { return r.status === 'pass'; }).length;
+        var f = rs.filter(function (r) { return r.status === 'fail' || r.status === 'error'; }).length;
+        var s = rs.filter(function (r) { return r.status === 'skipped'; }).length;
+        L.toast(p + ' passed, ' + f + ' failed, ' + s + ' skipped', f ? 'bad' : 'ok');
+        L.store.invalidate('games');
+        loadGames(true);
+      }).catch(function () {}).finally(done);
+    });
+  }
+
+  /* ============================================================
+     DETAIL DRAWER
+     ============================================================ */
+  function setHash(id) {
+    if (L.isDetached) return;
+    try { history.replaceState(null, '', '#games' + (id ? '/' + encodeURIComponent(id) : '')); } catch (e) {}
+  }
+  function onHash() {
+    if (L.tabs.current() !== TAB) return;
+    var m = (location.hash || '').match(/^#games(?:\/(.+))?$/);
+    if (!m) return;
+    if (m[1]) { var id = decodeURIComponent(m[1]); if (id !== S.drawerId && byId(S.games, id)) openDrawer(id); }
+    else if (S.drawerId) closeDrawer();
+  }
+  function openDrawer(id) {
+    var g = byId(S.games, id);
+    if (!g) return;
+    if (S.drawerId !== id) S.drawerImg = 0;
+    S.drawerId = id;
+    renderDrawer();
+    els.drawer.hidden = false;
+    els.scrim.hidden = false;
+    setHash(id);
+    var c = els.drawer.querySelector('[data-dr="close"]');
+    if (c) c.focus();
+  }
+  function closeDrawer() {
+    if (!S.drawerId) return;
+    var id = S.drawerId;
+    S.drawerId = null;
+    els.drawer.hidden = true;
+    els.scrim.hidden = true;
+    els.drawer.innerHTML = '';
+    setHash(null);
+    var item = els.gbody.querySelector('[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+    if (item) item.focus({ preventScroll: true });
+  }
+
+  function section(title, body, extra) {
+    return '<section class="gm-dr-sec"><div class="gm-dr-sec-head"><h3 class="l-label">' + esc(title) + '</h3>' + (extra || '') + '</div>' + body + '</section>';
+  }
+  function checkItem(ok, label, title) {
+    return '<li class="gm-check ' + (ok ? 'is-ok' : 'is-missing') + '"' + (title ? ' title="' + esc(title) + '"' : '') + '><span class="gm-check-ico">' + L.icon(ok ? 'check' : 'close', 14) + '</span>' + esc(label) + '</li>';
+  }
+
+  var FILES = [
+    { key: 'claudeMd', label: 'CLAUDE.md', comp: 'hasClaudeMd' },
+    { key: 'projectStatus', label: 'project_status.json', comp: 'hasProjectStatus' },
+    { key: 'gameConfig', label: 'game.config.json', comp: 'hasGameConfig' },
+    { key: 'testResults', label: 'tests/test_results.json' },
+    { key: 'gameDirection', label: 'game_direction.md', comp: 'hasGameDirection' },
+    { key: 'achievements', label: 'achievements.json', comp: 'hasAchievements' }
+  ];
+
+  function renderDrawer() {
+    var g = byId(S.games, S.drawerId);
+    if (!g) { closeDrawer(); return; }
+    var c = compliance(g), d = dates(g), ms = g.milestones || {}, tech = g.tech || {}, ts = g.testingStatus || {};
+    var t = testInfo(g), p = clampPct(g.completion);
+    var gallery = ((g.art && g.art.gallery) || []).slice();
+    if (!gallery.length && g.art && g.art.thumbnail) gallery.push(g.art.thumbnail);
+    if (S.drawerImg >= gallery.length) S.drawerImg = 0;
+
+    var carousel;
+    if (gallery.length) {
+      carousel = '<div class="gm-car gm-c-' + gameColor(g) + '">' +
+        '<img class="gm-car-img" src="' + esc(fileUrl(gallery[S.drawerImg])) + '" alt="' + esc(g.name) + ' artwork ' + (S.drawerImg + 1) + ' of ' + gallery.length + '">' +
+        (gallery.length > 1 ?
+          '<button type="button" class="l-icon-btn sm gm-car-btn gm-car-prev" data-dr="prev" aria-label="Previous image">' + L.icon('chevron', 16) + '</button>' +
+          '<button type="button" class="l-icon-btn sm gm-car-btn gm-car-next" data-dr="next" aria-label="Next image">' + L.icon('chevron', 16) + '</button>' +
+          '<span class="gm-ovl gm-car-count l-num">' + (S.drawerImg + 1) + ' / ' + gallery.length + '</span>' : '') +
+        '</div>';
+    } else {
+      carousel = '<div class="gm-car">' + thumbHtml(g, true) + '</div>';
+    }
+
+    var status = '<dl class="gm-dl">' +
+      '<dt>Status</dt><dd>' + esc(g.status || '—') + (g.version ? ' · v' + esc(g.version) : '') + '</dd>' +
+      '<dt>Phase</dt><dd>' + esc(g.phase || '—') + (g.subphase !== null && g.subphase !== undefined ? ' · subphase ' + esc(g.subphase) : '') + '</dd>' +
+      '<dt>Goal</dt><dd>' + (g.currentGoal ? esc(g.currentGoal) : dash()) + '</dd>' +
+      '<dt>Task</dt><dd>' + (g.currentTask ? esc(g.currentTask) : dash()) + '</dd>' +
+      '<dt>Work mode</dt><dd>' + (g.workMode ? esc(g.workMode) : dash()) + '</dd>' +
+      '<dt>Last code</dt><dd>' + (d.lastCodeUpdate ? esc(L.fmt.dateTime(d.lastCodeUpdate)) + ' <span class="gm-faint">(' + esc(L.fmt.relTime(d.lastCodeUpdate)) + ')</span>' : dash()) + '</dd>' +
+      '</dl>' +
+      '<div class="gm-pctcell gm-c-' + gameColor(g) + ' gm-dr-pct"><span class="l-progress gm-tile-bar"><span style="width:' + p + '%"></span></span><b class="l-num">' + p + '%</b></div>';
+
+    var compFiles = [
+      ['CLAUDE.md', c.hasClaudeMd], ['game_direction.md', c.hasGameDirection], ['test_plan.md', c.hasTestPlan], ['status.html', c.hasStatusHtml],
+      ['game.config.json', c.hasGameConfig], ['project_status.json', c.hasProjectStatus], ['achievements.json', c.hasAchievements], ['achievements_integration.md', c.hasAchievementsIntegration]
+    ];
+    var compBody = '<ul class="gm-checks two">' + compFiles.map(function (f) { return checkItem(f[1], f[0], f[1] ? null : 'Missing file'); }).join('') + '</ul>' +
+      ((c.missingFiles || []).length ? '<p class="gm-dr-note">Missing: ' + c.missingFiles.map(esc).join(', ') + '</p>' : '');
+
+    var mlist = [['First graphics pass', ms.firstGraphicsPass], ['Controller integration', ms.controllerIntegration], ['Core gameplay loop', ms.coreGameplayLoop],
+      ['Vertical slice', ms.verticalSlice], ['Content complete', ms.contentComplete], ['Production ready', ms.productionReady]];
+    var feats = g.features || {};
+    var featKeys = Object.keys(feats);
+    var msBody = '<ul class="gm-checks two">' + mlist.map(function (m) { return checkItem(!!m[1], m[0]); }).join('') + '</ul>' +
+      (featKeys.length ? '<div class="gm-featrow">' + featKeys.map(function (k) {
+        var v = feats[k];
+        var cls = v === 'complete' ? 'ok' : v === 'partial' ? 'warn' : v === 'missing' ? 'bad' : '';
+        var label = k.replace(/([A-Z])/g, ' $1').replace(/^./, function (s) { return s.toUpperCase(); });
+        return '<span class="l-pill ' + cls + '" title="' + esc(label + ': ' + (v || 'unknown')) + '">' + esc(label) + '</span>';
+      }).join('') + '</div>' : '');
+
+    var techBody = '<dl class="gm-dl">' +
+      '<dt>Engine</dt><dd>' + esc([tech.engine || g.engine, tech.engineVersion].filter(Boolean).join(' ') || '—') + '</dd>' +
+      (tech.languages && tech.languages.length ? '<dt>Languages</dt><dd>' + esc(tech.languages.join(', ')) + '</dd>' : '') +
+      (tech.graphicsType ? '<dt>Graphics</dt><dd>' + esc(tech.graphicsType) + '</dd>' : '') +
+      '<dt>Tests</dt><dd><span class="gm-health"><span class="l-dot ' + t.st + '"></span>' + esc(t.label) + '</span>' + (lastTestRun(g) ? ' <span class="gm-faint">· ' + esc(L.fmt.relTime(lastTestRun(g))) + '</span>' : '') + '</dd>' +
+      (ts.notes ? '<dt>Notes</dt><dd>' + esc(ts.notes) + '</dd>' : '') +
+      '</dl>' +
+      '<div class="gm-testres" id="gm-testres" aria-live="polite"></div>';
+    var testBtn = g.hasTestRunner ? '<button type="button" class="l-btn sm" data-dr="test">' + L.icon('check', 14) + 'Run tests</button>' : '';
+
+    var commits = d.recentCommits || [];
+    var commitBody = commits.length ? '<ol class="gm-commits">' + commits.map(function (cm) {
+      return '<li><span class="gm-faint l-num" title="' + esc(L.fmt.dateTime(cm.date)) + '">' + esc(L.fmt.relTime(cm.date)) + '</span>' +
+        '<span class="gm-commit-msg">' + esc(cm.message) + '</span>' + (cm.hash ? '<code class="gm-mono gm-faint">' + esc(cm.hash) + '</code>' : '') + '</li>';
+    }).join('') + '</ol>' : '<p class="gm-dr-note">No git history found.</p>';
+
+    var pk = g.sharedAssetPackages || [];
+    var pkgBody = pk.length ? '<div class="gm-featrow">' + pk.map(function (pid) {
+      var pkg = byId(S.packages, pid);
+      return pkg ? '<span class="l-pill accent">' + esc(pkg.name) + ' <span class="l-num">' + esc(pkg.assetCount) + '</span></span>' : '<span class="l-pill" title="Package not found in shared_assets/packages.json">' + esc(pid) + ' (missing)</span>';
+    }).join('') + '</div>' : '<p class="gm-dr-note">No packages subscribed.</p>';
+
+    var filesBody = '<ul class="gm-files">' + FILES.map(function (f) {
+      var path = g.files && g.files[f.key];
+      var present = !!path && (f.comp ? c[f.comp] !== false : true);
+      if (present) return '<li><button type="button" class="gm-file" data-dr="file" data-path="' + esc(path) + '">' + L.icon(/\.json$/i.test(path) ? 'code' : 'eye', 16) + '<span>' + esc(f.label) + '</span><span class="gm-faint gm-clip">' + esc(path) + '</span></button></li>';
+      return '<li><span class="gm-file is-missing" title="' + esc(f.label + ' not found in ' + g.folder + '/') + '">' + L.icon('close', 16) + '<span>' + esc(f.label) + '</span><span class="gm-faint">missing</span></span></li>';
+    }).join('') + '</ul>';
+
+    els.drawer.innerHTML =
+      '<div class="gm-dr-head">' +
+        '<span class="gm-ini gm-c-' + gameColor(g) + '" aria-hidden="true">' + esc(initials(g.name)) + '</span>' +
+        '<div class="gm-dr-titles"><h2 id="gm-dr-title">' + esc(g.name) + '</h2><span class="gm-faint">' + esc([g.engine, g.genre].filter(Boolean).join(' · ')) + '</span></div>' +
+        '<button type="button" class="l-icon-btn" data-dr="close" aria-label="Close details" title="Close (Esc)">' + L.icon('close', 18) + '</button>' +
+      '</div>' +
+      '<div class="gm-dr-body">' +
+        carousel +
+        '<div class="gm-dr-actions">' +
+          '<button type="button" class="l-btn primary" data-dr="play">' + L.icon('play', 14) + 'Play</button>' +
+          '<button type="button" class="l-btn claude" data-dr="claude">' + L.icon('claude', 18) + 'Claude</button>' +
+          '<button type="button" class="l-icon-btn" data-dr="vscode" aria-label="Open in VS Code" title="VS Code">' + L.icon('code', 18) + '</button>' +
+          '<button type="button" class="l-icon-btn" data-dr="terminal" aria-label="Open a terminal" title="Terminal">' + L.icon('terminal', 18) + '</button>' +
+          '<button type="button" class="l-icon-btn" data-dr="folder" aria-label="Open the folder" title="Folder">' + L.icon('folder', 18) + '</button>' +
+          '<button type="button" class="l-icon-btn' + (isPinned(g.id) ? ' is-on' : '') + '" data-dr="pin" aria-pressed="' + isPinned(g.id) + '" aria-label="' + (isPinned(g.id) ? 'Unpin' : 'Pin') + ' game" title="' + (isPinned(g.id) ? 'Unpin' : 'Pin to top') + '">' + L.icon('pin', 18) + '</button>' +
+        '</div>' +
+        section('Status', status) +
+        section('Compliance · ' + (c.complianceScore || 0) + '/' + (c.complianceTotal || 8), compBody) +
+        section('Milestones & features', msBody) +
+        section('Tech & tests', techBody, testBtn) +
+        section('Recent commits', commitBody) +
+        section('Shared asset packages', pkgBody, '<button type="button" class="l-btn sm" data-dr="packages">' + L.icon('edit', 14) + 'Manage</button>') +
+        section('Files', filesBody) +
+        '<p class="gm-dr-note gm-mono">' + esc(g.folder) + '/</p>' +
+      '</div>';
+  }
+
+  function wireDrawer() {
+    els.scrim.addEventListener('click', closeDrawer);
+    els.drawer.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-dr]');
+      if (!b) return;
+      var g = byId(S.games, S.drawerId);
+      if (!g) return;
+      var a = b.dataset.dr;
+      var n = ((g.art && g.art.gallery) || []).length || 1;
+      if (a === 'close') closeDrawer();
+      else if (a === 'prev') { S.drawerImg = (S.drawerImg - 1 + n) % n; renderDrawer(); focusDr('prev'); }
+      else if (a === 'next') { S.drawerImg = (S.drawerImg + 1) % n; renderDrawer(); focusDr('next'); }
+      else if (a === 'play') playGame(g, b);
+      else if (a === 'claude') L.launch.claude(g.id, b);
+      else if (a === 'vscode' || a === 'terminal' || a === 'folder') folderAction(g, a, b);
+      else if (a === 'pin') togglePin(g.id);
+      else if (a === 'test') runTest(g, b);
+      else if (a === 'packages') openPackages(g);
+      else if (a === 'file') openFile(b.dataset.path);
+    });
+  }
+  function focusDr(a) { var b = els.drawer.querySelector('[data-dr="' + a + '"]'); if (b) b.focus(); }
+
+  function runTest(g, btn) {
+    var out = document.getElementById('gm-testres');
+    if (out) out.innerHTML = '<div class="gm-testbox"><span class="l-skeleton gm-sk-sub"></span><span class="gm-faint">Running tests…</span></div>';
+    L.busy(btn, api('/api/tests/' + encodeURIComponent(g.id), { method: 'POST', silent: true })).then(function (r) {
+      r = r || {};
+      var pass = r.status === 'pass';
+      var msg = pass ? 'Passed ' + (r.testsPassed || 0) + '/' + (r.testsTotal || 0) : (r.status || 'fail') + ' · ' + (r.testsFailed || 0) + ' failed';
+      var o = document.getElementById('gm-testres');
+      if (o) o.innerHTML = '<div class="gm-testbox ' + (pass ? 'ok' : 'bad') + '"><b>' + esc(msg) + '</b>' + (r.durationMs ? ' <span class="gm-faint">· ' + Math.round(r.durationMs) + ' ms</span>' : '') +
+        (r.rawOutput ? '<pre class="gm-mono">' + esc(r.rawOutput.slice(0, 1200)) + '</pre>' : '') + '</div>';
+      L.toast(g.name + ': ' + msg, pass ? 'ok' : 'bad');
+    }).catch(function (err) {
+      var o = document.getElementById('gm-testres');
+      if (o) o.innerHTML = '<div class="gm-testbox bad"><b>Error:</b> ' + esc(err.message) + '</div>';
+    });
+  }
+
+  /* ---------- File viewer (read-only) ---------- */
+  function mdInline(s) {
+    s = esc(s);
+    return s.replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, '$1<em>$2</em>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  }
+  function renderMd(text) {
+    var out = [], list = null, code = false, table = false;
+    function close() { if (list) { out.push('</' + list + '>'); list = null; } if (table) { out.push('</table>'); table = false; } }
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      if (/^\s*```/.test(line)) { if (code) { out.push('</code></pre>'); code = false; } else { close(); out.push('<pre><code>'); code = true; } return; }
+      if (code) { out.push(esc(line) + '\n'); return; }
+      if (!line.trim()) { close(); return; }
+      var m;
+      if ((m = line.match(/^(#{1,6})\s+(.*)/))) { close(); out.push('<h' + m[1].length + '>' + mdInline(m[2]) + '</h' + m[1].length + '>'); return; }
+      if (/^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(line)) { close(); out.push('<hr>'); return; }
+      if (/^\s*\|/.test(line)) {
+        if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) return;
+        if (!table) { close(); out.push('<table>'); table = true; }
+        out.push('<tr>' + line.trim().replace(/^\||\|$/g, '').split('|').map(function (c) { return '<td>' + mdInline(c.trim()) + '</td>'; }).join('') + '</tr>');
+        return;
       }
-      // Highlight data cells
-      var rows = document.querySelectorAll('#tBody tr');
-      rows.forEach(function(row) {
-        var cells = row.children;
-        for (var i = start; i <= end && i < cells.length; i++) {
-          cells[i].classList.add('col-range-selected');
-        }
+      if ((m = line.match(/^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)/))) {
+        if (list !== 'ul') { close(); out.push('<ul class="gm-md-tasks">'); list = 'ul'; }
+        out.push('<li class="' + (m[2] === ' ' ? '' : 'is-done') + '"><span class="gm-md-box" aria-hidden="true">' + (m[2] === ' ' ? '' : L.icon('check', 12)) + '</span>' + mdInline(m[3]) + '</li>');
+        return;
+      }
+      if ((m = line.match(/^(\s*)[-*+]\s+(.*)/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push('<li>' + mdInline(m[2]) + '</li>'); return; }
+      if ((m = line.match(/^(\s*)\d+[.)]\s+(.*)/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol'; } out.push('<li>' + mdInline(m[2]) + '</li>'); return; }
+      if ((m = line.match(/^>\s?(.*)/))) { close(); out.push('<blockquote>' + mdInline(m[1]) + '</blockquote>'); return; }
+      close();
+      out.push('<p>' + mdInline(line) + '</p>');
+    });
+    close();
+    if (code) out.push('</code></pre>');
+    return out.join('');
+  }
+  function colorJson(text) {
+    var pretty;
+    try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { return esc(text); }
+    var re = /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(true|false)\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+    var out = '', last = 0, m;
+    while ((m = re.exec(pretty))) {
+      out += esc(pretty.slice(last, m.index));
+      var cls = m[1] ? (m[2] ? 'k' : 's') : m[3] ? 'b' : m[0] === 'null' ? 'n' : 'd';
+      out += '<span class="gm-j-' + cls + '">' + esc(m[1] || m[0]) + '</span>' + (m[2] ? esc(m[2]) : '');
+      last = re.lastIndex;
+    }
+    return out + esc(pretty.slice(last));
+  }
+  function openFile(path) {
+    var name = String(path).split('/').pop();
+    var data = null;
+    var modal = L.modal({
+      title: name,
+      wide: true,
+      body: '<div class="gm-viewer"><div class="gm-viewer-meta"><span class="l-pill">Read-only</span><span class="gm-faint gm-mono gm-clip">' + esc(path) + '</span></div>' +
+        '<div class="gm-viewer-body"><span class="l-skeleton gm-sk-sub"></span><span class="l-skeleton gm-sk-sub"></span><span class="l-skeleton gm-sk-label"></span></div></div>',
+      actions: [
+        { label: 'Download', kind: 'ghost', close: false, onClick: function () {
+          if (!data) return false;
+          var blob = new Blob([data.content], { type: data.ext === '.json' ? 'application/json' : 'text/plain' });
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = data.name || name;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+          return false;
+        } },
+        { label: 'Close', kind: 'primary' }
+      ]
+    });
+    modal.el.classList.add('gm-viewer-modal');
+    var body = modal.body.querySelector('.gm-viewer-body');
+    api('/api/file?path=' + encodeURIComponent(path), { silent: true }).then(function (d) {
+      data = d || {};
+      var ext = String(data.ext || '').toLowerCase();
+      var meta = modal.body.querySelector('.gm-viewer-meta');
+      meta.insertAdjacentHTML('beforeend', '<span class="gm-faint">' + esc(L.fmt.bytes(data.size)) + (data.modified ? ' · modified ' + esc(L.fmt.dateTime(data.modified)) : '') + '</span>');
+      if (ext === '.md') body.innerHTML = '<div class="gm-md">' + renderMd(data.content) + '</div>';
+      else if (ext === '.json') body.innerHTML = '<pre class="gm-code">' + colorJson(data.content) + '</pre>';
+      else body.innerHTML = '<pre class="gm-code">' + esc(data.content) + '</pre>';
+    }).catch(function (err) {
+      body.innerHTML = '<div class="l-empty"><h3>Couldn\'t open this file</h3><p>' + esc(err.message) + '</p></div>';
+    });
+  }
+
+  /* ---------- Packages ---------- */
+  function openPackages(g) {
+    var selected = (g.sharedAssetPackages || []).slice();
+    function bodyHtml() {
+      if (!S.packages.length) return '<div class="l-empty"><h3>No packages defined yet</h3><p>Add packages to <code>shared_assets/packages.json</code> to get started.</p></div>';
+      return '<div class="gm-pkglist">' + S.packages.map(function (pkg) {
+        var on = selected.indexOf(pkg.id) >= 0;
+        return '<label class="gm-pkg' + (on ? ' is-on' : '') + '"><input type="checkbox" data-pkg="' + esc(pkg.id) + '"' + (on ? ' checked' : '') + '>' +
+          '<span class="gm-pkg-text"><b>' + esc(pkg.name) + '</b>' + (pkg.description ? '<span class="gm-faint">' + esc(pkg.description) + '</span>' : '') +
+          '<span class="gm-pkg-meta">' + [esc(pkg.assetCount) + ' assets', pkg.dimension, pkg.theme, pkg.category].filter(Boolean).map(function (x) { return '<span class="l-pill">' + esc(x) + '</span>'; }).join('') + '</span></span></label>';
+      }).join('') + '</div>';
+    }
+    var m = L.modal({
+      title: 'Shared asset packages — ' + g.name,
+      body: bodyHtml(),
+      actions: S.packages.length ? [
+        { label: 'Cancel', kind: 'ghost' },
+        { label: 'Save changes', kind: 'primary', onClick: function (mm) {
+          var btn = mm.el.querySelector('.l-modal-foot .primary');
+          L.busy(btn, api('/api/games/' + encodeURIComponent(g.id) + '/packages', { body: { packages: selected }, errorPrefix: 'Packages' })).then(function () {
+            L.toast('Packages updated for ' + g.name, 'ok');
+            mm.close();
+            L.store.invalidate('games');
+            loadPackages().then(function () { loadGames(true); });
+          }).catch(function () {});
+          return false;
+        } }
+      ] : [{ label: 'Close', kind: 'primary' }]
+    });
+    m.body.addEventListener('change', function (e) {
+      var cb = e.target.closest('[data-pkg]');
+      if (!cb) return;
+      var id = cb.dataset.pkg, i = selected.indexOf(id);
+      if (cb.checked && i < 0) selected.push(id);
+      if (!cb.checked && i >= 0) selected.splice(i, 1);
+      cb.closest('.gm-pkg').classList.toggle('is-on', cb.checked);
+    });
+  }
+  function openMatrix() {
+    var m = L.modal({ title: 'Package matrix', wide: true, body: '<span class="l-skeleton gm-sk-sub"></span>', actions: [{ label: 'Close', kind: 'primary' }] });
+    loadPackages().then(function () {
+      var pk = S.packages, games = (S.games || []).filter(function (g) { return (g.sharedAssetPackages || []).length; });
+      if (!pk.length) { m.body.innerHTML = '<div class="l-empty"><h3>No packages defined yet</h3><p>Add packages to <code>shared_assets/packages.json</code>.</p></div>'; return; }
+      if (!games.length) { m.body.innerHTML = '<div class="l-empty"><h3>No subscriptions yet</h3><p>Open a game and use “Shared asset packages → Manage”.</p></div>'; return; }
+      m.body.innerHTML = '<div class="l-table-wrap gm-matrix"><table class="l-table"><thead><tr><th>Game</th>' + pk.map(function (p) {
+        return '<th data-center title="' + esc(p.description || p.name) + '">' + esc(p.name) + '</th>';
+      }).join('') + '</tr></thead><tbody>' + games.map(function (g) {
+        return '<tr><td>' + esc(g.name) + '</td>' + pk.map(function (p) {
+          var on = g.sharedAssetPackages.indexOf(p.id) >= 0;
+          return '<td data-center>' + (on ? '<span class="l-dot ok" title="Subscribed"></span>' : '<span class="l-dot" title="Not subscribed"></span>') + '</td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+    });
+  }
+
+  /* ============================================================
+     GAMEPAD + KEYBOARD
+     ============================================================ */
+  function padItems() { return els.gbody ? els.gbody.querySelectorAll('[data-idx]') : []; }
+  function setPadFocus(i, quiet) {
+    var items = padItems();
+    for (var k = 0; k < items.length; k++) items[k].classList.remove('is-pad-focus');
+    S.focus = i;
+    if (i < 0 || !items[i]) return;
+    items[i].classList.add('is-pad-focus');
+    if (!quiet) items[i].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function gridCols() {
+    var items = padItems();
+    if (S.view === 'table' || items.length < 2) return 1;
+    var top = items[0].offsetTop, n = 0;
+    for (var i = 0; i < items.length && items[i].offsetTop === top; i++) n++;
+    return Math.max(1, n);
+  }
+  function onPad(e) {
+    var d = e.detail || {};
+    if (d.tab !== TAB || L.hasOpenModal() || !S.games) return;
+    var b = d.button, n = padItems().length;
+    if (S.drawerId) {
+      if (b === 'B') closeDrawer();
+      else if (b === 'A') { var g0 = byId(S.games, S.drawerId); if (g0) playGame(g0, els.drawer.querySelector('[data-dr="play"]')); }
+      else if (b === 'left' || b === 'right') { var bt = els.drawer.querySelector('[data-dr="' + (b === 'left' ? 'prev' : 'next') + '"]'); if (bt) bt.click(); }
+      return;
+    }
+    if (!n) return;
+    var cols = gridCols(), i = S.focus;
+    if (b === 'up' || b === 'down' || b === 'left' || b === 'right') {
+      if (i < 0) i = 0;
+      else if (b === 'left') i = Math.max(0, i - 1);
+      else if (b === 'right') i = Math.min(n - 1, i + 1);
+      else if (b === 'up') i = i - cols >= 0 ? i - cols : i;
+      else if (b === 'down') i = i + cols < n ? i + cols : i;
+      setPadFocus(i);
+      return;
+    }
+    var g = S.visible[S.focus];
+    if (!g) return;
+    if (b === 'A') playGame(g, padItems()[S.focus].querySelector('[data-act="play"]'));
+    if (b === 'Y') openDrawer(g.id);
+  }
+  function onKey(e) {
+    if (e.key === 'Escape' && S.drawerId) { e.preventDefault(); closeDrawer(); return; }
+    if (e.key === '/' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); els.search.focus(); }
+  }
+
+  /* ============================================================
+     WORKSPACE DOCK (card + header popover)
+     ============================================================ */
+  var Dock = (function () {
+    var D = { projects: null, error: null, filter: lsGet('lumina-ws-filter', 'all'), showHidden: false, running: {}, expanded: false, q: '' };
+    var cardEl = null, pop = null;
+
+    function isGameish(p) { return p.category === 'game' || p.category === 'device'; }
+    function pool() {
+      return (D.projects || []).filter(function (p) { return !isGameish(p) && (D.showHidden || (!p.hidden && !p.duplicateOf)); });
+    }
+    function list(q) {
+      var out = pool().filter(function (p) {
+        if (D.filter === 'apps' && p.category !== 'app') return false;
+        if (D.filter === 'tools' && p.category === 'app') return false;
+        if (q) { var hay = [p.name, p.id, p.typeLabel, p.description, p.path].join(' ').toLowerCase(); if (hay.indexOf(q) < 0) return false; }
+        return true;
+      });
+      return out.sort(function (a, b) {
+        if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+        return toTime(b.lastModified) - toTime(a.lastModified);
       });
     }
+    function counts() {
+      var p = pool();
+      return { all: p.length, apps: p.filter(function (x) { return x.category === 'app'; }).length, tools: p.filter(function (x) { return x.category !== 'app'; }).length };
+    }
+    function isRunning(p) { var r = D.running[p.id]; return r ? !!(r.running || r.portOpen) : !!p.running; }
+    function meta(p) {
+      var run = p.run || {};
+      var bits = [p.typeLabel || p.type || p.category];
+      if (run.port) bits.push(':' + run.port);
+      else if (p.entry) bits.push(p.entry);
+      else if (run.command) bits.push(run.command);
+      if (isRunning(p)) bits.push('running');
+      return bits.filter(Boolean).join(' · ');
+    }
+    function tile(p) {
+      var on = isRunning(p);
+      return '<div class="gm-ws-tile' + (p.hidden ? ' is-hidden' : '') + '" data-pid="' + esc(p.id) + '">' +
+        '<span class="gm-ini gm-c-' + colorKey(p.id, p.color) + '" aria-hidden="true">' + esc(p.initials || initials(p.name)) + '</span>' +
+        '<div class="gm-ws-text">' +
+          '<div class="gm-ws-name"><span class="gm-clip" title="' + esc(p.path || p.name) + '">' + esc(p.name) + '</span>' +
+            '<span class="l-dot' + (on ? ' ok' : '') + '" title="' + (on ? 'Running' : 'Not running') + '"></span>' +
+            (p.isNew ? '<span class="l-pill accent gm-new">New</span>' : '') +
+            (p.pinned ? '<span class="gm-pin-mark" title="Pinned">' + L.icon('pin', 13) + '</span>' : '') +
+            (p.hidden ? '<span class="l-pill">Hidden</span>' : '') +
+          '</div>' +
+          '<span class="gm-ws-meta gm-clip" title="' + esc(p.description || meta(p)) + '">' + esc(meta(p)) + '</span>' +
+        '</div>' +
+        '<div class="gm-ws-btns">' +
+          '<button type="button" class="l-icon-btn claude" data-ws="claude" aria-label="Launch Claude in ' + esc(p.name) + '" title="Claude">' + L.icon('claude', 20) + '</button>' +
+          (p.canRun ? (on
+            ? '<button type="button" class="l-icon-btn is-on" data-ws="stop" aria-label="Stop ' + esc(p.name) + '" title="Stop"><span class="gm-stop-sq" aria-hidden="true"></span></button>'
+            : '<button type="button" class="l-icon-btn" data-ws="run" aria-label="Run ' + esc(p.name) + '" title="Run">' + L.icon('play', 16) + '</button>') : '') +
+          '<button type="button" class="l-icon-btn" data-ws="more" aria-label="More actions for ' + esc(p.name) + '" title="More">' + L.icon('more', 16) + '</button>' +
+        '</div></div>';
+    }
+    function segHtml() {
+      var c = counts();
+      return '<div class="l-seg" role="group" aria-label="Filter workspace">' + [['all', 'All'], ['apps', 'Apps'], ['tools', 'Tools']].map(function (f) {
+        return '<button type="button" data-wsf="' + f[0] + '" aria-pressed="' + (D.filter === f[0]) + '">' + f[1] + ' <span class="l-num">' + (D.projects ? c[f[0]] : '') + '</span></button>';
+      }).join('') + '</div>';
+    }
+    function hiddenToggle() {
+      return '<label class="l-check gm-ws-hidden"><input type="checkbox" data-wsh' + (D.showHidden ? ' checked' : '') + '>Show hidden</label>';
+    }
+    function bodyHtml(items, limit) {
+      if (D.error) {
+        if (D.error.status === 404) return '<div class="l-empty gm-empty-sm"><h3>Workspace scanner not available yet</h3><p>Projects in the development folder will appear here once the scanner is running.</p></div>';
+        return '<div class="l-empty gm-empty-sm"><h3>Couldn\'t load projects</h3><p>' + esc(D.error.message) + '</p><button type="button" class="l-btn sm" data-ws-retry>' + L.icon('refresh', 14) + 'Try again</button></div>';
+      }
+      if (!D.projects) {
+        var sk = '';
+        for (var i = 0; i < 6; i++) sk += '<div class="gm-ws-tile"><span class="l-skeleton gm-sk-ini"></span><div class="gm-ws-text"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-sub"></span></div></div>';
+        return '<div class="gm-ws-grid">' + sk + '</div>';
+      }
+      if (!items.length) return '<div class="l-empty gm-empty-sm"><h3>No projects here</h3><p>' + (D.q ? 'Nothing matches your search.' : 'Try another filter, or tick “Show hidden”.') + '</p></div>';
+      var shown = limit && items.length > limit ? items.slice(0, limit) : items;
+      return '<div class="gm-ws-grid">' + shown.map(tile).join('') + '</div>' +
+        (shown.length < items.length ? '<div class="gm-ws-more"><button type="button" class="l-btn sm ghost" data-ws-expand>Show all ' + items.length + '</button></div>' : '') +
+        (limit && D.expanded && items.length > 12 ? '<div class="gm-ws-more"><button type="button" class="l-btn sm ghost" data-ws-collapse>Show fewer</button></div>' : '');
+    }
+    function rootPath() {
+      var p = (D.projects || []).find(function (x) { return x.path; });
+      return p ? String(p.path).replace(/[\\/]+[^\\/]+[\\/]*$/, '') : '';
+    }
+    function renderCard() {
+      if (!cardEl) return;
+      var items = list('');
+      var n = D.projects ? pool().length : null;
+      cardEl.innerHTML = '<div class="l-card-head">' +
+        '<h2 class="l-card-title" id="gm-ws-title">Workspace</h2>' +
+        (n !== null ? '<span class="l-pill">' + esc((rootPath() ? rootPath() + ' · ' : '') + n + ' project' + (n === 1 ? '' : 's')) + '</span>' : '') +
+        '<span class="shell-spacer"></span>' + hiddenToggle() + segHtml() +
+        '</div><div class="l-card-body gm-ws-body">' + bodyHtml(items, D.expanded ? 0 : 12) + '</div>';
+    }
+    function renderPop() {
+      if (!pop) return;
+      var body = pop.querySelector('.gm-pop-body');
+      var top = body.scrollTop;
+      pop.querySelector('.gm-pop-filters').innerHTML = segHtml() + hiddenToggle();
+      body.innerHTML = bodyHtml(list(D.q.toLowerCase().trim()), 0);
+      body.scrollTop = top;
+    }
+    function render() { renderCard(); renderPop(); }
 
-    function clearRangeHighlight() {
-      document.querySelectorAll('.col-range-selected').forEach(function(el) {
-        el.classList.remove('col-range-selected');
+    function load(force) {
+      if (force) L.store.invalidate('projects');
+      return L.store.projects(force).then(function (d) {
+        D.projects = (d && d.projects) || (Array.isArray(d) ? d : []);
+        D.error = null;
+        render();
+        refreshRunning();
+      }).catch(function (err) { D.error = err; render(); });
+    }
+    function refreshRunning() {
+      if (!D.projects) return Promise.resolve();
+      var targets = pool().filter(function (p) { return p.canRun && p.run && (p.run.port || p.run.kind === 'npm' || p.run.kind === 'electron'); }).slice(0, 24);
+      return Promise.all(targets.map(function (p) {
+        return api('/api/projects/' + encodeURIComponent(p.id) + '/status', { silent: true })
+          .then(function (s) { D.running[p.id] = s || {}; }).catch(function () {});
+      })).then(render);
+    }
+    function find(id) { return byId(D.projects, id); }
+    function saveSettings(p, patch, okMsg) {
+      return api('/api/projects/' + encodeURIComponent(p.id) + '/settings', { body: patch, errorPrefix: p.name }).then(function () {
+        if (okMsg) L.toast(okMsg, 'ok');
+        return load(true);
       });
     }
-
-    function clearRangeSelection() {
-      rangeStart = -1;
-      clearRangeHighlight();
+    function act(p, a, btn) {
+      var labels = { run: 'Starting ' + p.name, stop: 'Stopped ' + p.name, vscode: 'VS Code opened', terminal: 'Terminal opened', folder: 'Folder opened', 'open-url': 'Opened ' + p.name };
+      return L.launch.project(p.id, a, btn).then(function (r) {
+        L.toast(labels[a] || 'Done', 'ok');
+        if (a === 'run' || a === 'stop') setTimeout(refreshRunning, a === 'run' ? 2500 : 600);
+        return r;
+      }).catch(function () {});
+    }
+    function moreMenu(p, anchor) {
+      var url = (p.run && p.run.url) || p.url;
+      var items = [
+        { label: 'VS Code', icon: 'code', onClick: function () { act(p, 'vscode'); } },
+        { label: 'Terminal', icon: 'terminal', onClick: function () { act(p, 'terminal'); } },
+        { label: 'Folder', icon: 'folder', onClick: function () { act(p, 'folder'); } }
+      ];
+      if (url) items.push({ label: 'Open URL', icon: 'external', onClick: function () { act(p, 'open-url'); } });
+      items.push('-',
+        { label: p.pinned ? 'Unpin' : 'Pin to top', icon: 'pin', onClick: function () { saveSettings(p, { pinned: !p.pinned }, (p.pinned ? 'Unpinned ' : 'Pinned ') + p.name).catch(function () {}); } },
+        { label: p.hidden ? 'Unhide' : 'Hide', icon: 'eye', onClick: function () { saveSettings(p, { hidden: !p.hidden }, (p.hidden ? 'Showing ' : 'Hid ') + p.name).catch(function () {}); } },
+        { label: 'Edit…', icon: 'edit', onClick: function () { edit(p); } });
+      L.menu(anchor, items);
+    }
+    function edit(p) {
+      closePopover();
+      var run = p.run || {};
+      var m = L.modal({
+        title: 'Edit ' + p.name,
+        body: '<form class="gm-form" onsubmit="return false">' +
+          '<label class="l-field">Name<input class="l-input" name="name" value="' + esc(p.name) + '" autofocus></label>' +
+          '<label class="l-field">Run command<input class="l-input gm-mono" name="run" value="' + esc(run.command || '') + '" placeholder="e.g. npm run dev"></label>' +
+          '<label class="l-field">URL<input class="l-input" name="url" value="' + esc(run.url || p.url || '') + '" placeholder="http://localhost:3000"></label>' +
+          '<p class="gm-dr-note">Saved to Lumina settings. Leave a field empty to use the detected value.</p></form>',
+        actions: [
+          { label: 'Cancel', kind: 'ghost' },
+          { label: 'Save', kind: 'primary', onClick: function (mm) {
+            var f = mm.body.querySelector('form');
+            var val = function (n) { var v = f.elements[n].value.trim(); return v ? v : null; };
+            var btn = mm.el.querySelector('.l-modal-foot .primary');
+            L.busy(btn, saveSettings(p, { name: val('name'), run: val('run'), url: val('url') }, 'Saved ' + (val('name') || p.name))).then(function () { mm.close(); }).catch(function () {});
+            return false;
+          } }
+        ]
+      });
+      m.body.querySelector('form').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); m.el.querySelector('.l-modal-foot .primary').click(); }
+      });
+    }
+    function onClick(e) {
+      var f = e.target.closest('[data-wsf]');
+      if (f) { D.filter = f.dataset.wsf; lsSet('lumina-ws-filter', D.filter); render(); return; }
+      if (e.target.closest('[data-ws-retry]')) { D.error = null; render(); load(true); return; }
+      if (e.target.closest('[data-ws-expand]')) { D.expanded = true; render(); return; }
+      if (e.target.closest('[data-ws-collapse]')) { D.expanded = false; render(); return; }
+      var b = e.target.closest('[data-ws]');
+      if (!b) return;
+      var p = find(b.closest('[data-pid]').dataset.pid);
+      if (!p) return;
+      var a = b.dataset.ws;
+      if (a === 'more') moreMenu(p, b);
+      else if (a === 'claude') act(p, 'claude', b);
+      else act(p, a, b);
+    }
+    function onChange(e) {
+      if (e.target.matches('[data-wsh]')) { D.showHidden = e.target.checked; render(); }
     }
 
-    // Right-click context menu
-    sortRow.addEventListener('contextmenu', function(e) {
-      var th = e.target.closest('th');
-      if (!th) return;
+    /* ---------- header popover ---------- */
+    function onOutside(e) {
+      if (!pop) return;
+      if (pop.contains(e.target) || e.target.closest('.l-menu, .l-modal-overlay') || (pop._anchor && pop._anchor.contains(e.target))) return;
+      closePopover();
+    }
+    function onPopKey(e) {
+      if (e.key === 'Escape' && pop && !L.hasOpenModal() && !document.querySelector('.l-menu')) { e.preventDefault(); closePopover(); }
+    }
+    function position() {
+      if (!pop || !pop._anchor) return;
+      var r = pop._anchor.getBoundingClientRect();
+      var w = Math.min(560, window.innerWidth - 16);
+      pop.style.width = w + 'px';
+      pop.style.top = (r.bottom + 8) + 'px';
+      pop.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) + 'px';
+    }
+    function openPopover(anchor) {
+      if (pop) { closePopover(); return; }
+      pop = document.createElement('div');
+      pop.className = 'l-card gm-pop';
+      pop.setAttribute('role', 'dialog');
+      pop.setAttribute('aria-label', 'Workspace projects');
+      pop._anchor = anchor || null;
+      pop.innerHTML = '<div class="gm-pop-head">' +
+          '<h2 class="l-card-title">Workspace</h2><span class="shell-spacer"></span>' +
+          '<button type="button" class="l-icon-btn sm" data-pop-close aria-label="Close">' + L.icon('close', 16) + '</button>' +
+        '</div>' +
+        '<div class="gm-pop-tools"><label class="l-search">' + L.icon('search', 16) + '<span class="l-sr">Search projects</span><input type="search" placeholder="Search projects" autocomplete="off" value="' + esc(D.q) + '"></label>' +
+          '<div class="gm-pop-filters"></div></div>' +
+        '<div class="gm-pop-body"></div>';
+      document.body.appendChild(pop);
+      if (anchor) anchor.setAttribute('aria-expanded', 'true');
+      position();
+      pop.addEventListener('click', function (e) { if (e.target.closest('[data-pop-close]')) { closePopover(); return; } onClick(e); });
+      pop.addEventListener('change', onChange);
+      var input = pop.querySelector('input[type="search"]');
+      input.addEventListener('input', function () { D.q = input.value; renderPop(); });
+      document.addEventListener('mousedown', onOutside, true);
+      document.addEventListener('keydown', onPopKey);
+      window.addEventListener('resize', position);
+      renderPop();
+      input.focus();
+      if (!D.projects || D.error) load(false); else refreshRunning();
+    }
+    function closePopover() {
+      if (!pop) return;
+      document.removeEventListener('mousedown', onOutside, true);
+      document.removeEventListener('keydown', onPopKey);
+      window.removeEventListener('resize', position);
+      if (pop._anchor) { pop._anchor.setAttribute('aria-expanded', 'false'); }
+      var a = pop._anchor;
+      pop.remove();
+      pop = null;
+      if (a && document.activeElement === document.body) a.focus();
+    }
+
+    return {
+      mount: function (el) {
+        cardEl = el;
+        el.addEventListener('click', onClick);
+        el.addEventListener('change', onChange);
+        renderCard();
+      },
+      load: load,
+      refreshRunning: function () { return refreshRunning(); },
+      openPopover: openPopover,
+      closePopover: closePopover
+    };
+  })();
+
+  /* ============================================================
+     BATOCERA CARD
+     ============================================================ */
+  var Bat = (function () {
+    var el = null, st = null, err = null, loading = false;
+    var OFF_TIP = 'Turn it on with the switch on the power supply';
+
+    function row(label, value, dot) {
+      return '<dt>' + esc(label) + '</dt><dd><span class="l-dot ' + (dot || '') + '"></span><span class="gm-clip">' + esc(value) + '</span></dd>';
+    }
+    function render() {
+      if (!el) return;
+      var head = '<div class="l-card-head"><h2 class="l-card-title" id="gm-bat-title">Batocera</h2>';
+      if (!st) {
+        var body;
+        if (err && err.status === 404) body = '<div class="l-empty gm-empty-sm"><h3>Device status not available yet</h3><p>The Batocera status service hasn\'t been set up on this server.</p></div>';
+        else if (err) body = '<div class="l-empty gm-empty-sm"><h3>Couldn\'t reach the status service</h3><p>' + esc(err.message) + '</p><button type="button" class="l-btn sm" data-bat="retry">' + L.icon('refresh', 14) + 'Try again</button></div>';
+        else body = '<div class="gm-bat-hero"><span class="l-skeleton gm-sk-hero"></span><div class="gm-bat-titles"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-sub"></span></div></div>' +
+          '<div class="gm-bat-sk"><span class="l-skeleton gm-sk-sub"></span><span class="l-skeleton gm-sk-sub"></span><span class="l-skeleton gm-sk-sub"></span></div>';
+        el.innerHTML = head + '<span class="shell-spacer"></span></div>' + body;
+        return;
+      }
+      var state = st.state === 'ok' || st.state === 'warn' ? st.state : 'off';
+      var pill = state === 'ok' ? 'Online · SSH + Claude' : state === 'warn' ? (st.ssh ? 'SSH up · no Claude session' : 'Claude open · SSH unreachable') : 'Off';
+      var since = st.claudeSince ? ' · ' + L.fmt.relTime(st.claudeSince).replace(' ago', '') : '';
+      var lib = st.library ? (st.library.games || 0) + ' games · ' + (st.library.systems || 0) + ' systems' : 'Unknown';
+      var power = state === 'off'
+        ? '<span class="gm-power-wrap" title="' + esc(OFF_TIP) + '"><button type="button" class="gm-power is-off" disabled aria-label="Batocera is off. ' + esc(OFF_TIP) + '">' + L.icon('power', 22, { stroke: 2.4 }) + '</button></span>'
+        : '<button type="button" class="gm-power is-' + state + '" data-bat="power" aria-haspopup="menu" aria-label="Batocera is on. Power options: reboot or shut down" title="Power options">' + L.icon('power', 22, { stroke: 2.4 }) + '</button>';
+      el.innerHTML = head +
+          '<span class="l-pill gm-bat-pill ' + (state === 'off' ? '' : state) + '"' + (st.checkedAt ? ' title="Checked ' + esc(L.fmt.time(st.checkedAt)) + '"' : '') + '><span class="l-dot ' + (state === 'off' ? '' : state) + '"></span>' + esc(pill) + '</span>' +
+          '<span class="shell-spacer"></span>' + power +
+        '</div>' +
+        '<div class="gm-bat-hero"><span class="gm-bat-ico' + (state === 'off' ? ' is-off' : '') + '" aria-hidden="true">' + L.icon('gamepad', 34, { stroke: 1.8 }) + '</span>' +
+          '<div class="gm-bat-titles"><span class="gm-bat-name">Retro station</span><span class="gm-faint">' + esc((st.model || 'Raspberry Pi Zero 2 W') + ' · ' + (st.os || 'Batocera 43.1')) + '</span></div></div>' +
+        '<dl class="gm-bat-dl">' +
+          row('SSH', st.ssh ? 'Connected' : 'Not reachable', st.ssh ? 'ok' : '') +
+          row('Claude', st.claudeSession ? 'Session open in RaspberryPi' + since : 'No session', st.claudeSession ? 'ok' : '') +
+          row('Playing', st.playing ? st.playing.name + (st.playing.system ? ' · ' + st.playing.system : '') : 'Nothing', st.playing ? 'accent' : '') +
+          row('Library', lib, '') +
+        '</dl>' +
+        '<span class="gm-grow"></span>' +
+        '<div class="gm-bat-foot">' +
+          '<button type="button" class="l-btn claude" data-bat="claude">' + L.icon('claude', 18) + 'Claude</button>' +
+          '<button type="button" class="l-btn" data-bat="ssh"' + (st.ssh ? '' : ' disabled title="SSH is not reachable"') + '>' + L.icon('terminal', 16) + 'SSH</button>' +
+          '<button type="button" class="l-btn" data-bat="reload-games"' + (st.ssh ? '' : ' disabled title="SSH is not reachable"') + '>' + L.icon('refresh', 16) + 'Reload games</button>' +
+          '<button type="button" class="l-icon-btn" data-bat="folder" aria-label="Open the RaspberryPi folder" title="Folder">' + L.icon('folder', 16) + '</button>' +
+        '</div>';
+    }
+    function refresh() {
+      if (loading) return Promise.resolve();
+      loading = true;
+      return api('/api/devices/batocera/status', { silent: true })
+        .then(function (d) { st = d || null; err = null; })
+        .catch(function (e) { err = e; st = null; })
+        .then(function () { loading = false; render(); });
+    }
+    function post(action, body, okMsg, btn) {
+      return L.busy(btn, api('/api/devices/batocera/' + action, { body: body || {}, errorPrefix: 'Batocera' }))
+        .then(function () { if (okMsg) L.toast(okMsg, 'ok'); }).catch(function () {});
+    }
+    function power(btn) {
+      L.menu(btn, [
+        { label: 'Reboot…', icon: 'refresh', onClick: function () {
+          L.confirm('Reboot the Batocera retro station? Any running game will close.', { okLabel: 'Reboot', danger: true, title: 'Reboot Batocera' }).then(function (ok) {
+            if (ok) post('reboot', { confirm: true }, 'Batocera is rebooting').then(function () { setTimeout(refresh, 5000); });
+          });
+        } },
+        { label: 'Shut down…', icon: 'power', danger: true, onClick: function () {
+          L.confirm('Shut down the Batocera retro station? You\'ll need the switch on the power supply to turn it back on.', { okLabel: 'Shut down', danger: true, title: 'Shut down Batocera' }).then(function (ok) {
+            if (ok) post('shutdown', { confirm: true }, 'Batocera is shutting down').then(function () { setTimeout(refresh, 5000); });
+          });
+        } }
+      ]);
+    }
+    function onClick(e) {
+      var b = e.target.closest('[data-bat]');
+      if (!b || b.disabled) return;
+      var a = b.dataset.bat;
+      if (a === 'retry') { err = null; render(); refresh(); }
+      else if (a === 'power') power(b);
+      else if (a === 'claude') post('claude', {}, 'Claude is opening in RaspberryPi', b);
+      else if (a === 'ssh') post('ssh', {}, 'SSH session opened', b);
+      else if (a === 'folder') post('folder', {}, 'Folder opened', b);
+      else if (a === 'reload-games') {
+        L.confirm('Reload the game list on Batocera? EmulationStation restarts and any running game closes.', { okLabel: 'Reload games', title: 'Reload games' }).then(function (ok) {
+          if (ok) post('reload-games', {}, 'Batocera is reloading its game list', b);
+        });
+      }
+    }
+    return {
+      mount: function (node) { el = node; el.addEventListener('click', onClick); render(); },
+      refresh: refresh
+    };
+  })();
+
+  /* ============================================================
+     DOCK BESIDE — iframes of other tabs in a resizable right panel
+     ============================================================ */
+  var Side = (function () {
+    var slots = [];
+    function save() { lsSet('lumina-dock-slots', slots); }
+    function label(id) { var m = byId(DOCK_MODES, id); return m ? m.label : id; }
+    function render() {
+      var side = els.side;
+      if (!side) return;
+      side.hidden = !slots.length;
+      root.classList.toggle('has-side', !!slots.length);
+      if (!slots.length) { side.innerHTML = ''; return; }
+      var w = lsGet('lumina-dock-width', null);
+      if (w) side.style.width = Math.max(320, Math.min(window.innerWidth * 0.65, w)) + 'px';
+      // Keep existing iframes alive: only (re)build when the slot set changed
+      var have = Array.prototype.map.call(side.querySelectorAll('.gm-slot'), function (s) { return s.dataset.mode; }).join(',');
+      if (have === slots.join(',')) return;
+      side.innerHTML = '<div class="gm-side-grip" data-side="grip" role="separator" aria-orientation="vertical" aria-label="Resize docked panel" title="Drag to resize"></div>' +
+        slots.map(function (m) {
+          return '<div class="gm-slot" data-mode="' + esc(m) + '">' +
+            '<div class="gm-slot-head"><span class="l-label">' + esc(label(m)) + '</span><span class="shell-spacer"></span>' +
+            '<button type="button" class="l-icon-btn sm" data-side="pop" data-mode="' + esc(m) + '" aria-label="Open ' + esc(label(m)) + ' in a new window" title="Pop out">' + L.icon('external', 14) + '</button>' +
+            '<button type="button" class="l-icon-btn sm" data-side="close" data-mode="' + esc(m) + '" aria-label="Close ' + esc(label(m)) + '" title="Close">' + L.icon('close', 14) + '</button></div>' +
+            '<iframe src="lumina%20dashboard.html?detach=' + encodeURIComponent(m) + '&amp;docked=true" title="' + esc(label(m)) + '"></iframe></div>';
+        }).join('') +
+        (slots.length < MAX_SLOTS ? '<button type="button" class="l-btn sm ghost gm-side-add" data-side="add">' + L.icon('plus', 14) + 'Add a tab</button>' : '');
+    }
+    function add(mode) {
+      if (!byId(DOCK_MODES, mode)) return false;
+      if (slots.indexOf(mode) >= 0) return true;
+      if (slots.length >= MAX_SLOTS) { L.toast('Up to ' + MAX_SLOTS + ' tabs can be docked', 'warn'); return false; }
+      slots.push(mode);
+      save();
+      render();
+      return true;
+    }
+    function remove(mode) { slots = slots.filter(function (m) { return m !== mode; }); save(); render(); }
+    function pick(anchor) {
+      var items = DOCK_MODES.filter(function (m) { return slots.indexOf(m.id) < 0; }).map(function (m) {
+        return { label: m.label, onClick: function () { add(m.id); } };
+      });
+      if (!items.length || slots.length >= MAX_SLOTS) items = [{ label: slots.length >= MAX_SLOTS ? 'Dock is full (' + MAX_SLOTS + ' tabs)' : 'All tabs docked', disabled: true }];
+      L.menu(anchor, items);
+    }
+    function grip(e) {
       e.preventDefault();
-      var idx = headerCells.indexOf(th);
-      if (idx < 0) return;
-
-      // Remove existing context menu
-      var old = document.querySelector('.col-ctx-menu');
-      if (old) old.remove();
-
-      var menu = document.createElement('div');
-      menu.className = 'col-ctx-menu';
-      menu.style.left = e.clientX + 'px';
-      menu.style.top = e.clientY + 'px';
-
-      // Check if there's a range selection
-      var selectedCols = [];
-      var selectedThs = sortRow.querySelectorAll('.col-range-selected');
-      selectedThs.forEach(function(selTh) {
-        var si = headerCells.indexOf(selTh);
-        if (si >= 0) selectedCols.push(si);
-      });
-
-      if (selectedCols.length > 1) {
-        // Range selection mode
-        var hideRange = document.createElement('button');
-        hideRange.className = 'col-ctx-item';
-        hideRange.textContent = 'Hide ' + selectedCols.length + ' selected columns';
-        hideRange.addEventListener('click', function() {
-          selectedCols.forEach(function(ci) { hiddenCols.add(ci); });
-          applyHiddenCols();
-          saveHiddenCols();
-          clearRangeSelection();
-          menu.remove();
-        });
-        menu.appendChild(hideRange);
-      } else {
-        // Single column mode
-        var colName = th.textContent.replace(/[▲▼]/g, '').trim() || 'Column ' + (idx + 1);
-        var hideCol = document.createElement('button');
-        hideCol.className = 'col-ctx-item';
-        hideCol.textContent = 'Hide "' + colName + '"';
-        hideCol.addEventListener('click', function() {
-          hiddenCols.add(idx);
-          applyHiddenCols();
-          saveHiddenCols();
-          clearRangeSelection();
-          menu.remove();
-        });
-        menu.appendChild(hideCol);
+      var side = els.side, startX = e.clientX, startW = side.offsetWidth;
+      side.classList.add('is-resizing');
+      function mv(ev) { side.style.width = Math.max(320, Math.min(window.innerWidth * 0.65, startW + startX - ev.clientX)) + 'px'; }
+      function up() {
+        side.classList.remove('is-resizing');
+        lsSet('lumina-dock-width', side.offsetWidth);
+        document.removeEventListener('mousemove', mv);
+        document.removeEventListener('mouseup', up);
       }
-
-      // Show all hidden columns option
-      if (hiddenCols.size > 0) {
-        var sep = document.createElement('div');
-        sep.className = 'col-ctx-sep';
-        menu.appendChild(sep);
-        var showAll = document.createElement('button');
-        showAll.className = 'col-ctx-item';
-        showAll.textContent = 'Show all hidden columns (' + hiddenCols.size + ')';
-        showAll.addEventListener('click', function() {
-          hiddenCols.clear();
-          applyHiddenCols();
-          saveHiddenCols();
-          clearRangeSelection();
-          menu.remove();
+      document.addEventListener('mousemove', mv);
+      document.addEventListener('mouseup', up);
+    }
+    return {
+      restore: function () {
+        slots = (lsGet('lumina-dock-slots', []) || []).filter(function (m) { return byId(DOCK_MODES, m); }).slice(0, MAX_SLOTS);
+        els.side.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-side]');
+          if (!b) return;
+          var a = b.dataset.side;
+          if (a === 'close') remove(b.dataset.mode);
+          else if (a === 'pop') { var m = b.dataset.mode; remove(m); window.open('lumina%20dashboard.html?detach=' + encodeURIComponent(m), 'lumina-detach-' + m, 'width=1280,height=860'); }
+          else if (a === 'add') pick(b);
         });
-        menu.appendChild(showAll);
-      }
+        els.side.addEventListener('mousedown', function (e) { if (e.target.closest('[data-side="grip"]')) grip(e); });
+        render();
+      },
+      add: add,
+      pick: pick
+    };
+  })();
 
-      document.body.appendChild(menu);
-
-      // Keep menu in viewport
-      var rect = menu.getBoundingClientRect();
-      if (rect.right > window.innerWidth) menu.style.left = (window.innerWidth - rect.width - 4) + 'px';
-      if (rect.bottom > window.innerHeight) menu.style.top = (window.innerHeight - rect.height - 4) + 'px';
-
-      // Close on outside click
-      setTimeout(function() {
-        document.addEventListener('click', function closer(e2) {
-          if (!menu.contains(e2.target)) { menu.remove(); document.removeEventListener('click', closer); }
-        });
-      }, 0);
-    });
-
-    // Close context menu on scroll
-    document.querySelector('.table-wrap').addEventListener('scroll', function() {
-      var old = document.querySelector('.col-ctx-menu');
-      if (old) old.remove();
-    });
-  }
-
-})();
-  }
-
-  return { init: init };
+  /* ============================================================
+     GLOBALS
+     ============================================================ */
+  window.GamesTab = { init: init, onShow: onShow, onHide: onHide };
+  window.WorkspaceDock = { openPopover: function (anchor) { Dock.openPopover(anchor); } };
+  // Used by the shell's "Dock beside Games" tab menu
+  window.luminaDockTab = function (mode) {
+    if (L.isDetached) return false;
+    if (L.tabs.current() !== TAB) L.tabs.show(TAB);
+    return root ? Side.add(mode) : false;
+  };
 })();

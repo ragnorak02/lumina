@@ -184,6 +184,10 @@ function discoverGameArt(folderPath, folderName, config) {
 }
 
 const GAME_FOLDERS = discoverGameFolders();
+// Pick up game folders added while Lumina is running (launch/tests/file routes use this map)
+setInterval(() => {
+    try { Object.assign(GAME_FOLDERS, discoverGameFolders()); } catch (err) { /* keep last good map */ }
+}, 60000).unref();
 console.log(`  Discovered ${Object.keys(GAME_FOLDERS).length} game(s):`, Object.values(GAME_FOLDERS).join(', '));
 
 /* ---- Icon/color fallbacks for games without them in config ---- */
@@ -1254,6 +1258,18 @@ const server = http.createServer(async (req, res) => {
         } catch (err) {
             jsonResponse(res, err.status || 500, { error: err.message });
         }
+        return;
+    }
+
+    // POST /api/open-terminal-path { root: 'project'|'development'|'comfyui', path } — terminal in any folder under a root
+    if (pathname === '/api/open-terminal-path' && method === 'POST') {
+        readJsonBody(req, async (payload) => {
+            const roots = { project: BASE_DIR, development: path.dirname(BASE_DIR), comfyui: settings.get().comfyui.dir };
+            const dir = resolveInside(roots[payload.root] || roots.development, payload.path || '');
+            if (!dir) { jsonResponse(res, 403, { error: 'Access denied' }); return; }
+            try { await launch.openTerminal(dir); jsonResponse(res, 200, { status: 'opened' }); }
+            catch (err) { jsonResponse(res, err.status || 500, { error: err.message }); }
+        });
         return;
     }
 

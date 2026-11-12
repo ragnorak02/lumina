@@ -1,700 +1,674 @@
 /* ============================================================
-   kanban-tab.js — Claude Tasks Kanban board for LUMINA
-   Ported from ClaudeCount BoardView. Renders into #mode-kanban.
-   4-column task board + Active Agents section below.
+   kanban-tab.js — task board (window.KanbanTab)
+
+   4 columns (Queued / In progress / Done / Failed), drag to move
+   and reorder, drop a Claude session onto a task to assign it,
+   inline quick-add per column, detail aside, active sessions strip.
+   Data: /api/claude/tasks (+ shared SSE for agents).
+   Styles: css/tabs/kanban.css (theme tokens only).
    ============================================================ */
-
 var KanbanTab = (function () {
-    'use strict';
+  'use strict';
+  var L = window.Lumina;
+  var esc = L.esc;
 
-    var COLUMNS = [
-        { id: 'queued', label: 'Queued', color: '#8b949e' },
-        { id: 'in_progress', label: 'In Progress', color: '#f0883e' },
-        { id: 'done', label: 'Done', color: '#3fb950' },
-        { id: 'failed', label: 'Failed', color: '#f85149' },
-    ];
+  var COLUMNS = [
+    { id: 'queued', label: 'Queued', tone: '' },
+    { id: 'in_progress', label: 'In progress', tone: 'warn' },
+    { id: 'done', label: 'Done', tone: 'ok' },
+    { id: 'failed', label: 'Failed', tone: 'bad' }
+  ];
+  var TYPES = [
+    { id: 'claude', label: 'Claude' },
+    { id: 'hunyuan', label: 'Hunyuan' },
+    { id: 'chatgpt', label: 'ChatGPT' },
+    { id: 'comfyui', label: 'ComfyUI' },
+    { id: 'blender', label: 'Blender' },
+    { id: 'manual', label: 'Manual' },
+    { id: 'other', label: 'Other' }
+  ];
+  var STATES = {
+    running: ['ok', 'Running'], active: ['ok', 'Running'], waiting_input: ['warn', 'Needs input'],
+    waiting_permission: ['warn', 'Needs approval'], inactive: ['', 'Idle'], idle: ['', 'Idle'],
+    stalled: ['bad', 'Stalled'], ended: ['', 'Ended'], terminated: ['', 'Ended'], unknown: ['', 'Starting']
+  };
+  var MIME_TASK = 'application/x-lumina-task';
+  var MIME_AGENT = 'application/x-lumina-agent';
 
-    var tasks = [];
-    var agents = [];
-    var containerEl = null;
-    var eventSource = null;
-    var refreshSpinning = false;
-    var modalOpen = false;
-    var selectedTaskId = null;
+  var root = null, els = {};
+  var tasks = null;            // null = loading
+  var loadError = null;
+  var agents = [];
+  var projects = [];           // [{id, name}]
+  var selectedId = null;
+  var localOrder = {};         // taskId -> order (until the server stores `order`)
+  var dragging = null;         // { kind: 'task'|'agent', id }
+  var pendingRender = false;
+  var agentSig = '';
+  var offs = [];
 
-    /* ---- API ---- */
-    function apiFetch(path, opts) {
-        var o = opts || {};
-        if (o.body && typeof o.body === 'object') {
-            o.headers = o.headers || {};
-            o.headers['Content-Type'] = 'application/json';
-            o.body = JSON.stringify(o.body);
-        }
-        return fetch('/api/claude' + path, o).then(function (r) { return r.json(); });
+  /* ---------- Storage ---------- */
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+  function loadOrder() { try { localOrder = JSON.parse(lsGet('kb-order') || '{}') || {}; } catch (e) { localOrder = {}; } }
+  function saveOrder() {
+    // Forget ids that no longer exist
+    if (Array.isArray(tasks)) {
+      var ids = {};
+      tasks.forEach(function (t) { ids[t.id] = true; });
+      Object.keys(localOrder).forEach(function (k) { if (!ids[k]) delete localOrder[k]; });
     }
+    lsSet('kb-order', JSON.stringify(localOrder));
+  }
 
-    function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  /* ---------- Helpers ---------- */
+  function api(path, opts) { return L.api('/api/claude' + path, opts); }
+  function typeOf(id) { return TYPES.filter(function (t) { return t.id === id; })[0] || TYPES[0]; }
+  function colOf(id) { return COLUMNS.filter(function (c) { return c.id === id; })[0] || COLUMNS[0]; }
+  function stateOf(a) { return STATES[a.attentionState] || STATES[a.status] || STATES.unknown; }
+  function agentByPid(pid) { return agents.filter(function (a) { return a.pid === pid; })[0] || null; }
+  function liveAgents() { return agents.filter(function (a) { return a.status !== 'terminated' && (a.cwd || a.sessionFile || !/\.exe$/i.test(a.name || '')); }); }
+  function projectName(id) {
+    if (!id) return '';
+    var p = projects.filter(function (x) { return x.id === id; })[0];
+    return p ? p.name : id;
+  }
+  function orderOf(t) {
+    if (typeof t.order === 'number') return t.order;
+    if (typeof localOrder[t.id] === 'number') return localOrder[t.id];
+    return Date.parse(t.createdAt || 0) || 0;
+  }
+  function columnTasks(colId, excludeId) {
+    return (tasks || []).filter(function (t) { return (t.status || 'queued') === colId && t.id !== excludeId; })
+      .sort(function (a, b) { return orderOf(a) - orderOf(b); });
+  }
+  function typeBadge(type) {
+    var t = typeOf(type);
+    if (t.id === 'claude') return '<span class="l-pill claude kb-type">' + L.icon('claude', 14) + 'Claude</span>';
+    return '<span class="l-pill kb-type kb-type-' + t.id + '">' + esc(t.label) + '</span>';
+  }
 
-    function formatTokens(n) {
-        if (!n) return '0';
-        if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
-        if (n >= 1000) return Math.round(n / 1000) + 'K';
-        return String(n);
+  /* ---------- Render ---------- */
+  function buildShell() {
+    root.innerHTML =
+      '<div class="kb-root">' +
+        '<div class="kb-head">' +
+          '<h2 class="l-card-title">Task board</h2>' +
+          '<span class="kb-meta" data-ref="meta"></span>' +
+          '<span class="shell-spacer"></span>' +
+          '<label class="l-search kb-search">' + L.icon('search', 16) + '<span class="l-sr">Filter tasks</span><input type="search" data-ref="filter" placeholder="Filter tasks…"></label>' +
+          '<button type="button" class="l-icon-btn" data-act="refresh" title="Reload tasks and sessions" aria-label="Reload tasks and sessions">' + L.icon('refresh', 18) + '</button>' +
+          '<button type="button" class="l-btn primary" data-act="add">' + L.icon('plus', 16) + 'Add task</button>' +
+        '</div>' +
+        '<div class="kb-wrap">' +
+          '<div class="kb-board" data-ref="board"></div>' +
+          '<aside class="l-card kb-detail" data-ref="detail" aria-label="Task details"></aside>' +
+        '</div>' +
+        '<section class="l-card kb-agents" aria-label="Active Claude sessions">' +
+          '<div class="l-card-head plain"><h2 class="l-card-title">Active sessions</h2><span class="l-pill" data-ref="agentCount">0</span>' +
+          '<span class="kb-hint">Drag a session onto a task to assign it</span></div>' +
+          '<div class="l-card-body kb-agents-grid" data-ref="agents"></div>' +
+        '</section>' +
+      '</div>';
+    els = {};
+    root.querySelectorAll('[data-ref]').forEach(function (el) { els[el.getAttribute('data-ref')] = el; });
+    root.addEventListener('click', onClick);
+    root.addEventListener('dblclick', onDblClick);
+    root.addEventListener('keydown', onKeydown);
+    root.addEventListener('submit', onSubmit);
+    root.addEventListener('dragstart', onDragStart);
+    root.addEventListener('dragend', onDragEnd);
+    root.addEventListener('dragover', onDragOver);
+    root.addEventListener('dragleave', onDragLeave);
+    root.addEventListener('drop', onDrop);
+    els.filter.addEventListener('input', renderBoard);
+  }
+
+  function render() {
+    if (!root) return;
+    if (dragging) { pendingRender = true; return; }
+    renderBoard();
+    renderDetail();
+    renderAgents();
+  }
+
+  function renderBoard() {
+    if (!els.board) return;
+    var live = liveAgents().length;
+    if (tasks === null) {
+      els.meta.textContent = 'Loading…';
+      els.board.innerHTML = COLUMNS.map(function (c) {
+        return '<section class="l-card kb-col"><div class="kb-col-head"><span class="l-dot ' + c.tone + '"></span><span class="kb-col-label">' + c.label + '</span></div>' +
+          '<div class="kb-col-body"><div class="l-skeleton" style="height:64px"></div><div class="l-skeleton" style="height:64px"></div></div></section>';
+      }).join('');
+      return;
     }
-
-    function timeAgo(iso) {
-        if (!iso) return '';
-        var ms = Date.now() - new Date(iso).getTime();
-        if (ms < 60000) return Math.round(ms / 1000) + 's';
-        if (ms < 3600000) return Math.round(ms / 60000) + 'm';
-        if (ms < 86400000) {
-            var h = Math.floor(ms / 3600000);
-            var m = Math.round((ms % 3600000) / 60000);
-            return h + 'h ' + m + 'm';
-        }
-        return Math.round(ms / 86400000) + 'd';
+    if (loadError) {
+      els.meta.textContent = '';
+      els.board.innerHTML = '<div class="l-card l-empty kb-error"><h3>Could not load tasks</h3><p>' + esc(loadError) + '</p><button type="button" class="l-btn" data-act="refresh">Try again</button></div>';
+      return;
     }
+    els.meta.textContent = tasks.length + ' task' + (tasks.length === 1 ? '' : 's') + ' · ' + live + ' session' + (live === 1 ? '' : 's');
+    var q = (els.filter.value || '').trim().toLowerCase();
 
-    function attentionColor(state) {
-        var map = { running: '#22c55e', active: '#22c55e', waiting_input: '#f0883e', waiting_permission: '#eab308', inactive: '#8b949e', idle: '#eab308', stalled: '#ef4444', ended: '#6a6450', terminated: '#6a6450', unknown: '#6a6450' };
-        return map[state] || '#6a6450';
+    // Keep column scroll + quick-add drafts across re-renders
+    var keep = {};
+    els.board.querySelectorAll('.kb-col').forEach(function (c) {
+      var id = c.getAttribute('data-col');
+      var body = c.querySelector('.kb-col-body');
+      var input = c.querySelector('.kb-quick input');
+      keep[id] = { scroll: body ? body.scrollTop : 0, draft: input ? input.value : '', focused: input && document.activeElement === input };
+    });
+
+    els.board.innerHTML = COLUMNS.map(function (c) {
+      var all = columnTasks(c.id);
+      var items = q ? all.filter(function (t) {
+        return (t.title + ' ' + (t.description || '') + ' ' + projectName(t.projectId)).toLowerCase().indexOf(q) >= 0;
+      }) : all;
+      return '<section class="l-card kb-col" data-col="' + c.id + '" aria-label="' + c.label + '">' +
+        '<div class="kb-col-head"><span class="l-dot ' + c.tone + '"></span><span class="kb-col-label">' + c.label + '</span>' +
+          '<span class="l-pill kb-count">' + (q ? items.length + '/' : '') + all.length + '</span></div>' +
+        '<div class="kb-col-body" data-drop-col="' + c.id + '">' +
+          (items.length ? items.map(taskCard).join('') : '<div class="kb-col-empty">' + (q ? 'No matches' : 'Drop tasks here') + '</div>') +
+        '</div>' +
+        '<form class="kb-quick" data-col="' + c.id + '" autocomplete="off">' +
+          '<label class="l-sr" for="kb-quick-' + c.id + '">Add a task to ' + c.label + '</label>' +
+          '<input class="l-input" id="kb-quick-' + c.id + '" placeholder="+ Add a task" maxlength="200">' +
+        '</form>' +
+      '</section>';
+    }).join('');
+
+    els.board.querySelectorAll('.kb-col').forEach(function (c) {
+      var k = keep[c.getAttribute('data-col')];
+      if (!k) return;
+      var body = c.querySelector('.kb-col-body');
+      var input = c.querySelector('.kb-quick input');
+      if (body) body.scrollTop = k.scroll;
+      if (input) { input.value = k.draft; if (k.focused) input.focus(); }
+    });
+  }
+
+  function taskCard(t) {
+    var a = t.agentPid ? agentByPid(t.agentPid) : null;
+    var st = a ? stateOf(a) : null;
+    var proj = projectName(t.projectId);
+    return '<article class="kb-task' + (t.id === selectedId ? ' is-selected' : '') + '" draggable="true" tabindex="0" data-task-id="' + esc(t.id) + '" aria-label="' + esc(t.title) + '">' +
+      '<div class="kb-task-top">' + typeBadge(t.agentType) +
+        (proj ? '<span class="l-pill kb-proj" title="Project">' + esc(proj) + '</span>' : '') +
+        '<span class="kb-task-actions">' +
+          '<button type="button" class="l-icon-btn sm ghost" data-act="edit" title="Edit task" aria-label="Edit ' + esc(t.title) + '">' + L.icon('edit', 15) + '</button>' +
+          '<button type="button" class="l-icon-btn sm ghost kb-del" data-act="delete" title="Delete task" aria-label="Delete ' + esc(t.title) + '">' + L.icon('trash', 15) + '</button>' +
+        '</span>' +
+      '</div>' +
+      '<div class="kb-task-title">' + esc(t.title) + '</div>' +
+      (t.description ? '<div class="kb-task-desc">' + esc(t.description) + '</div>' : '') +
+      (t.agentPid ? '<div class="kb-task-agent">' + L.icon('claude', 14) + '<span>' + esc(a ? a.name : 'PID ' + t.agentPid) + '</span>' +
+        '<span class="l-dot ' + (st ? st[0] : '') + '"></span><span class="kb-task-agent-st">' + esc(st ? st[1] : 'Not running') + '</span></div>' : '') +
+    '</article>';
+  }
+
+  function renderDetail() {
+    if (!els.detail) return;
+    var t = selectedId && tasks ? tasks.filter(function (x) { return x.id === selectedId; })[0] : null;
+    if (!t) {
+      selectedId = null;
+      els.detail.innerHTML = '<div class="l-empty kb-detail-empty">' + L.icon('board', 28) + '<p>Select a task to see its details.</p></div>';
+      return;
     }
+    var a = t.agentPid ? agentByPid(t.agentPid) : null;
+    var col = colOf(t.status);
+    els.detail.innerHTML =
+      '<div class="l-card-head"><h3 class="kb-detail-title">' + esc(t.title) + '</h3></div>' +
+      '<div class="l-card-body kb-detail-body">' +
+        '<div class="kb-detail-tags">' + typeBadge(t.agentType) + '<span class="l-pill ' + col.tone + '"><span class="l-dot ' + col.tone + '"></span>' + col.label + '</span></div>' +
+        (t.description ? '<div><div class="l-label">Description</div><p class="kb-detail-desc">' + esc(t.description) + '</p></div>' : '') +
+        '<div><div class="l-label">Project</div><div class="kb-detail-val">' + esc(projectName(t.projectId) || 'None') + '</div></div>' +
+        '<div><div class="l-label">Assigned session</div>' +
+          (t.agentPid ? '<div class="kb-detail-agent">' + L.icon('claude', 16) + '<span>' + esc(a ? a.name : 'PID ' + t.agentPid) + '</span><span class="l-dot ' + (a ? stateOf(a)[0] : '') + '"></span><span class="kb-task-agent-st">' + esc(a ? stateOf(a)[1] : 'Not running') + '</span></div>'
+            : '<div class="kb-detail-val l-muted">Unassigned</div>') +
+        '</div>' +
+        '<div><div class="l-label">Created</div><div class="kb-detail-val">' + esc(L.fmt.dateTime(t.createdAt)) + '</div></div>' +
+        (t.updatedAt ? '<div><div class="l-label">Updated</div><div class="kb-detail-val">' + esc(L.fmt.relTime(t.updatedAt)) + '</div></div>' : '') +
+      '</div>' +
+      '<div class="l-card-foot kb-detail-foot">' +
+        '<button type="button" class="l-btn sm" data-act="edit" data-id="' + esc(t.id) + '">' + L.icon('edit', 15) + 'Edit</button>' +
+        (t.agentPid ? '<button type="button" class="l-btn sm" data-act="unassign" data-id="' + esc(t.id) + '">Unassign</button>' : '') +
+        '<span class="shell-spacer"></span>' +
+        '<button type="button" class="l-btn sm danger" data-act="delete" data-id="' + esc(t.id) + '">' + L.icon('trash', 15) + 'Delete</button>' +
+      '</div>';
+  }
 
-    function statusLabel(state) {
-        var map = { running: 'Processing', active: 'Processing', waiting_input: 'Needs Input', waiting_permission: 'Needs Approval', inactive: 'Idle', idle: 'Idle', stalled: 'Stalled', ended: 'Ended', terminated: 'Ended', unknown: 'Unknown' };
-        return map[state] || state || 'Unknown';
+  function renderAgents() {
+    if (!els.agents) return;
+    var list = liveAgents();
+    els.agentCount.textContent = String(list.length);
+    if (!list.length) {
+      els.agents.innerHTML = '<div class="l-empty kb-agents-empty"><p>No Claude sessions running.</p></div>';
+      return;
     }
+    els.agents.innerHTML = list.map(function (a) {
+      var st = stateOf(a);
+      var out = a.lastOutput ? String(a.lastOutput).replace(/\s+/g, ' ') : '';
+      return '<div class="kb-agent' + (st[0] === 'warn' ? ' is-attn' : '') + '" draggable="true" data-agent-pid="' + a.pid + '" title="' + esc(a.cwd || a.name) + '">' +
+        '<div class="kb-agent-top"><span class="kb-agent-badge">' + L.icon('claude', 16) + '</span><span class="kb-agent-name">' + esc(a.name || 'PID ' + a.pid) + '</span>' +
+          '<span class="l-dot ' + st[0] + '"></span></div>' +
+        (out ? '<div class="kb-agent-out">' + esc(out.length > 120 ? out.slice(-120) : out) + '</div>' : '') +
+        '<div class="kb-agent-meta"><span>' + esc(st[1]) + '</span><span>' + esc(a.started ? 'started ' + L.fmt.relTime(a.started) : '') + '</span></div>' +
+      '</div>';
+    }).join('');
+  }
 
-    /* ============================================================
-       STYLES
-       ============================================================ */
-    function injectStyles() {
-        if (document.getElementById('kanban-tab-styles')) return;
-        var s = document.createElement('style');
-        s.id = 'kanban-tab-styles';
-        s.textContent = [
-            '#kanban-root { display:flex; flex-direction:column; height:100%; font-family:"Segoe UI",Tahoma,Geneva,Verdana,sans-serif; color:#c9d1d9; background:#0d1117; overflow:hidden; }',
+  /* ---------- Data ---------- */
+  function loadTasks() {
+    return api('/tasks', { silent: true }).then(function (data) {
+      loadError = null;
+      tasks = Array.isArray(data) ? data : [];
+      return maybeSeed();
+    }).catch(function (err) {
+      if (tasks === null) tasks = [];
+      loadError = err.message;
+    }).then(render);
+  }
 
-            /* Board header */
-            '.kb-header { display:flex; align-items:center; justify-content:space-between; padding:14px 16px 10px; flex-shrink:0; }',
-            '.kb-title { font-size:18px; font-weight:600; color:#e6edf3; }',
-            '.kb-meta { font-size:12px; color:#8b949e; }',
+  function maybeSeed() {
+    if (tasks.length || lsGet('kb-seeded')) { lsSet('kb-seeded', '1'); return; }
+    lsSet('kb-seeded', '1');
+    return api('/tasks', { method: 'POST', silent: true, body: { title: 'Welcome to the task board', description: 'Drag tasks between columns to change their status, or within a column to reorder. Drop a Claude session onto a task to assign it.' } })
+      .then(function (r) { if (r && r.task) tasks.push(r.task); })
+      .catch(function () {});
+  }
 
-            /* Columns container — takes top half */
-            '.kb-columns { display:flex; gap:12px; padding:0 16px 16px; flex:1; min-height:0; max-height:50vh; overflow-x:auto; }',
+  function loadAgents() {
+    return api('/agents', { silent: true }).then(function (d) { setAgents(d); }).catch(function () {});
+  }
+  function setAgents(data) {
+    var list = Array.isArray(data) ? data : (data && Array.isArray(data.agents) ? data.agents : null);
+    if (!list) return;
+    agents = list;
+    var sig = list.map(function (a) { return a.pid + ':' + a.attentionState + ':' + a.name + ':' + a.status; }).join('|');
+    if (sig === agentSig) return;
+    agentSig = sig;
+    if (root && tasks !== null) render();
+  }
 
-            /* Single column */
-            '.kb-col { flex:1; min-width:200px; background:#161b22; border-radius:8px; padding:0; display:flex; flex-direction:column; overflow:hidden; }',
-            '.kb-col-header { display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid #21262d; }',
-            '.kb-col-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }',
-            '.kb-col-label { font-size:12px; font-weight:600; flex:1; }',
-            '.kb-col-count { font-size:11px; color:#8b949e; background:#21262d; padding:0 6px; border-radius:8px; }',
-            '.kb-col-body { flex:1; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:8px; min-height:60px; }',
-            '.kb-col-body::-webkit-scrollbar { width:4px; }',
-            '.kb-col-body::-webkit-scrollbar-thumb { background:rgba(139,148,158,0.2); border-radius:2px; }',
-            '.kb-col-body.drag-over { background:rgba(56,139,253,0.06); }',
-            '.kb-col-empty { text-align:center; color:#484f58; font-size:11px; padding:16px 8px; }',
+  function loadProjects() {
+    return L.store.projects().then(function (d) {
+      projects = ((d && d.projects) || []).filter(function (p) { return !p.hidden && !p.duplicateOf; })
+        .map(function (p) { return { id: p.id, name: p.name || p.id, pinned: !!p.pinned, cat: p.category }; });
+    }).catch(function () {
+      return L.store.games().then(function (g) {
+        var arr = Array.isArray(g) ? g : ((g && g.games) || []);
+        projects = arr.map(function (x) { return { id: x.id, name: x.name || x.id, pinned: false, cat: 'game' }; });
+      }).catch(function () { projects = []; });
+    }).then(function () {
+      projects.sort(function (a, b) {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+      if (root && tasks !== null) render();
+    });
+  }
 
-            /* Task card */
-            '.kb-task { background:#1c2128; border:1px solid #30363d; border-radius:6px; padding:10px; cursor:grab; transition:border-color 0.15s,transform 0.1s; }',
-            '.kb-task:hover { border-color:#484f58; transform:translateY(-1px); }',
-            '.kb-task.dragging { opacity:0.4; }',
-            '.kb-task.agent-drag-over { border-color:#bc8cff; background:rgba(188,140,255,0.06); }',
-            '.kb-task-header { display:flex; align-items:center; gap:6px; margin-bottom:4px; }',
-            '.kb-badge { font-size:10px; padding:1px 6px; border-radius:3px; text-transform:uppercase; letter-spacing:0.5px; font-weight:600; }',
-            '.kb-badge-claude { background:rgba(188,140,255,0.2); color:#bc8cff; }',
-            '.kb-task-title { font-size:12px; font-weight:500; color:#e6edf3; }',
-            '.kb-task-desc { font-size:11px; color:#8b949e; margin-top:4px; max-height:36px; overflow:hidden; }',
-            '.kb-task-agent { font-size:10px; color:#bc8cff; margin-top:6px; display:flex; align-items:center; gap:4px; }',
-            '.kb-task-agent-dot { width:5px; height:5px; border-radius:50%; background:#22c55e; }',
+  function findTask(id) { return (tasks || []).filter(function (t) { return t.id === id; })[0] || null; }
 
-            /* Task card inline action buttons */
-            '.kb-task-actions { display:flex; gap:3px; margin-left:auto; opacity:0.55; transition:opacity 0.15s; }',
-            '.kb-task:hover .kb-task-actions { opacity:1; }',
-            '.kb-task-btn { background:transparent; border:1px solid #30363d; border-radius:3px; color:#8b949e; width:20px; height:20px; padding:0; font-size:11px; cursor:pointer; line-height:1; display:flex; align-items:center; justify-content:center; }',
-            '.kb-task-btn:hover { color:#c9d1d9; border-color:#484f58; background:rgba(56,139,253,0.08); }',
-            '.kb-task-btn.danger:hover { color:#f85149; border-color:#f85149; background:rgba(248,81,73,0.1); }',
+  function replaceTask(t) {
+    if (!t) return;
+    var i = (tasks || []).findIndex(function (x) { return x.id === t.id; });
+    if (i >= 0) tasks[i] = t; else tasks.push(t);
+  }
 
-            /* Add task button */
-            '.kb-add-btn { display:block; width:calc(100% - 16px); margin:4px 8px 8px; padding:8px; border:1px dashed #30363d; border-radius:6px; background:transparent; color:#8b949e; font-size:12px; cursor:pointer; text-align:center; transition:all 0.15s; }',
-            '.kb-add-btn:hover { border-color:#484f58; background:rgba(56,139,253,0.06); color:#c9d1d9; }',
-            '.kb-task.selected { border-color:#388bfd; background:rgba(56,139,253,0.08); }',
+  function updateTask(id, changes, msg) {
+    var t = findTask(id);
+    if (!t) return Promise.resolve();
+    var before = JSON.parse(JSON.stringify(t));
+    Object.keys(changes).forEach(function (k) { t[k] = changes[k]; }); // optimistic
+    render();
+    return api('/tasks/' + encodeURIComponent(id), { method: 'PUT', body: changes, errorPrefix: 'Update task' }).then(function (r) {
+      if (r && r.ok === false) throw new Error(r.error || 'Update failed');
+      if (r && r.task) {
+        // Server may not store every field yet (e.g. order) — keep ours
+        var keepOrder = changes.order;
+        replaceTask(r.task);
+        if (typeof keepOrder === 'number' && typeof r.task.order !== 'number') localOrder[id] = keepOrder;
+      }
+      if (msg) L.toast(msg, 'ok');
+    }).catch(function () {
+      replaceTask(before);
+    }).then(function () { saveOrder(); render(); });
+  }
 
-            /* Task detail panel (right side) */
-            '.kb-detail { width:280px; flex-shrink:0; border-left:1px solid #21262d; padding:14px; overflow-y:auto; display:flex; flex-direction:column; gap:12px; }',
-            '.kb-detail::-webkit-scrollbar { width:4px; }',
-            '.kb-detail::-webkit-scrollbar-thumb { background:rgba(139,148,158,0.2); border-radius:2px; }',
-            '.kb-detail-empty { display:flex; align-items:center; justify-content:center; height:100%; color:#484f58; font-size:12px; }',
-            '.kb-detail-title { font-size:16px; font-weight:600; color:#e6edf3; }',
-            '.kb-detail-desc { font-size:12px; color:#8b949e; line-height:1.5; }',
-            '.kb-detail-section { font-size:11px; color:#484f58; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:4px; }',
-            '.kb-detail-value { font-size:12px; color:#c9d1d9; }',
-            '.kb-detail-agent { display:flex; align-items:center; gap:6px; padding:8px; background:#1c2128; border:1px solid #30363d; border-radius:6px; }',
-            '.kb-detail-agent-name { font-size:12px; font-weight:500; }',
-            '.kb-detail-btns { display:flex; gap:6px; margin-top:4px; }',
-            '.kb-detail-btn { flex:1; padding:6px; border:1px solid #30363d; border-radius:6px; background:transparent; color:#c9d1d9; font-size:11px; cursor:pointer; text-align:center; }',
-            '.kb-detail-btn:hover { background:#21262d; }',
-            '.kb-detail-btn.danger { border-color:#f85149; color:#f85149; }',
-            '.kb-detail-btn.danger:hover { background:rgba(248,81,73,0.1); }',
+  function createTask(body, msg) {
+    return api('/tasks', { method: 'POST', body: body, errorPrefix: 'Create task' }).then(function (r) {
+      if (r && r.ok === false) throw new Error(r.error || 'Create failed');
+      if (r && r.task) replaceTask(r.task);
+      if (msg) L.toast(msg, 'ok');
+      render();
+      return r && r.task;
+    }).catch(function () { return null; });
+  }
 
-            /* Board layout with detail panel */
-            '.kb-board-wrap { display:flex; flex:1; min-height:0; overflow:hidden; }',
-            '.kb-board-main { flex:1; display:flex; flex-direction:column; min-height:0; overflow:hidden; }',
-
-            /* Active Agents section — takes bottom half */
-            '.kb-agents { border-top:1px solid #21262d; padding:12px 16px; flex:1; min-height:0; overflow-y:auto; }',
-            '.kb-agents-header { display:flex; align-items:center; gap:8px; margin-bottom:10px; }',
-            '.kb-agents-title { font-size:13px; font-weight:600; color:#8b949e; }',
-            '.kb-agents-count { font-size:11px; background:#21262d; color:#8b949e; padding:0 6px; border-radius:8px; }',
-            '.kb-agents-actions { margin-left:auto; display:flex; gap:4px; }',
-            '.kb-agents-btn { background:none; border:1px solid #30363d; border-radius:4px; color:#8b949e; padding:3px 6px; font-size:11px; cursor:pointer; }',
-            '.kb-agents-btn:hover { border-color:#484f58; color:#c9d1d9; }',
-            '.kb-agents-btn.spinning svg { animation:kb-spin 1s linear infinite; }',
-            '@keyframes kb-spin { from{transform:rotate(0deg);} to{transform:rotate(360deg);} }',
-
-            /* Agent cards grid */
-            '.kb-agents-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:8px; }',
-            '.kb-agent { background:#161b22; border:1px solid #30363d; border-radius:8px; padding:12px; cursor:grab; transition:border-color 0.15s,transform 0.1s; }',
-            '.kb-agent:hover { border-color:#484f58; transform:translateY(-1px); }',
-            '.kb-agent.attention { border-color:#d29922; }',
-            '.kb-agent-header { display:flex; align-items:center; gap:6px; margin-bottom:6px; }',
-            '.kb-agent-name { flex:1; font-size:12px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }',
-            '.kb-agent-dot { width:6px; height:6px; border-radius:50%; flex-shrink:0; }',
-            '.kb-agent-body { min-height:20px; padding:2px 0; }',
-            '.kb-agent-output { font-size:11px; font-family:monospace; color:#8b949e; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }',
-            '.kb-agent-meta { display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#484f58; margin-top:4px; }',
-            '.kb-agent-status { color:#8b949e; }',
-            '.kb-agent-time { color:#484f58; }',
-
-            /* Add task modal */
-            '.kb-modal-overlay { position:absolute; inset:0; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; z-index:200; }',
-            '.kb-modal { background:#161b22; border:1px solid #30363d; border-radius:10px; padding:20px; width:380px; }',
-            '.kb-modal-title { font-size:14px; font-weight:600; margin-bottom:14px; }',
-            '.kb-modal-field { margin-bottom:10px; }',
-            '.kb-modal-field label { display:block; font-size:11px; color:#8b949e; margin-bottom:4px; text-transform:uppercase; letter-spacing:0.5px; }',
-            '.kb-modal-field input,.kb-modal-field textarea { width:100%; padding:8px 10px; border:1px solid #30363d; border-radius:6px; background:#0d1117; color:#c9d1d9; font-size:13px; font-family:inherit; }',
-            '.kb-modal-field textarea { resize:vertical; min-height:60px; }',
-            '.kb-modal-field input:focus,.kb-modal-field textarea:focus { outline:none; border-color:#388bfd; }',
-            '.kb-modal-btns { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }',
-            '.kb-modal-btn { padding:6px 14px; border-radius:6px; font-size:12px; font-weight:500; cursor:pointer; border:1px solid #30363d; }',
-            '.kb-modal-btn.cancel { background:transparent; color:#c9d1d9; }',
-            '.kb-modal-btn.cancel:hover { background:#21262d; }',
-            '.kb-modal-btn.primary { background:#238636; border-color:#238636; color:#fff; }',
-            '.kb-modal-btn.primary:hover { background:#2ea043; }',
-
-            /* Toast */
-            '.kb-toast { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); padding:8px 16px; border-radius:6px; font-size:12px; font-weight:500; z-index:100; background:rgba(35,134,54,0.9); color:#fff; animation:kb-toast-in 0.2s; }',
-            '@keyframes kb-toast-in { from{opacity:0;transform:translateX(-50%) translateY(10px);} to{opacity:1;transform:translateX(-50%) translateY(0);} }',
-        ].join('\n');
-        document.head.appendChild(s);
-    }
-
-    /* ============================================================
-       RENDER
-       ============================================================ */
-    function render() {
-        if (!containerEl) return;
-        var activeCount = agents.filter(function (a) { return a.status === 'active'; }).length;
-
-        var html = '<div id="kanban-root">';
-
-        /* Header */
-        html += '<div class="kb-header">';
-        html += '<div class="kb-title">Board</div>';
-        html += '<div class="kb-meta">' + activeCount + ' agent' + (activeCount !== 1 ? 's' : '') + '</div>';
-        html += '</div>';
-
-        /* Board wrap: columns+agents (left) + detail panel (right) */
-        html += '<div class="kb-board-wrap">';
-        html += '<div class="kb-board-main">';
-
-        /* Columns */
-        html += '<div class="kb-columns">';
-        for (var c = 0; c < COLUMNS.length; c++) {
-            var col = COLUMNS[c];
-            var items = tasks.filter(function (t) { return t.status === col.id; });
-            html += '<div class="kb-col">';
-            html += '<div class="kb-col-header"><span class="kb-col-dot" style="background:' + col.color + '"></span><span class="kb-col-label">' + col.label + '</span><span class="kb-col-count">' + items.length + '</span></div>';
-            html += '<div class="kb-col-body" data-drop-col="' + col.id + '">';
-            if (items.length === 0) {
-                html += '<div class="kb-col-empty">No tasks</div>';
-            } else {
-                for (var i = 0; i < items.length; i++) {
-                    html += renderTaskCard(items[i]);
-                }
-            }
-            html += '</div>';
-            if (col.id === 'queued') {
-                html += '<button class="kb-add-btn" id="kb-add-task">+ Add Task</button>';
-            }
-            html += '</div>';
-        }
-        html += '</div>';
-
-        /* Active Agents */
-        html += '<div class="kb-agents">';
-        html += '<div class="kb-agents-header">';
-        html += '<span class="kb-agents-title">Active Agents</span>';
-        html += '<span class="kb-agents-count">' + activeCount + '</span>';
-        html += '<div class="kb-agents-actions">';
-        html += '<button class="kb-agents-btn' + (refreshSpinning ? ' spinning' : '') + '" id="kb-refresh-agents" title="Refresh"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 3a5 5 0 104.546 2.914.5.5 0 01.908-.418A6 6 0 118 2v1z"/><path d="M8 4.466V.534a.25.25 0 01.41-.192l2.36 1.966a.25.25 0 010 .384L8.41 4.658A.25.25 0 018 4.466z"/></svg></button>';
-        html += '</div></div>';
-        html += '<div class="kb-agents-grid">';
-        var shownAgents = agents.filter(function (a) { return a.status !== 'terminated'; });
-        if (shownAgents.length === 0) {
-            html += '<div style="font-size:11px;color:#484f58;padding:8px;">No active agents detected</div>';
-        }
-        for (var ai = 0; ai < shownAgents.length; ai++) {
-            html += renderAgentCard(shownAgents[ai]);
-        }
-        html += '</div></div>';
-
-        html += '</div>'; /* end kb-board-main */
-
-        /* Task detail panel */
-        html += renderTaskDetail();
-
-        html += '</div>'; /* end kb-board-wrap */
-        html += '</div>';
-        containerEl.innerHTML = html;
-        wireEvents();
-    }
-
-    function renderTaskDetail() {
-        var html = '<div class="kb-detail">';
-        if (!selectedTaskId) {
-            html += '<div class="kb-detail-empty">Click a task to view details</div>';
-            html += '</div>';
-            return html;
-        }
-        var task = tasks.find(function (t) { return t.id === selectedTaskId; });
-        if (!task) {
-            html += '<div class="kb-detail-empty">Task not found</div></div>';
-            return html;
-        }
-
-        var agentType = getAgentType(task.agentType);
-        var assignedAgent = task.agentPid ? agents.find(function (a) { return a.pid === task.agentPid; }) : null;
-        var statusCol = COLUMNS.find(function (c) { return c.id === task.status; });
-
-        html += '<div class="kb-detail-title">' + esc(task.title) + '</div>';
-        html += '<span class="kb-badge" style="background:' + agentType.color + ';color:' + agentType.textColor + ';display:inline-block;margin-bottom:4px;">' + agentType.label + '</span>';
-
-        html += '<div class="kb-detail-btns">';
-        html += '<button class="kb-detail-btn" id="kb-detail-edit">Edit</button>';
-        if (assignedAgent) html += '<button class="kb-detail-btn" id="kb-detail-unassign">Unassign</button>';
-        html += '<button class="kb-detail-btn danger" id="kb-detail-delete">Delete</button>';
-        html += '</div>';
-
-        if (task.description) {
-            html += '<div><div class="kb-detail-section">Description</div>';
-            html += '<div class="kb-detail-desc">' + esc(task.description) + '</div></div>';
-        }
-
-        html += '<div><div class="kb-detail-section">Status</div>';
-        html += '<div class="kb-detail-value" style="color:' + (statusCol ? statusCol.color : '#8b949e') + '">' + (statusCol ? statusCol.label : task.status) + '</div></div>';
-
-        if (assignedAgent) {
-            html += '<div><div class="kb-detail-section">Assigned Agent</div>';
-            html += '<div class="kb-detail-agent">';
-            html += '<span class="kb-agent-dot" style="background:' + attentionColor(assignedAgent.attentionState || assignedAgent.status) + '"></span>';
-            html += '<span class="kb-detail-agent-name">' + esc(assignedAgent.name) + '</span>';
-            html += '<span class="kb-badge kb-badge-claude" style="margin-left:auto;">CLAUDE</span>';
-            html += '</div></div>';
-        }
-
-        html += '<div><div class="kb-detail-section">Created</div>';
-        html += '<div class="kb-detail-value">' + (task.createdAt ? new Date(task.createdAt).toLocaleString() : '--') + '</div></div>';
-
-        html += '</div>';
-        return html;
-    }
-
-    var AGENT_TYPES = [
-        { id: 'claude', label: 'CLAUDE', color: 'rgba(188,140,255,0.2)', textColor: '#bc8cff' },
-        { id: 'hunyuan', label: 'HUNYUAN', color: 'rgba(0,212,255,0.2)', textColor: '#00d4ff' },
-        { id: 'chatgpt', label: 'CHATGPT', color: 'rgba(34,197,94,0.2)', textColor: '#22c55e' },
-        { id: 'comfyui', label: 'COMFYUI', color: 'rgba(240,136,62,0.2)', textColor: '#f0883e' },
-        { id: 'blender', label: 'BLENDER', color: 'rgba(235,119,52,0.2)', textColor: '#eb7734' },
-        { id: 'manual', label: 'MANUAL', color: 'rgba(139,148,158,0.2)', textColor: '#8b949e' },
-        { id: 'other', label: 'OTHER', color: 'rgba(139,148,158,0.2)', textColor: '#8b949e' },
-    ];
-
-    function getAgentType(id) {
-        for (var i = 0; i < AGENT_TYPES.length; i++) {
-            if (AGENT_TYPES[i].id === id) return AGENT_TYPES[i];
-        }
-        return AGENT_TYPES[0]; /* default claude */
-    }
-
-    function renderTaskCard(task) {
-        var assignedAgent = task.agentPid ? agents.find(function (a) { return a.pid === task.agentPid; }) : null;
-        var agentType = getAgentType(task.agentType);
-        var html = '<div class="kb-task' + (task.id === selectedTaskId ? ' selected' : '') + '" draggable="true" data-task-id="' + task.id + '">';
-        html += '<div class="kb-task-header">';
-        html += '<span class="kb-badge" style="background:' + agentType.color + ';color:' + agentType.textColor + '">' + agentType.label + '</span>';
-        if (assignedAgent) {
-            html += '<span class="kb-agent-dot" style="background:' + attentionColor(assignedAgent.attentionState || assignedAgent.status) + '"></span>';
-        }
-        html += '<div class="kb-task-actions">';
-        html += '<button class="kb-task-btn" data-task-action="edit" title="Edit">✎</button>';
-        html += '<button class="kb-task-btn danger" data-task-action="delete" title="Delete">×</button>';
-        html += '</div>';
-        html += '</div>';
-        html += '<div class="kb-task-title">' + esc(task.title) + '</div>';
-        if (task.description) {
-            var desc = task.description.length > 80 ? task.description.substring(0, 80) + '...' : task.description;
-            html += '<div class="kb-task-desc">' + esc(desc) + '</div>';
-        }
-        if (assignedAgent) {
-            html += '<div class="kb-task-agent"><span class="kb-task-agent-dot" style="background:' + attentionColor(assignedAgent.attentionState || assignedAgent.status) + '"></span> ' + esc(assignedAgent.name) + '</div>';
-        }
-        html += '</div>';
-        return html;
-    }
-
-    function renderAgentCard(a) {
-        var sc = attentionColor(a.attentionState || a.status);
-        var isAttention = a.attentionState === 'waiting_input' || a.attentionState === 'waiting_permission';
-        var bodyText = '';
-        if (a.lastOutput) {
-            if (a.lastOutput.startsWith('Using:')) bodyText = a.lastOutput;
-            else bodyText = a.lastOutput.length > 60 ? a.lastOutput.substring(0, 60) + '...' : a.lastOutput;
-        }
-
-        var html = '<div class="kb-agent' + (isAttention ? ' attention' : '') + '" draggable="true" data-agent-pid="' + a.pid + '">';
-        html += '<div class="kb-agent-header">';
-        html += '<span class="kb-agent-name">' + esc(a.name || 'Unknown') + '</span>';
-        html += '<span class="kb-agent-dot" style="background:' + sc + '"></span>';
-        html += '<span class="kb-badge kb-badge-claude">CLAUDE</span>';
-        html += '</div>';
-        html += '<div class="kb-agent-body">';
-        if (bodyText) html += '<div class="kb-agent-output">' + esc(bodyText) + '</div>';
-        html += '</div>';
-        html += '<div class="kb-agent-meta">';
-        html += '<span class="kb-agent-status">' + statusLabel(a.attentionState || a.status) + '</span>';
-        html += '<span class="kb-agent-time">' + timeAgo(a.started) + '</span>';
-        html += '</div>';
-        html += '</div>';
-        return html;
-    }
-
-    /* ============================================================
-       EVENTS
-       ============================================================ */
-    function wireEvents() {
-        /* Add task */
-        var addBtn = document.getElementById('kb-add-task');
-        if (addBtn) addBtn.addEventListener('click', showAddModal);
-
-        /* Refresh agents */
-        var refreshBtn = document.getElementById('kb-refresh-agents');
-        if (refreshBtn) refreshBtn.addEventListener('click', function () {
-            refreshSpinning = true;
-            render();
-            apiFetch('/refresh', { method: 'POST' }).then(function () { return loadData(); }).then(function () {
-                refreshSpinning = false;
-                render();
-            });
+  function deleteTask(id) {
+    var t = findTask(id);
+    if (!t) return;
+    L.confirm('Delete “' + t.title + '”?', { title: 'Delete task?', okLabel: 'Delete', danger: true }).then(function (ok) {
+      if (!ok) return;
+      var copy = JSON.parse(JSON.stringify(t));
+      var savedOrder = orderOf(t);
+      api('/tasks/' + encodeURIComponent(id), { method: 'DELETE', errorPrefix: 'Delete task' }).then(function (r) {
+        if (r && r.ok === false) throw new Error(r.error || 'Delete failed');
+        tasks = tasks.filter(function (x) { return x.id !== id; });
+        if (selectedId === id) selectedId = null;
+        saveOrder();
+        render();
+        L.toast('Deleted “' + copy.title + '”', 'info', {
+          duration: 7000,
+          action: { label: 'Undo', onClick: function () { restoreTask(copy, savedOrder); } }
         });
+      }).catch(function () {});
+    });
+  }
 
-        /* Task: single-click to select, double-click to edit, drag to move */
-        var taskEls = containerEl.querySelectorAll('.kb-task');
-        for (var i = 0; i < taskEls.length; i++) {
-            taskEls[i].addEventListener('click', function (e) {
-                /* Inline action buttons handle their own events */
-                var actionBtn = e.target.closest('[data-task-action]');
-                if (actionBtn) {
-                    e.stopPropagation();
-                    var action = actionBtn.getAttribute('data-task-action');
-                    var taskId = this.getAttribute('data-task-id');
-                    var task = tasks.find(function (t) { return t.id === taskId; });
-                    if (!task) return;
-                    if (action === 'edit') {
-                        showEditModal(task);
-                    } else if (action === 'delete') {
-                        apiFetch('/tasks/' + taskId, { method: 'DELETE' }).then(function () {
-                            if (selectedTaskId === taskId) selectedTaskId = null;
-                            loadData();
-                            showToast('Task deleted');
-                        });
-                    }
-                    return;
-                }
-                var tid = this.getAttribute('data-task-id');
-                selectedTaskId = (selectedTaskId === tid) ? null : tid;
-                render();
-            });
-            taskEls[i].addEventListener('dragstart', function (e) {
-                e.dataTransfer.setData('task-id', this.getAttribute('data-task-id'));
-                e.dataTransfer.effectAllowed = 'move';
-                this.classList.add('dragging');
-            });
-            taskEls[i].addEventListener('dragend', function () { this.classList.remove('dragging'); });
-            taskEls[i].addEventListener('dblclick', function (e) {
-                if (e.target.closest('[data-task-action]')) return;
-                e.stopPropagation();
-                var taskId = this.getAttribute('data-task-id');
-                var task = tasks.find(function (t) { return t.id === taskId; });
-                if (task) showEditModal(task);
-            });
-            /* Task cards accept agent drops */
-            taskEls[i].addEventListener('dragover', function (e) {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = 'copy';
-                this.classList.add('agent-drag-over');
-            });
-            taskEls[i].addEventListener('dragleave', function () { this.classList.remove('agent-drag-over'); });
-            taskEls[i].addEventListener('drop', function (e) {
-                e.stopPropagation();
-                e.preventDefault();
-                this.classList.remove('agent-drag-over');
-                var agentPid = e.dataTransfer.getData('agent-pid');
-                var taskId = this.getAttribute('data-task-id');
-                if (agentPid && taskId) {
-                    apiFetch('/tasks/' + taskId + '/assign', { method: 'POST', body: { agentPid: parseInt(agentPid, 10) } }).then(function () { loadData(); });
-                    showToast('Agent assigned to task');
-                }
-            });
-        }
+  function restoreTask(copy, order) {
+    var body = { title: copy.title, description: copy.description, status: copy.status, agentType: copy.agentType, projectId: copy.projectId, agentPid: copy.agentPid, order: order };
+    createTask(body).then(function (t) {
+      if (!t) return;
+      if (typeof t.order !== 'number') { localOrder[t.id] = order; saveOrder(); }
+      selectedId = t.id;
+      render();
+      L.toast('Restored “' + t.title + '”', 'ok');
+    });
+  }
 
-        /* Column drop zones (for moving tasks between columns) */
-        var cols = containerEl.querySelectorAll('.kb-col-body');
-        for (var j = 0; j < cols.length; j++) {
-            cols[j].addEventListener('dragover', function (e) {
-                e.preventDefault();
-                this.classList.add('drag-over');
-            });
-            cols[j].addEventListener('dragleave', function () { this.classList.remove('drag-over'); });
-            cols[j].addEventListener('drop', function (e) {
-                e.preventDefault();
-                this.classList.remove('drag-over');
-                var taskId = e.dataTransfer.getData('task-id');
-                var newStatus = this.getAttribute('data-drop-col');
-                /* Only handle task moves, not agent drops */
-                if (taskId && newStatus) {
-                    apiFetch('/tasks/' + taskId, { method: 'PUT', body: { status: newStatus } }).then(function () { loadData(); });
-                }
-            });
-        }
+  /* ---------- Task form ---------- */
+  function openForm(task, defaults) {
+    var isEdit = !!task;
+    var t = task || Object.assign({ title: '', description: '', status: 'queued', agentType: 'claude', projectId: null, agentPid: null }, defaults || {});
+    var projOpts = '<option value="">No project</option>' + projects.map(function (p) {
+      return '<option value="' + esc(p.id) + '"' + (t.projectId === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+    }).join('');
+    if (t.projectId && !projects.some(function (p) { return p.id === t.projectId; })) projOpts += '<option value="' + esc(t.projectId) + '" selected>' + esc(t.projectId) + '</option>';
+    var typeOpts = TYPES.map(function (x) { return '<option value="' + x.id + '"' + (t.agentType === x.id ? ' selected' : '') + '>' + x.label + '</option>'; }).join('');
+    var statusOpts = COLUMNS.map(function (c) { return '<option value="' + c.id + '"' + (t.status === c.id ? ' selected' : '') + '>' + c.label + '</option>'; }).join('');
+    var agentOpts = '<option value="">Unassigned</option>' + liveAgents().map(function (a) {
+      return '<option value="' + a.pid + '"' + (t.agentPid === a.pid ? ' selected' : '') + '>' + esc(a.name || 'PID ' + a.pid) + ' (PID ' + a.pid + ')</option>';
+    }).join('');
+    if (t.agentPid && !agentByPid(t.agentPid)) agentOpts += '<option value="' + t.agentPid + '" selected>PID ' + t.agentPid + ' (not running)</option>';
 
-        /* Agent drag from Active Agents section */
-        var agentEls = containerEl.querySelectorAll('.kb-agent');
-        for (var k = 0; k < agentEls.length; k++) {
-            agentEls[k].addEventListener('dragstart', function (e) {
-                e.dataTransfer.setData('agent-pid', this.getAttribute('data-agent-pid'));
-                e.dataTransfer.effectAllowed = 'copyMove';
-            });
-        }
+    var form = document.createElement('form');
+    form.className = 'kb-form';
+    form.setAttribute('autocomplete', 'off');
+    form.innerHTML =
+      '<label class="l-field">Title<input class="l-input" name="title" required maxlength="200" value="' + esc(t.title) + '" placeholder="What needs to be done?" autofocus></label>' +
+      '<label class="l-field">Description<textarea class="l-textarea" name="description" rows="4" placeholder="Optional details">' + esc(t.description || '') + '</textarea></label>' +
+      '<label class="l-field">Project<select class="l-select" name="projectId">' + projOpts + '</select></label>' +
+      '<div class="kb-form-row">' +
+        '<label class="l-field">Type<select class="l-select" name="agentType">' + typeOpts + '</select></label>' +
+        '<label class="l-field">Status<select class="l-select" name="status">' + statusOpts + '</select></label>' +
+      '</div>' +
+      '<label class="l-field">Assigned session<select class="l-select" name="agentPid">' + agentOpts + '</select></label>' +
+      '<p class="kb-form-err" role="alert" hidden>Give the task a title.</p>';
 
-        /* Detail panel buttons */
-        var detailEdit = document.getElementById('kb-detail-edit');
-        if (detailEdit) detailEdit.addEventListener('click', function () {
-            var task = tasks.find(function (t) { return t.id === selectedTaskId; });
-            if (task) showEditModal(task);
-        });
-        var detailDelete = document.getElementById('kb-detail-delete');
-        if (detailDelete) detailDelete.addEventListener('click', function () {
-            if (selectedTaskId) {
-                apiFetch('/tasks/' + selectedTaskId, { method: 'DELETE' }).then(function () {
-                    selectedTaskId = null;
-                    loadData();
-                    showToast('Task deleted');
-                });
-            }
-        });
-        var detailUnassign = document.getElementById('kb-detail-unassign');
-        if (detailUnassign) detailUnassign.addEventListener('click', function () {
-            if (selectedTaskId) {
-                apiFetch('/tasks/' + selectedTaskId, { method: 'PUT', body: { agentPid: null } }).then(function () {
-                    loadData();
-                    showToast('Agent unassigned');
-                });
-            }
-        });
+    var modal;
+    function save() {
+      var fd = new FormData(form);
+      var title = String(fd.get('title') || '').trim();
+      if (!title) { form.querySelector('.kb-form-err').hidden = false; form.querySelector('[name="title"]').focus(); return false; }
+      var body = {
+        title: title,
+        description: String(fd.get('description') || '').trim(),
+        projectId: fd.get('projectId') || null,
+        agentType: fd.get('agentType') || 'claude',
+        status: fd.get('status') || 'queued',
+        agentPid: fd.get('agentPid') ? Number(fd.get('agentPid')) : null
+      };
+      if (isEdit) {
+        if (body.status !== task.status) body.order = Date.now(); // land at the bottom of the new column
+        updateTask(task.id, body, 'Task saved');
+      } else {
+        createTask(body, 'Task created').then(function (nt) { if (nt) { selectedId = nt.id; render(); } });
+      }
+      return true;
     }
+    form.addEventListener('submit', function (e) { e.preventDefault(); if (save()) modal.close(); });
+    form.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (save()) modal.close(); }
+    });
+    var actions = [];
+    if (isEdit) actions.push({ label: 'Delete', kind: 'danger', onClick: function () { setTimeout(function () { deleteTask(task.id); }, 0); } });
+    actions.push({ label: 'Cancel', kind: 'ghost' });
+    actions.push({ label: isEdit ? 'Save' : 'Create task', kind: 'primary', onClick: function () { return save() ? undefined : false; } });
+    modal = L.modal({ title: isEdit ? 'Edit task' : 'New task', body: form, actions: actions });
+    if (isEdit) modal.el.querySelector('.l-modal-foot .danger').classList.add('kb-foot-left');
+  }
 
-    /* ============================================================
-       MODALS / TOASTS
-       ============================================================ */
-    function showAddModal() {
-        modalOpen = true;
-        var overlay = document.createElement('div');
-        overlay.className = 'kb-modal-overlay';
-        /* Use fixed positioning so it survives any innerHTML replacement */
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;';
-        var typeOpts = '';
-        for (var ti = 0; ti < AGENT_TYPES.length; ti++) {
-            typeOpts += '<option value="' + AGENT_TYPES[ti].id + '">' + AGENT_TYPES[ti].label + '</option>';
-        }
-        overlay.innerHTML = '<div class="kb-modal">' +
-            '<div class="kb-modal-title">Add Task</div>' +
-            '<div class="kb-modal-field"><label>Title</label><input type="text" id="kb-task-title" placeholder="What needs to be done?" autofocus></div>' +
-            '<div class="kb-modal-field"><label>Description</label><textarea id="kb-task-desc" placeholder="Optional details..."></textarea></div>' +
-            '<div class="kb-modal-field"><label>Type</label><select id="kb-task-type" style="width:100%;padding:8px 10px;border:1px solid #30363d;border-radius:6px;background:#0d1117;color:#c9d1d9;font-size:13px;">' + typeOpts + '</select></div>' +
-            '<div class="kb-modal-btns">' +
-            '<button class="kb-modal-btn cancel" id="kb-modal-cancel">Cancel</button>' +
-            '<button class="kb-modal-btn primary" id="kb-modal-create">Create</button>' +
-            '</div></div>';
-        /* Append to document.body so it's outside containerEl's innerHTML zone */
-        document.body.appendChild(overlay);
+  /* ---------- Events ---------- */
+  function cardId(el) { var c = el.closest('.kb-task'); return c ? c.getAttribute('data-task-id') : null; }
 
-        function closeModal() { modalOpen = false; if (overlay.parentNode) overlay.remove(); }
-
-        document.getElementById('kb-modal-cancel').addEventListener('click', closeModal);
-        document.getElementById('kb-modal-create').addEventListener('click', function () {
-            var titleEl = document.getElementById('kb-task-title');
-            var descEl = document.getElementById('kb-task-desc');
-            if (!titleEl) return; /* safety: element was destroyed */
-            var title = titleEl.value.trim();
-            if (!title) return;
-            var desc = descEl ? descEl.value.trim() : '';
-            var typeEl = document.getElementById('kb-task-type');
-            var agentType = typeEl ? typeEl.value : 'claude';
-            closeModal();
-            apiFetch('/tasks', { method: 'POST', body: { title: title, description: desc, agentType: agentType } }).then(function () {
-                loadData();
-                showToast('Task created');
-            });
-        });
-        document.getElementById('kb-task-title').addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') document.getElementById('kb-modal-create').click();
-        });
-        /* Focus the title input after a tick (needed for autofocus in dynamic DOM) */
-        setTimeout(function () { var el = document.getElementById('kb-task-title'); if (el) el.focus(); }, 50);
+  function onClick(e) {
+    var b = e.target.closest('[data-act]');
+    if (b && root.contains(b)) {
+      var act = b.getAttribute('data-act');
+      var id = b.getAttribute('data-id') || cardId(b);
+      e.stopPropagation();
+      if (act === 'add') return openForm(null);
+      if (act === 'refresh') return L.busy(b, Promise.all([loadTasks(), loadAgents()]));
+      if (act === 'edit' && findTask(id)) return openForm(findTask(id));
+      if (act === 'delete') return deleteTask(id);
+      if (act === 'unassign') return updateTask(id, { agentPid: null }, 'Session unassigned');
+      return;
     }
-
-    function showEditModal(task) {
-        modalOpen = true;
-        var overlay = document.createElement('div');
-        overlay.className = 'kb-modal-overlay';
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;';
-
-        /* Build agent type options */
-        var typeOptions = '';
-        for (var t = 0; t < AGENT_TYPES.length; t++) {
-            var at = AGENT_TYPES[t];
-            typeOptions += '<option value="' + at.id + '"' + (task.agentType === at.id ? ' selected' : '') + '>' + at.label + '</option>';
-        }
-
-        /* Build agent assignment options */
-        var agentOptions = '<option value="">None</option>';
-        for (var ai = 0; ai < agents.length; ai++) {
-            var a = agents[ai];
-            if (a.status === 'terminated') continue;
-            agentOptions += '<option value="' + a.pid + '"' + (task.agentPid === a.pid ? ' selected' : '') + '>' + esc(a.name || 'PID ' + a.pid) + '</option>';
-        }
-
-        /* Status options */
-        var statusOptions = '';
-        var statuses = [{ id: 'queued', label: 'Queued' }, { id: 'in_progress', label: 'In Progress' }, { id: 'done', label: 'Done' }, { id: 'failed', label: 'Failed' }];
-        for (var si = 0; si < statuses.length; si++) {
-            statusOptions += '<option value="' + statuses[si].id + '"' + (task.status === statuses[si].id ? ' selected' : '') + '>' + statuses[si].label + '</option>';
-        }
-
-        overlay.innerHTML = '<div class="kb-modal">' +
-            '<div class="kb-modal-title">Edit Task</div>' +
-            '<div class="kb-modal-field"><label>Title</label><input type="text" id="kb-edit-title" value="' + esc(task.title) + '"></div>' +
-            '<div class="kb-modal-field"><label>Description</label><textarea id="kb-edit-desc">' + esc(task.description) + '</textarea></div>' +
-            '<div style="display:flex;gap:10px;">' +
-            '<div class="kb-modal-field" style="flex:1;"><label>Type</label><select id="kb-edit-type" style="width:100%;padding:8px 10px;border:1px solid #30363d;border-radius:6px;background:#0d1117;color:#c9d1d9;font-size:13px;">' + typeOptions + '</select></div>' +
-            '<div class="kb-modal-field" style="flex:1;"><label>Status</label><select id="kb-edit-status" style="width:100%;padding:8px 10px;border:1px solid #30363d;border-radius:6px;background:#0d1117;color:#c9d1d9;font-size:13px;">' + statusOptions + '</select></div>' +
-            '</div>' +
-            '<div class="kb-modal-field"><label>Assigned Agent</label><select id="kb-edit-agent" style="width:100%;padding:8px 10px;border:1px solid #30363d;border-radius:6px;background:#0d1117;color:#c9d1d9;font-size:13px;">' + agentOptions + '</select></div>' +
-            '<div class="kb-modal-btns">' +
-            '<button class="kb-modal-btn" style="border-color:#f85149;color:#f85149;margin-right:auto;" id="kb-edit-delete">Delete</button>' +
-            '<button class="kb-modal-btn cancel" id="kb-edit-cancel">Cancel</button>' +
-            '<button class="kb-modal-btn primary" id="kb-edit-save">Save</button>' +
-            '</div></div>';
-        document.body.appendChild(overlay);
-
-        function closeModal() { modalOpen = false; if (overlay.parentNode) overlay.remove(); }
-
-        document.getElementById('kb-edit-cancel').addEventListener('click', closeModal);
-        document.getElementById('kb-edit-save').addEventListener('click', function () {
-            var title = document.getElementById('kb-edit-title').value.trim();
-            if (!title) return;
-            var changes = {
-                title: title,
-                description: document.getElementById('kb-edit-desc').value.trim(),
-                agentType: document.getElementById('kb-edit-type').value,
-                status: document.getElementById('kb-edit-status').value,
-                agentPid: document.getElementById('kb-edit-agent').value ? parseInt(document.getElementById('kb-edit-agent').value, 10) : null,
-            };
-            closeModal();
-            apiFetch('/tasks/' + task.id, { method: 'PUT', body: changes }).then(function () { loadData(); showToast('Task updated'); });
-        });
-        document.getElementById('kb-edit-delete').addEventListener('click', function () {
-            closeModal();
-            apiFetch('/tasks/' + task.id, { method: 'DELETE' }).then(function () { loadData(); showToast('Task deleted'); });
-        });
-        setTimeout(function () { var el = document.getElementById('kb-edit-title'); if (el) el.focus(); }, 50);
+    var card = e.target.closest('.kb-task');
+    if (card) {
+      var tid = card.getAttribute('data-task-id');
+      selectedId = selectedId === tid ? null : tid;
+      els.board.querySelectorAll('.kb-task').forEach(function (c) { c.classList.toggle('is-selected', c.getAttribute('data-task-id') === selectedId); });
+      renderDetail();
     }
+  }
 
-    function showToast(msg) {
-        var existing = containerEl.querySelector('.kb-toast');
-        if (existing) existing.remove();
-        var toast = document.createElement('div');
-        toast.className = 'kb-toast';
-        toast.textContent = msg;
-        containerEl.appendChild(toast);
-        setTimeout(function () { toast.remove(); }, 2500);
+  function onDblClick(e) {
+    if (e.target.closest('[data-act]')) return;
+    var id = cardId(e.target);
+    if (id && findTask(id)) openForm(findTask(id));
+  }
+
+  function onKeydown(e) {
+    var card = e.target.closest && e.target.closest('.kb-task');
+    if (!card || e.target !== card) return;
+    var id = card.getAttribute('data-task-id');
+    if (e.key === 'Enter') { e.preventDefault(); openForm(findTask(id)); }
+    else if (e.key === ' ') { e.preventDefault(); card.click(); }
+    else if (e.key === 'Delete') { e.preventDefault(); deleteTask(id); }
+    else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      // Keyboard move between columns
+      e.preventDefault();
+      var t = findTask(id);
+      var i = COLUMNS.findIndex(function (c) { return c.id === t.status; }) + (e.key === 'ArrowRight' ? 1 : -1);
+      if (i < 0 || i >= COLUMNS.length) return;
+      var target = COLUMNS[i].id;
+      var last = columnTasks(target, id).pop();
+      updateTask(id, { status: target, order: last ? orderOf(last) + 1000 : Date.now() }).then(function () {
+        var n = els.board.querySelector('.kb-task[data-task-id="' + id + '"]');
+        if (n) n.focus();
+      });
     }
+  }
 
-    /* ============================================================
-       DATA
-       ============================================================ */
-    function loadData() {
-        return Promise.all([
-            apiFetch('/tasks'),
-            apiFetch('/agents'),
-        ]).then(function (results) {
-            if (Array.isArray(results[0])) tasks = results[0];
-            if (Array.isArray(results[1])) agents = results[1];
-            /* Seed a default task if board is empty on first load */
-            if (tasks.length === 0) {
-                return apiFetch('/tasks', { method: 'POST', body: { title: 'Welcome to the Task Board', description: 'Drag this task between columns. Drag an agent onto a task to assign it.' } }).then(function () {
-                    return apiFetch('/tasks');
-                }).then(function (t) {
-                    if (Array.isArray(t)) tasks = t;
-                    render();
-                });
-            }
-            render();
-        }).catch(function () {});
+  function onSubmit(e) {
+    var form = e.target.closest('.kb-quick');
+    if (!form) return;
+    e.preventDefault();
+    var input = form.querySelector('input');
+    var title = input.value.trim();
+    if (!title) return;
+    var col = form.getAttribute('data-col');
+    input.value = '';
+    createTask({ title: title, status: col, agentType: 'claude' }).then(function (t) {
+      if (!t) { input.value = title; return; }
+      var again = els.board.querySelector('.kb-quick[data-col="' + col + '"] input');
+      if (again) again.focus();
+    });
+  }
+
+  /* ---------- Drag & drop ---------- */
+  function onDragStart(e) {
+    var card = e.target.closest && e.target.closest('.kb-task');
+    var agent = e.target.closest && e.target.closest('.kb-agent');
+    if (card) {
+      dragging = { kind: 'task', id: card.getAttribute('data-task-id') };
+      e.dataTransfer.setData(MIME_TASK, dragging.id);
+      e.dataTransfer.setData('text/plain', findTask(dragging.id) ? findTask(dragging.id).title : '');
+      e.dataTransfer.effectAllowed = 'move';
+      setTimeout(function () { card.classList.add('is-dragging'); }, 0);
+    } else if (agent) {
+      dragging = { kind: 'agent', id: Number(agent.getAttribute('data-agent-pid')) };
+      e.dataTransfer.setData(MIME_AGENT, String(dragging.id));
+      e.dataTransfer.effectAllowed = 'link';
+      root.classList.add('kb-agent-dragging');
     }
+  }
 
-    /* ============================================================
-       SSE
-       ============================================================ */
-    function connectSSE() {
-        if (eventSource) return;
-        eventSource = new EventSource('/api/claude/events');
-        eventSource.addEventListener('agents-updated', function (e) {
-            try {
-                var data = JSON.parse(e.data);
-                if (data.agents && Array.isArray(data.agents)) {
-                    agents = data.agents;
-                    if (!modalOpen) render();
-                }
-            } catch {}
-        });
+  function clearDropMarks() {
+    root.querySelectorAll('.kb-drop-line').forEach(function (n) { n.remove(); });
+    root.querySelectorAll('.is-drop-target, .is-assign-target').forEach(function (n) { n.classList.remove('is-drop-target', 'is-assign-target'); });
+  }
+
+  function finishDrag() {
+    root.querySelectorAll('.is-dragging').forEach(function (n) { n.classList.remove('is-dragging'); });
+    root.classList.remove('kb-agent-dragging');
+    clearDropMarks();
+    dragging = null;
+  }
+  function onDragEnd() {
+    finishDrag();
+    if (pendingRender) { pendingRender = false; render(); }
+  }
+
+  // Index in the (visible) column list where the dragged task would land
+  function dropIndex(body, y) {
+    var cards = Array.prototype.filter.call(body.querySelectorAll('.kb-task'), function (c) { return !dragging || c.getAttribute('data-task-id') !== dragging.id; });
+    for (var i = 0; i < cards.length; i++) {
+      var r = cards[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) return { index: i, before: cards[i] };
     }
+    return { index: cards.length, before: null };
+  }
 
-    /* ============================================================
-       INIT
-       ============================================================ */
-    function init() {
-        containerEl = document.getElementById('mode-kanban');
-        if (!containerEl) return;
-        containerEl.style.position = 'relative';
-
-        injectStyles();
-        containerEl.innerHTML = '<div id="kanban-root" style="display:flex;align-items:center;justify-content:center;height:100%;color:#8b949e;font-size:13px;">Loading board...</div>';
-
-        loadData();
-        connectSSE();
+  function onDragOver(e) {
+    if (!dragging) return;
+    if (dragging.kind === 'agent') {
+      var card = e.target.closest('.kb-task');
+      clearDropMarks();
+      if (card) { e.preventDefault(); e.dataTransfer.dropEffect = 'link'; card.classList.add('is-assign-target'); }
+      return;
     }
+    var body = e.target.closest('.kb-col-body');
+    if (!body) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    var pos = dropIndex(body, e.clientY);
+    var line = root.querySelector('.kb-drop-line');
+    if (!line) { line = document.createElement('div'); line.className = 'kb-drop-line'; }
+    root.querySelectorAll('.is-drop-target').forEach(function (n) { if (n !== body) n.classList.remove('is-drop-target'); });
+    body.classList.add('is-drop-target');
+    var empty = body.querySelector('.kb-col-empty');
+    if (empty) empty.hidden = true;
+    if (pos.before) { if (line.nextSibling !== pos.before) body.insertBefore(line, pos.before); }
+    else if (line.parentNode !== body || line.nextSibling) body.appendChild(line);
+  }
 
-    return { init: init };
+  function onDragLeave(e) {
+    var body = e.target.closest && e.target.closest('.kb-col-body');
+    if (body && !body.contains(e.relatedTarget)) {
+      body.classList.remove('is-drop-target');
+      var line = body.querySelector('.kb-drop-line');
+      if (line) line.remove();
+      var empty = body.querySelector('.kb-col-empty');
+      if (empty) empty.hidden = false;
+    }
+    var card = e.target.closest && e.target.closest('.kb-task');
+    if (card && !card.contains(e.relatedTarget)) card.classList.remove('is-assign-target');
+  }
+
+  function onDrop(e) {
+    if (!dragging) return;
+    var d = dragging;
+    // The source node may be replaced by the next render, so its dragend
+    // would never reach us: clean up here and render once afterwards.
+    pendingRender = false;
+    if (d.kind === 'agent') {
+      var card = e.target.closest('.kb-task');
+      finishDrag();
+      if (!card) return;
+      e.preventDefault();
+      var tid = card.getAttribute('data-task-id');
+      var a = agentByPid(d.id);
+      api('/tasks/' + encodeURIComponent(tid) + '/assign', { method: 'POST', body: { agentPid: d.id }, errorPrefix: 'Assign' }).then(function (r) {
+        if (r && r.task) replaceTask(r.task);
+        L.toast('Assigned ' + (a ? a.name : 'session') + ' to “' + (findTask(tid) || {}).title + '”', 'ok');
+      }).catch(function () {}).then(render);
+      return;
+    }
+    var body = e.target.closest('.kb-col-body');
+    if (!body) return;
+    e.preventDefault();
+    var col = body.getAttribute('data-drop-col');
+    var pos = dropIndex(body, e.clientY);
+    var t = findTask(d.id);
+    finishDrag();
+    if (!t) { render(); return; }
+    // Neighbours in the full (unfiltered) column order
+    var list = columnTasks(col, t.id);
+    var prev, next;
+    if (pos.before) {
+      next = findTask(pos.before.getAttribute('data-task-id'));
+      var ni = list.indexOf(next);
+      prev = ni > 0 ? list[ni - 1] : null;
+    } else {
+      // after the last visible card
+      var vis = Array.prototype.filter.call(body.querySelectorAll('.kb-task'), function (c) { return c.getAttribute('data-task-id') !== t.id; });
+      prev = vis.length ? findTask(vis[vis.length - 1].getAttribute('data-task-id')) : (list.length ? list[list.length - 1] : null);
+      var pi = list.indexOf(prev);
+      next = pi >= 0 && pi < list.length - 1 ? list[pi + 1] : null;
+    }
+    var order;
+    if (prev && next) order = (orderOf(prev) + orderOf(next)) / 2;
+    else if (prev) order = orderOf(prev) + 1000;
+    else if (next) order = orderOf(next) - 1000;
+    else order = Date.now();
+    var sameCol = (t.status || 'queued') === col;
+    if (sameCol && orderOf(t) === order) { render(); return; }
+    localOrder[t.id] = order;
+    saveOrder();
+    var changes = { order: order };
+    if (!sameCol) changes.status = col;
+    updateTask(t.id, changes, sameCol ? null : 'Moved to ' + colOf(col).label);
+  }
+
+  /* ---------- Lifecycle ---------- */
+  function init(container) {
+    root = container || document.getElementById('mode-kanban');
+    if (!root) return;
+    loadOrder();
+    buildShell();
+    render();
+    offs.push(L.sse.on('agents-updated', setAgents));
+    loadProjects();
+    loadAgents();
+    loadTasks();
+  }
+
+  var firstShow = true;
+  function onShow() {
+    if (!root) return;
+    if (firstShow) { firstShow = false; return; }
+    loadTasks();
+    loadProjects();
+  }
+
+  function onHide() {
+    if (dragging) onDragEnd();
+  }
+
+  return { init: init, onShow: onShow, onHide: onHide };
 })();

@@ -32,6 +32,7 @@ class TaskManager {
       status: data.status || 'queued',
       agentPid: data.agentPid || null,
       agentType: data.agentType || 'claude',
+      order: typeof data.order === 'number' ? data.order : Date.now(),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -44,7 +45,7 @@ class TaskManager {
     const task = this._tasks.find(t => t.id === taskId);
     if (!task) return { ok: false, error: 'Task not found' };
 
-    const allowed = ['title', 'description', 'status', 'agentPid', 'agentType', 'projectId'];
+    const allowed = ['title', 'description', 'status', 'agentPid', 'agentType', 'projectId', 'order'];
     for (const key of allowed) {
       if (changes[key] !== undefined) task[key] = changes[key];
     }
