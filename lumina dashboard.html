@@ -9,17 +9,17 @@
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   :root {
-    --bg: #0a0a12;
-    --row-even: #0f0d1a;
-    --row-odd: #12101f;
-    --header-bg: #151326;
+    --bg: #111120;
+    --row-even: #141228;
+    --row-odd: #17152e;
+    --header-bg: #1a1832;
     --gold: #d4af37;
     --gold-light: #f0c850;
     --cyan: #00d4ff;
     --text: #e0dce8;
     --text-dim: #8a84a0;
     --text-dark: #6a6480;
-    --border: #2a2545;
+    --border: #302b50;
     --green: #22c55e;
     --yellow: #eab308;
     --orange: #f97316;
@@ -66,7 +66,7 @@
     justify-content: space-between;
     height: 52px;
     padding: 0 16px;
-    background: linear-gradient(180deg, #0c0b18 0%, #0a0916 100%);
+    background: linear-gradient(180deg, #141225 0%, #111020 100%);
     border-bottom: 1px solid rgba(212, 175, 55, 0.12);
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
     flex-shrink: 0;
@@ -75,7 +75,7 @@
   #shell-crystal { width: 36px; height: 36px; cursor: pointer; filter: drop-shadow(0 0 8px rgba(74,144,217,0.4)); transition: transform 0.3s, filter 0.3s; flex-shrink: 0; }
   #shell-crystal:hover { transform: scale(1.12); filter: drop-shadow(0 0 16px rgba(74,144,217,0.6)); }
   #shell-crystal svg { width: 100%; height: 100%; overflow: visible; }
-  #shell-title { font-size: 1.1rem; font-weight: 700; letter-spacing: 0.3em; text-transform: uppercase; color: var(--gold); margin-right: 8px; flex-shrink: 0; }
+  #shell-title { font-size: 1.1rem; font-weight: 700; letter-spacing: 0.3em; text-transform: uppercase; color: var(--gold); margin-right: 8px; flex-shrink: 0; cursor: pointer; }
   #mode-tabs { display: flex; align-items: center; gap: 2px; }
   .mode-tab { background: none; border: none; font-family: inherit; font-size: 0.85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: #6a6450; cursor: pointer; padding: 8px 16px; border-radius: 4px; transition: color 0.2s, background 0.2s; position: relative; }
   .mode-tab:hover { color: #b8b0a0; background: rgba(255,255,255,0.03); }
@@ -127,7 +127,7 @@
   .dock-slot-empty { display: flex; align-items: center; justify-content: center; flex: 1; }
   .dock-add-btn { background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.1); border-radius: 6px; color: #3a3530; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; padding: 10px 18px; cursor: pointer; transition: all 0.2s; }
   .dock-add-btn:hover { background: rgba(240,200,80,0.06); border-color: rgba(240,200,80,0.2); color: #6a6450; }
-  .dock-menu { position: absolute; top: 28px; right: 4px; background: #1a1730; border: 1px solid rgba(212,175,55,0.2); border-radius: 6px; padding: 4px 0; z-index: 100; min-width: 140px; box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
+  .dock-menu { position: absolute; top: 28px; right: 4px; background: #1f1c3a; border: 1px solid rgba(212,175,55,0.2); border-radius: 6px; padding: 4px 0; z-index: 100; min-width: 140px; box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
   .dock-menu-item { display: block; width: 100%; background: none; border: none; color: var(--text-dim); font-size: 0.72rem; padding: 6px 14px; cursor: pointer; text-align: left; transition: background 0.1s; }
   .dock-menu-item:hover { background: rgba(240,200,80,0.08); color: var(--text); }
   .dock-toggle { display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 5px; padding: 5px 8px; color: #8a84a0; cursor: pointer; transition: all 0.2s; font-size: 0.6rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-family: inherit; gap: 4px; }
@@ -135,7 +135,7 @@
   .dock-toggle.active { background: rgba(240,200,80,0.12); border-color: rgba(240,200,80,0.3); color: var(--gold-light); }
 
   /* ---- Column Context Menu ---- */
-  .col-ctx-menu { position: fixed; background: #1a1730; border: 1px solid rgba(212,175,55,0.2); border-radius: 6px; padding: 4px 0; z-index: 2000; min-width: 160px; box-shadow: 0 4px 16px rgba(0,0,0,0.6); }
+  .col-ctx-menu { position: fixed; background: #1f1c3a; border: 1px solid rgba(212,175,55,0.2); border-radius: 6px; padding: 4px 0; z-index: 2000; min-width: 160px; box-shadow: 0 4px 16px rgba(0,0,0,0.6); }
   .col-ctx-item { display: block; width: 100%; background: none; border: none; color: var(--text-dim); font-size: 0.72rem; padding: 6px 14px; cursor: pointer; text-align: left; transition: background 0.1s; font-family: inherit; }
   .col-ctx-item:hover { background: rgba(240,200,80,0.08); color: var(--text); }
   .col-ctx-sep { height: 1px; background: rgba(255,255,255,0.06); margin: 3px 8px; }
@@ -256,12 +256,12 @@
   tbody tr.game-row { cursor: pointer; transition: background 0.1s; }
   tbody tr.game-row:nth-child(odd) { background: var(--row-odd); }
   tbody tr.game-row:nth-child(even) { background: var(--row-even); }
-  tbody tr.game-row:hover { background: #1a1730; }
+  tbody tr.game-row:hover { background: #1f1c3a; }
 
   tbody td {
     padding: 0.45rem 0.35rem; text-align: center; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis;
-    border-bottom: 1px solid #1a1730; font-size: var(--font-table-cell);
+    border-bottom: 1px solid #1f1c3a; font-size: var(--font-table-cell);
   }
   td.al { text-align: left; padding-left: 0.5rem; }
   td.cn { color: var(--gold-light); font-weight: 600; }
@@ -531,7 +531,7 @@
     border: 1px solid var(--border); border-radius: 6px;
     cursor: pointer; transition: all 0.15s; background: var(--row-odd);
   }
-  .pkg-row:hover { border-color: var(--purple); background: #1a1730; }
+  .pkg-row:hover { border-color: var(--purple); background: #1f1c3a; }
   .pkg-row.selected { border-color: var(--green); background: rgba(34,197,94,0.06); }
   .pkg-row .pkg-check {
     width: 18px; height: 18px; border-radius: 4px; border: 2px solid var(--border);
@@ -660,6 +660,7 @@
       <button class="mode-tab" data-mode="hunyuan">Hunyuan<span class="tab-detach" data-detach="hunyuan" title="Open in new window"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></span></button>
       <button class="mode-tab" data-mode="audio">Audio<span class="tab-detach" data-detach="audio" title="Open in new window"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></span></button>
       <button class="mode-tab" data-mode="kanban">Kanban<span class="tab-detach" data-detach="kanban" title="Open in new window"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></span></button>
+      <button class="mode-tab" data-mode="mobile">Mobile<span class="tab-detach" data-detach="mobile" title="Open in new window"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2 10V4h3V2H1v9h9V7H8v3H2z" fill="currentColor"/><path d="M7 1h4v4M11 1L6 6" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></span></button>
     </nav>
   </div>
   <div id="shell-center">
@@ -862,14 +863,25 @@
   </div>
 </div>
 
+<!-- MODE: MOBILE -->
+<div id="mode-mobile" class="mode-content">
+  <div class="mode-empty-state">
+    <div class="mode-empty-icon">&#128241;</div>
+    <h2>Mobile Companion</h2>
+    <p>Connect your phone to monitor the studio</p>
+  </div>
+</div>
+
 <!-- Tab modules -->
 <script src="js/html2canvas.min.js"></script>
 <script src="js/pipeline-tab.js"></script>
 <script src="js/concept-reviewer.js"></script>
+<script src="js/inbox-tab.js"></script>
 <script src="js/claude-tab.js"></script>
 <script src="js/kanban-tab.js"></script>
 <script src="js/hunyuan-tab.js"></script>
 <script src="js/audio-tab.js"></script>
+<script src="js/mobile-tab.js"></script>
 
 <script>
 (function() {
@@ -2197,7 +2209,7 @@
     if (isDocked) {
       // Docked in iframe — hide header entirely
       if (appShell) appShell.style.display = 'none';
-      document.body.style.background = '#0a0a12';
+      document.body.style.background = '#111120';
     } else if (appShell) {
       var crystalSvg = document.getElementById('shell-crystal');
       var crystalHtml = crystalSvg ? crystalSvg.outerHTML : '';
@@ -2278,6 +2290,16 @@
       // Clear shell pipeline summary (summary is now inline via toggle button)
       var shellSummary = document.getElementById('shell-pipeline-summary');
       if (shellSummary) shellSummary.innerHTML = '';
+    });
+  });
+
+  // Crystal logo + title click → navigate to Lumina (home) tab
+  ['shell-crystal', 'shell-title'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('click', function() {
+      if (currentMode === 'lumina') return;
+      var tab = document.querySelector('.mode-tab[data-mode="lumina"]');
+      if (tab) tab.click();
     });
   });
 
@@ -2373,6 +2395,9 @@
   if (!isDetachedWindow || detachedMode === 'audio') {
     if (typeof AudioTab !== 'undefined') AudioTab.init();
   }
+  if (!isDetachedWindow || detachedMode === 'mobile') {
+    if (typeof MobileTab !== 'undefined') MobileTab.init();
+  }
 
   // Launchers
   var launchLumina = document.getElementById('launch-claude-lumina');
@@ -2380,7 +2405,7 @@
   var launchHunyuan = document.getElementById('launch-claude-hunyuan');
   if (launchHunyuan) launchHunyuan.addEventListener('click', function() { fetch('/api/claude/hunyuan', { method: 'POST' }).catch(function(){}); });
 
-  // Screenshot button
+  // Screenshot button — clipboard only, no download
   var screenshotBtn = document.getElementById('btn-screenshot');
   if (screenshotBtn) {
     screenshotBtn.addEventListener('click', function() {
@@ -2395,7 +2420,7 @@
         useCORS: true,
         logging: false
       }).then(function(canvas) {
-        // Try Electron's native clipboard first (works reliably for images)
+        // Try Electron's native clipboard first
         if (typeof require !== 'undefined') {
           try {
             var nativeImage = require('electron').nativeImage;
@@ -2403,7 +2428,7 @@
             var dataUrl = canvas.toDataURL('image/png');
             var img = nativeImage.createFromDataURL(dataUrl);
             clipboard.writeImage(img);
-            if (typeof showToast === 'function') showToast('Screenshot copied to clipboard', 'success');
+            if (typeof showToast === 'function') showToast('Copied', 'success');
             return;
           } catch (electronErr) { /* fall through to web API */ }
         }
@@ -2416,20 +2441,12 @@
             navigator.clipboard.write([
               new ClipboardItem({ 'image/png': blob })
             ]).then(function() {
-              if (typeof showToast === 'function') showToast('Screenshot copied to clipboard', 'success');
-            }).catch(function(err) {
-              var a = document.createElement('a');
-              a.href = URL.createObjectURL(blob);
-              a.download = 'lumina-screenshot-' + Date.now() + '.png';
-              a.click();
-              if (typeof showToast === 'function') showToast('Screenshot saved as file (clipboard unavailable)', 'info');
+              if (typeof showToast === 'function') showToast('Copied', 'success');
+            }).catch(function() {
+              if (typeof showToast === 'function') showToast('Clipboard unavailable', 'error');
             });
           } else {
-            var a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = 'lumina-screenshot-' + Date.now() + '.png';
-            a.click();
-            if (typeof showToast === 'function') showToast('Screenshot saved as file', 'info');
+            if (typeof showToast === 'function') showToast('Clipboard unavailable', 'error');
           }
         }, 'image/png');
       }).catch(function(err) {

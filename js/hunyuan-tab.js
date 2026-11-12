@@ -45,34 +45,231 @@ var HunyuanTab = (function () {
     var lastClickedPath = null;    // for shift-click range select
     var skeletonBuilt = false;
     var treeSortMode = 'name';     // 'name' or 'date'
+    var showFavoritesOnly = false;  // filter to starred models only
     var treeTypeFilter = 'all';    // 'all', '.glb', '.obj', '.fbx', '.jpg', '.png', etc.
 
     /* ---- Camera memory (saved views per model path) ---- */
     var cameraMemory = {};         // { modelUrl: { pos: {x,y,z}, target: {x,y,z} } }
 
-    /* ---- Model flags (polish / starred) ---- */
-    var modelFlags = {};           // { path: { polish: bool, starred: bool } }
-    function loadModelFlags() {
-        try { modelFlags = JSON.parse(localStorage.getItem('hy-model-flags') || '{}'); } catch(e) { modelFlags = {}; }
+    /* ---- Model flags (polish / starred / games) — stored on disk in pipeline/model-flags.json ---- */
+    var modelFlags = {};           // { "root:path": { polish, starred, games: [gameId] } }
+    var conceptTags = {};          // { lowercase concept name: { games, starred } } — models inherit these
+    function flagKey(path) { return currentNavRoot + ':' + path; }
+    function getFlags(path) { return modelFlags[flagKey(path)] || {}; }
+    function getConceptTagsFor(fileName) {
+        var base = String(fileName || '').replace(/\.[^.]+$/, '').toLowerCase();
+        return conceptTags[base] || conceptTags[base.replace(/_\d+$/, '')] || null;
     }
-    function saveModelFlags() {
-        try { localStorage.setItem('hy-model-flags', JSON.stringify(modelFlags)); } catch(e) {}
+    function fetchFlags() {
+        return fetch('/api/models/flags').then(function(r) { return r.json(); }).then(function(data) {
+            modelFlags = data.models || {};
+            conceptTags = data.conceptTags || {};
+            return data;
+        });
+    }
+    function loadModelFlags() {
+        return fetchFlags().then(function() {
+            return migrateLegacyFlags();
+        }).catch(function() {});
+    }
+    /* One-time import of flags that used to live in this window's localStorage (Electron and browser each have their own) */
+    function migrateLegacyFlags() {
+        var raw = null;
+        try { raw = localStorage.getItem('hy-model-flags'); } catch(e) {}
+        var legacy = {};
+        try { legacy = JSON.parse(raw || '{}'); } catch(e) {}
+        if (!Object.keys(legacy).length) return;
+        return fetch('/api/models/flags/migrate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ legacy: legacy })
+        }).then(function(r) { return r.json(); }).then(function(res) {
+            if (!res.ok) return;
+            try {
+                localStorage.setItem('hy-model-flags-migrated', raw);
+                localStorage.removeItem('hy-model-flags');
+            } catch(e) {}
+            if (res.imported) showToast('Moved ' + res.imported + ' starred/flagged model(s) to disk', 'success');
+            return fetchFlags();
+        });
+    }
+    function applyFlagChanges(key, changes) {
+        var entry = modelFlags[key] || {};
+        if (typeof changes.starred === 'boolean') entry.starred = changes.starred;
+        if (typeof changes.polish === 'boolean') entry.polish = changes.polish;
+        var games = entry.games || [];
+        (changes.addGames || []).forEach(function(g) { if (games.indexOf(g) === -1) games.push(g); });
+        if (changes.removeGames) games = games.filter(function(g) { return changes.removeGames.indexOf(g) === -1; });
+        entry.games = games;
+        if (!entry.starred && !entry.polish && !entry.games.length) delete modelFlags[key];
+        else modelFlags[key] = entry;
+    }
+    /* Optimistic local update, then persist; refreshes collection views/counts afterwards */
+    function updateFlags(keys, changes) {
+        keys.forEach(function(k) { applyFlagChanges(k, changes); });
+        var body = { keys: keys };
+        for (var c in changes) body[c] = changes[c];
+        return fetch('/api/models/flags', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        }).then(function(r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        }).then(function(data) {
+            for (var k in data.models) {
+                if (Object.keys(data.models[k]).length) modelFlags[k] = data.models[k];
+                else delete modelFlags[k];
+            }
+            loadCollectionCounts();
+            if (collection) refreshCollection();
+        }).catch(function(err) {
+            showToast('Could not save flags: ' + err.message, 'error');
+        });
     }
     function toggleFlag(path, flag) {
-        if (!modelFlags[path]) modelFlags[path] = {};
-        modelFlags[path][flag] = !modelFlags[path][flag];
-        if (!modelFlags[path].polish && !modelFlags[path].starred) delete modelFlags[path];
-        saveModelFlags();
+        return toggleFlagKey(flagKey(path), flag);
     }
-    function getFlagIndicator(path) {
-        var f = modelFlags[path];
+    function toggleFlagKey(key, flag) {
+        var changes = {};
+        changes[flag] = !(modelFlags[key] && modelFlags[key][flag]);
+        return updateFlags([key], changes);
+    }
+    function getFlagIndicator(key) {
+        var f = modelFlags[key];
         if (!f) return '';
         var out = '';
         if (f.polish) out += '<span class="hy-flag-polish" title="Needs Polish">+</span>';
         if (f.starred) out += '<span class="hy-flag-starred" title="Starred">\u2605</span>';
         return out;
     }
-    loadModelFlags();
+    function gameLabel(id) {
+        for (var i = 0; i < gamesList.length; i++) {
+            if (gamesList[i].id === id) return (gamesList[i].icon || '\uD83C\uDFAE') + ' ' + gamesList[i].name;
+        }
+        return id;
+    }
+    function renderGameSelect(id, placeholder, exclude) {
+        var html = '<select class="hy-game-select" id="' + id + '"><option value="">' + escapeHtml(placeholder) + '</option>';
+        var sorted = gamesList.slice().sort(function(a, b) { return a.name.localeCompare(b.name); });
+        for (var i = 0; i < sorted.length; i++) {
+            if (exclude && exclude.indexOf(sorted[i].id) !== -1) continue;
+            html += '<option value="' + escapeHtml(sorted[i].id) + '">' + escapeHtml(sorted[i].name) + '</option>';
+        }
+        return html + '</select>';
+    }
+
+    /* ---- Collections: one game's models (or highlights) across every model folder ---- */
+    var collection = null;         // null | { type: 'game'|'highlights'|'untagged', id, label }
+    var collectionItems = [];      // [{ key, root, path, name, ext, size, mtime, type, games, starred }]
+    var collectionCounts = {};     // { gameId: n, __starred: n, __untagged: n }
+    var collectionLoading = false;
+    var savedNavRoot = null;       // folder-view root to restore when leaving a collection
+
+    function loadCollectionCounts() {
+        return fetch('/api/models/collection').then(function(r) { return r.json(); }).then(function(d) {
+            collectionCounts = d.counts || {};
+            updateToolbar();
+        }).catch(function() {});
+    }
+    function openCollection(type, id, label) {
+        if (!collection) savedNavRoot = currentNavRoot;
+        selectedPaths = {};
+        updateMultiBar();
+        collection = { type: type, id: id, label: label };
+        collectionItems = [];
+        collectionLoading = true;
+        selectedEntry = null;
+        selectedFilePath = null;
+        updateToolbar();
+        updateTree();
+        updateViewer();
+        updateDetail();
+        return refreshCollection();
+    }
+    function refreshCollection() {
+        if (!collection) return Promise.resolve();
+        var q = collection.type === 'highlights' ? 'starred=1'
+            : 'game=' + encodeURIComponent(collection.type === 'untagged' ? '__untagged' : collection.id);
+        var requested = collection;
+        return fetch('/api/models/collection?' + q).then(function(r) { return r.json(); }).then(function(d) {
+            if (collection !== requested) return;
+            collectionItems = d.items || [];
+            collectionCounts = d.counts || collectionCounts;
+            collectionLoading = false;
+            updateToolbar();
+            updateTree();
+        }).catch(function() {
+            collectionLoading = false;
+            updateTree();
+        });
+    }
+    function exitCollection() {
+        if (!collection) return;
+        collection = null;
+        collectionItems = [];
+        if (savedNavRoot) currentNavRoot = savedNavRoot;
+        savedNavRoot = null;
+        selectedEntry = null;
+        selectedFilePath = null;
+        updateToolbar();
+        updateTree();
+        updateViewer();
+        updateDetail();
+    }
+    function onCollectionItemClick(key) {
+        var item = null;
+        for (var i = 0; i < collectionItems.length; i++) {
+            if (collectionItems[i].key === key) { item = collectionItems[i]; break; }
+        }
+        if (!item) return;
+        // File URLs, reveal, approve etc. resolve against the item's own root
+        currentNavRoot = item.root;
+        selectedFilePath = item.path;
+        selectedEntry = item;
+        updateTree();
+        updateViewer();
+        updateDetail();
+    }
+    function renderCollectionNodes() {
+        if (collectionLoading) return '<div class="hy-tree-loading" style="padding-left:16px">Gathering models\u2026</div>';
+        var query = treeSearchQuery.toLowerCase();
+        var items = collectionItems.filter(function(it) {
+            if (query && it.name.toLowerCase().indexOf(query) === -1) return false;
+            if (treeTypeFilter !== 'all' && it.ext !== treeTypeFilter) return false;
+            return true;
+        });
+        items.sort(function(a, b) {
+            if (treeSortMode === 'date' && (a.mtime || '') !== (b.mtime || '')) return (a.mtime || '') > (b.mtime || '') ? -1 : 1;
+            return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+        });
+        if (!items.length) {
+            var msg = collection.type === 'highlights'
+                ? 'No starred models yet.<br>Star a model (\u2605) in any folder or game and it shows up here.'
+                : collection.type === 'untagged'
+                    ? 'Every model is tagged to a game.'
+                    : 'No models tagged for ' + escapeHtml(collection.label) + ' yet.<br>Tag a model in the detail panel (Games),<br>or Ctrl-click several in a folder and tag them together.';
+            return '<div class="hy-collection-empty">' + msg + '</div>';
+        }
+        var html = '';
+        var rootLabels = { comfyui: 'ComfyUI', project: 'Lumina', development: 'Dev' };
+        for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            var isSel = selectedEntry && selectedEntry.key === it.key;
+            var own = modelFlags[it.key] || {};
+            html += '<div class="hy-tree-node model-file' + (isSel ? ' selected' : '') + '" data-ckey="' + escapeHtml(it.key) + '" title="' + escapeHtml(it.key) + '" style="padding-left:16px">';
+            html += '<span class="hy-tree-icon">' + getFileIcon(it) + '</span>';
+            html += '<span class="hy-tree-name">' + escapeHtml(it.name) + '</span>';
+            html += '<span class="hy-tree-src">' + escapeHtml(rootLabels[it.root] || it.root) + '</span>';
+            html += '<span class="hy-tree-star' + (own.starred ? ' active' : '') + '" data-star-key="' + escapeHtml(it.key) + '" title="Toggle favorite">\u2605</span>';
+            html += getFlagIndicator(it.key);
+            html += '<span class="hy-tree-meta">';
+            if (it.size != null) html += '<span class="hy-tree-size">' + formatSize(it.size) + '</span>';
+            if (it.mtime) html += '<span class="hy-tree-date">' + formatDateShort(it.mtime) + '</span>';
+            html += '</span></div>';
+        }
+        return html;
+    }
 
     /* ---- Compare tray ---- */
     var compareTray = [];          // array of { path, name, entry } for shift+click compare
@@ -297,7 +494,9 @@ var HunyuanTab = (function () {
             '.hy-detail::-webkit-scrollbar-track { background: transparent; }',
             '.hy-detail::-webkit-scrollbar-thumb { background: rgba(212,175,55,0.2); border-radius: 3px; }',
             '.hy-detail-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: #4a4540; font-size: 13px; text-align: center; padding: 20px; }',
-            '.hy-detail-content { padding: 14px; }',
+            '.hy-detail-content { padding: 14px; transition: background-color 0.4s ease, border-color 0.4s ease; border-left: 3px solid transparent; }',
+            '.hy-detail-content.starred { background: linear-gradient(135deg, rgba(212,175,55,0.08) 0%, rgba(212,175,55,0.02) 100%); border-left-color: #d4af37; animation: hy-star-glow 0.6s ease-out; }',
+            '@keyframes hy-star-glow { 0% { background-color: rgba(212,175,55,0.2); } 100% { background-color: transparent; } }',
             '.hy-detail-title { font-size: 16px; font-weight: 700; color: #f0c850; margin: 0 0 4px 0; word-break: break-word; }',
             '.hy-detail-subtitle { font-size: 11px; color: #6a6450; margin-bottom: 12px; }',
 
@@ -367,6 +566,9 @@ var HunyuanTab = (function () {
             /* Flag indicators in tree */
             '.hy-flag-polish { color: #22c55e; font-size: 13px; font-weight: bold; margin-left: 3px; flex-shrink: 0; }',
             '.hy-flag-starred { color: #d4af37; font-size: 11px; margin-left: 2px; flex-shrink: 0; }',
+            '.hy-tree-star { font-size: 10px; color: rgba(255,255,255,0.1); cursor: pointer; margin-left: 2px; flex-shrink: 0; transition: color 0.15s; }',
+            '.hy-tree-star:hover { color: rgba(212,175,55,0.5); }',
+            '.hy-tree-star.active { color: #d4af37; }',
             '.hy-action-btn.gold-btn { border-color: rgba(212,175,55,0.25); color: #f0c850; }',
             '.hy-action-btn.gold-btn:hover { background: rgba(212,175,55,0.15); border-color: #d4af37; }',
 
@@ -395,6 +597,25 @@ var HunyuanTab = (function () {
             '.hy-compare-remove { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: rgba(0,0,0,0.6); border: none; color: #888; font-size: 9px; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.15s; padding: 0; line-height: 1; }',
             '.hy-compare-item:hover .hy-compare-remove { opacity: 1; }',
             '.hy-compare-remove:hover { color: #ef4444; background: rgba(0,0,0,0.8); }',
+
+            /* Collections / game tags */
+            '.hy-shortcut-gold { color: #d4af37; }',
+            '.hy-shortcut-gold.active { background: rgba(212,175,55,0.16); border-color: #d4af37; box-shadow: 0 0 8px rgba(212,175,55,0.15); }',
+            '.hy-shortcut-count { background: rgba(212,175,55,0.2); border-radius: 8px; padding: 0 5px; font-size: 9px; margin-left: 3px; }',
+            '.hy-dropdown-btn.active { border-color: #d4af37; color: #f0c850; }',
+            '.hy-dropdown-item.dim { color: #7a7468; }',
+            '.hy-collection-exit { margin-left: 4px; cursor: pointer; color: #8a8478; font-size: 11px; padding: 0 4px; border-radius: 3px; }',
+            '.hy-collection-exit:hover { color: #ef4444; background: rgba(239,68,68,0.1); }',
+            '.hy-collection-empty { padding: 24px 16px; font-size: 12px; color: #6a6450; line-height: 1.7; text-align: center; }',
+            '.hy-tree-src { font-size: 9px; color: #5a5448; border: 1px solid rgba(255,255,255,0.06); border-radius: 3px; padding: 0 4px; margin-left: 6px; flex-shrink: 0; }',
+            '.hy-game-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }',
+            '.hy-game-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 3px 8px; border-radius: 10px; background: rgba(212,175,55,0.12); border: 1px solid rgba(212,175,55,0.4); color: #f0c850; }',
+            '.hy-game-tag.inherited { background: transparent; border-style: dashed; color: #a09880; }',
+            '.hy-game-tag-x { cursor: pointer; color: #8a8478; font-size: 9px; }',
+            '.hy-game-tag-x:hover { color: #ef4444; }',
+            '.hy-game-tag-empty { font-size: 11px; color: #5a5448; }',
+            '.hy-game-select { width: 100%; margin-top: 4px; background: #1a1828; border: 1px solid rgba(255,255,255,0.1); border-radius: 5px; color: #c0bab0; font-size: 11px; padding: 5px 6px; font-family: inherit; cursor: pointer; }',
+            '.hy-game-select:hover, .hy-game-select:focus { border-color: #d4af37; outline: none; }',
 
             /* Compare tray highlight in tree */
             '.hy-tree-node.in-compare { border-left: 2px solid #d4af37; }',
@@ -737,6 +958,7 @@ var HunyuanTab = (function () {
        NAVIGATION
        ============================================================ */
     function navigateToPath(targetPath, navRoot) {
+        if (collection) exitCollection();
         // Switch root if needed
         if (navRoot && navRoot !== currentNavRoot) {
             switchRoot(navRoot);
@@ -784,6 +1006,7 @@ var HunyuanTab = (function () {
     }
 
     function switchRoot(newRoot) {
+        if (collection) exitCollection();
         if (newRoot === currentNavRoot) return;
         currentNavRoot = newRoot;
         treeCache = {};
@@ -1168,7 +1391,7 @@ var HunyuanTab = (function () {
     function updateTree() {
         if (!treeScrollEl) return;
         var scrollTop = treeScrollEl.scrollTop;
-        treeScrollEl.innerHTML = renderTreeNodes('', 0);
+        treeScrollEl.innerHTML = collection ? renderCollectionNodes() : renderTreeNodes('', 0);
         treeScrollEl.scrollTop = scrollTop;
         bindTreeEvents();
         updateTreeHeader();
@@ -1239,7 +1462,7 @@ var HunyuanTab = (function () {
         html += '\uD83D\uDCC2 Dev</button>';
         html += '<button class="hy-shortcut' + (prodActive ? ' active' : '') + '" id="hy-btn-prod" title="Navigate to assets/models/hunyuan/prod">';
         html += '\uD83D\uDCC2 Prod</button>';
-        var outputActive = currentNavRoot === 'comfyui';
+        var outputActive = !collection && currentNavRoot === 'comfyui';
         html += '<button class="hy-shortcut' + (outputActive ? ' active' : '') + '" id="hy-btn-output" title="Navigate to ComfyUI-Hunyuan output">';
         html += '\uD83D\uDCE4 Output</button>';
         html += '<div class="hy-toolbar-sep"></div>';
@@ -1256,17 +1479,41 @@ var HunyuanTab = (function () {
         html += '\u2705 Approved</button>';
         html += '<div class="hy-toolbar-sep"></div>';
 
-        // Game shortcuts dropdown
+        // Highlights — starred models from every folder and game
+        var hlActive = collection && collection.type === 'highlights';
+        html += '<button class="hy-shortcut hy-shortcut-gold' + (hlActive ? ' active' : '') + '" id="hy-btn-highlights" title="Starred models from every game and folder">';
+        html += '\u2605 Highlights' + (collectionCounts.__starred ? ' <span class="hy-shortcut-count">' + collectionCounts.__starred + '</span>' : '') + '</button>';
+
+        // Games dropdown — filter models by game tag
+        var gameActive = collection && collection.type !== 'highlights';
         html += '<div class="hy-dropdown">';
-        html += '<button class="hy-dropdown-btn" id="hy-game-dropdown-btn">';
-        html += '\uD83C\uDFAE Games \u25BE</button>';
+        html += '<button class="hy-dropdown-btn' + (gameActive ? ' active' : '') + '" id="hy-game-dropdown-btn">';
+        html += '\uD83C\uDFAE ' + (gameActive ? escapeHtml(collection.label) : 'Games') + ' \u25BE</button>';
         html += '<div class="hy-dropdown-menu" id="hy-game-menu">';
+        if (collection) {
+            html += '<div class="hy-dropdown-item" data-collection="exit">';
+            html += '<span class="hy-dropdown-item-icon">\uD83D\uDCC1</span><span class="hy-dropdown-item-name">Back to folders</span></div>';
+            html += '<div class="hy-dropdown-divider"></div>';
+        }
+        html += '<div class="hy-dropdown-item" data-collection="untagged">';
+        html += '<span class="hy-dropdown-item-icon">\u25CC</span><span class="hy-dropdown-item-name">Untagged models</span>';
+        html += '<span class="hy-dropdown-item-hint">' + (collectionCounts.__untagged || 0) + '</span></div>';
+        html += '<div class="hy-dropdown-divider"></div>';
         if (gamesList.length > 0) {
-            for (var i = 0; i < gamesList.length; i++) {
-                var g = gamesList[i];
-                html += '<div class="hy-dropdown-item" data-game-folder="' + escapeHtml(g.folder) + '">';
+            // Games with tagged models first, then the rest alphabetically
+            var sortedGames = gamesList.slice().sort(function(a, b) {
+                var ca = collectionCounts[a.id] || 0, cb = collectionCounts[b.id] || 0;
+                if ((ca > 0) !== (cb > 0)) return ca > 0 ? -1 : 1;
+                return a.name.localeCompare(b.name);
+            });
+            for (var i = 0; i < sortedGames.length; i++) {
+                var g = sortedGames[i];
+                var gc = collectionCounts[g.id] || 0;
+                var isActiveGame = gameActive && collection.id === g.id;
+                html += '<div class="hy-dropdown-item' + (isActiveGame ? ' active' : '') + (gc ? '' : ' dim') + '" data-collection="game" data-game-id="' + escapeHtml(g.id) + '" data-game-name="' + escapeHtml(g.name) + '">';
                 html += '<span class="hy-dropdown-item-icon">' + (g.icon || '\uD83C\uDFAE') + '</span>';
                 html += '<span class="hy-dropdown-item-name">' + escapeHtml(g.name) + '</span>';
+                html += '<span class="hy-dropdown-item-hint">' + (gc || '') + '</span>';
                 html += '</div>';
             }
         } else {
@@ -1284,15 +1531,24 @@ var HunyuanTab = (function () {
        RENDER — Tree Header (with root selector)
        ============================================================ */
     function renderTreeHeaderHTML() {
-        var rootLabel = (NAV_ROOTS[currentNavRoot] || NAV_ROOTS['project']).label;
+        var rootLabel = (NAV_ROOTS[savedNavRoot || currentNavRoot] || NAV_ROOTS['project']).label;
         var html = '';
-        html += '<span style="display:flex; align-items:center; gap:6px;">';
-        html += '\uD83D\uDCC1 ' + escapeHtml(rootLabel.toUpperCase());
-        html += '<span class="hy-tree-header-arrow">\u25BE</span>';
-        html += '</span>';
+        if (collection) {
+            html += '<span style="display:flex; align-items:center; gap:6px; color:#f0c850;">';
+            html += (collection.type === 'highlights' ? '\u2605 ' : '\uD83C\uDFAE ') + escapeHtml(collection.label.toUpperCase());
+            html += ' <span class="hy-tree-badge">' + (collectionLoading ? '\u2026' : collectionItems.length) + '</span>';
+            html += '<span class="hy-collection-exit" id="hy-collection-exit" title="Back to folders">\u2715</span>';
+            html += '</span>';
+        } else {
+            html += '<span style="display:flex; align-items:center; gap:6px;">';
+            html += '\uD83D\uDCC1 ' + escapeHtml(rootLabel.toUpperCase());
+            html += '<span class="hy-tree-header-arrow">\u25BE</span>';
+            html += '</span>';
+        }
         html += '<div class="hy-tree-sort">';
         html += '<button class="hy-tree-sort-btn' + (treeSortMode === 'name' ? ' active' : '') + '" data-sort="name" title="Sort by name">Name</button>';
         html += '<button class="hy-tree-sort-btn' + (treeSortMode === 'date' ? ' active' : '') + '" data-sort="date" title="Sort by last updated">Date</button>';
+        html += '<button class="hy-tree-sort-btn' + (showFavoritesOnly ? ' active' : '') + '" id="hy-fav-filter" title="Show favorites only" style="color:' + (showFavoritesOnly ? '#d4af37' : '#6a6450') + '">\u2605</button>';
         html += '</div>';
         html += '<div class="hy-dropdown-menu" id="hy-root-menu">';
 
@@ -1375,6 +1631,12 @@ var HunyuanTab = (function () {
                 if (e.ext !== treeTypeFilter) continue;
             }
 
+            // Filter favorites only
+            if (showFavoritesOnly && e.type === 'file') {
+                var fl = getFlags(e.path);
+                if (!fl.starred) continue;
+            }
+
             var indent = depth * 16;
             var isExp = expandedDirs[e.path];
             var isSel = e.path === selectedFilePath;
@@ -1409,7 +1671,9 @@ var HunyuanTab = (function () {
                 html += '<div class="' + cls + '" data-file="' + escapeHtml(e.path) + '" style="padding-left:' + (indent + 16) + 'px">';
                 html += '<span class="hy-tree-icon">' + getFileIcon(e) + '</span>';
                 html += '<span class="hy-tree-name">' + escapeHtml(e.name) + '</span>';
-                html += getFlagIndicator(e.path);
+                var isStarred = getFlags(e.path).starred;
+                html += '<span class="hy-tree-star' + (isStarred ? ' active' : '') + '" data-star-key="' + escapeHtml(flagKey(e.path)) + '" title="Toggle favorite">\u2605</span>';
+                html += getFlagIndicator(flagKey(e.path));
                 html += '<span class="hy-tree-meta">';
                 if (e.size != null) {
                     html += '<span class="hy-tree-size">' + formatSize(e.size) + '</span>';
@@ -1504,6 +1768,20 @@ var HunyuanTab = (function () {
         }
         html += '</div>';
 
+        var modelCount = selectedModelKeys().length;
+        if (modelCount > 0) {
+            html += '<hr class="hy-detail-divider">';
+            html += '<div class="hy-detail-section">';
+            html += '<div class="hy-detail-section-title">Tag ' + modelCount + ' Model(s)</div>';
+            html += renderGameSelect('hy-multi-add-game', '+ Add all to game\u2026');
+            html += renderGameSelect('hy-multi-remove-game', '\u2212 Remove all from game\u2026');
+            html += '<div class="hy-flag-row" style="margin-top:6px;">';
+            html += '<button class="hy-flag-btn starred-btn" data-action="multi-star"><span class="hy-flag-icon">\u2605</span> Star all</button>';
+            html += '<button class="hy-flag-btn" data-action="multi-unstar">\u2606 Unstar all</button>';
+            html += '</div>';
+            html += '</div>';
+        }
+
         html += '<hr class="hy-detail-divider">';
         html += '<div class="hy-detail-section">';
         if (canDelete) {
@@ -1515,6 +1793,13 @@ var HunyuanTab = (function () {
         html += '</div>';
         html += '</div>';
         return html;
+    }
+
+    function selectedModelKeys() {
+        return Object.keys(selectedPaths).filter(function(p) {
+            var e = selectedPaths[p];
+            return e && e.type === 'file' && isModel(e.ext);
+        }).map(flagKey);
     }
 
     function getRelatedFiles(entry) {
@@ -1551,7 +1836,8 @@ var HunyuanTab = (function () {
         }
 
         var e = selectedEntry;
-        var html = '<div class="hy-detail-content">';
+        var isStarred = getFlags(e.path).starred;
+        var html = '<div class="hy-detail-content' + (isStarred ? ' starred' : '') + '">';
 
         /* Title */
         html += '<div class="hy-detail-title">' + escapeHtml(e.name) + '</div>';
@@ -1647,7 +1933,7 @@ var HunyuanTab = (function () {
 
         /* Flags — model files only */
         if (e.type === 'file' && isModel(e.ext)) {
-            var fl = modelFlags[e.path] || {};
+            var fl = getFlags(e.path);
             html += '<hr class="hy-detail-divider">';
             html += '<div class="hy-detail-section">';
             html += '<div class="hy-detail-section-title">Flags</div>';
@@ -1655,6 +1941,23 @@ var HunyuanTab = (function () {
             html += '<button class="hy-flag-btn polish-btn' + (fl.polish ? ' active' : '') + '" data-action="flag-polish"><span class="hy-flag-icon">+</span> Needs Polish</button>';
             html += '<button class="hy-flag-btn starred-btn' + (fl.starred ? ' active' : '') + '" data-action="flag-starred"><span class="hy-flag-icon">\u2605</span> Starred</button>';
             html += '</div>';
+
+            /* Games — own tags (removable) + tags inherited from the concept art */
+            var ownGames = fl.games || [];
+            var ct = getConceptTagsFor(e.name);
+            var inheritedGames = ((ct && ct.games) || []).filter(function(g) { return ownGames.indexOf(g) === -1; });
+            html += '<div class="hy-detail-section-title" style="margin-top:12px;">Games</div>';
+            html += '<div class="hy-game-tags">';
+            for (var og = 0; og < ownGames.length; og++) {
+                html += '<span class="hy-game-tag">' + escapeHtml(gameLabel(ownGames[og])) +
+                    '<span class="hy-game-tag-x" data-remove-game="' + escapeHtml(ownGames[og]) + '" title="Remove tag">\u2715</span></span>';
+            }
+            for (var ig = 0; ig < inheritedGames.length; ig++) {
+                html += '<span class="hy-game-tag inherited" title="Tagged on the concept art">' + escapeHtml(gameLabel(inheritedGames[ig])) + ' \u00B7 concept</span>';
+            }
+            if (!ownGames.length && !inheritedGames.length) html += '<span class="hy-game-tag-empty">Not tagged \u2014 library only</span>';
+            html += '</div>';
+            html += renderGameSelect('hy-add-game', '+ Add to game\u2026', ownGames.concat(inheritedGames));
             html += '</div>';
         }
 
@@ -1730,6 +2033,10 @@ var HunyuanTab = (function () {
         var refreshBtn = document.getElementById('hy-btn-refresh');
         if (refreshBtn) refreshBtn.addEventListener('click', function(ev) {
             ev.stopPropagation();
+            if (collection) {
+                fetchFlags().then(refreshCollection);
+                return;
+            }
             // Preserve expandedDirs so open folders stay open after refresh
             var savedExpanded = Object.keys(expandedDirs).filter(function(k) { return expandedDirs[k]; });
             treeCache = {};
@@ -1805,20 +2112,29 @@ var HunyuanTab = (function () {
             });
         }
 
-        // Game dropdown items
+        // Game dropdown items — open a game collection, untagged list, or go back to folders
         if (gameMenu) {
-            var gameItems = gameMenu.querySelectorAll('[data-game-folder]');
+            var gameItems = gameMenu.querySelectorAll('[data-collection]');
             for (var i = 0; i < gameItems.length; i++) {
                 (function(item) {
                     item.addEventListener('click', function(ev) {
                         ev.stopPropagation();
-                        var folder = this.getAttribute('data-game-folder');
+                        var kind = this.getAttribute('data-collection');
                         closeAllDropdowns();
-                        navigateToPath(folder, 'project');
+                        if (kind === 'exit') exitCollection();
+                        else if (kind === 'untagged') openCollection('untagged', null, 'Untagged');
+                        else openCollection('game', this.getAttribute('data-game-id'), this.getAttribute('data-game-name'));
                     });
                 })(gameItems[i]);
             }
         }
+
+        var highlightsBtn = document.getElementById('hy-btn-highlights');
+        if (highlightsBtn) highlightsBtn.addEventListener('click', function(ev) {
+            ev.stopPropagation();
+            if (collection && collection.type === 'highlights') exitCollection();
+            else openCollection('highlights', null, 'Highlights');
+        });
 
         // Search
         var searchEl = document.getElementById('hy-tree-search');
@@ -1842,6 +2158,19 @@ var HunyuanTab = (function () {
         var rootMenu = document.getElementById('hy-root-menu');
         treeHeaderEl.addEventListener('click', function(ev) {
             ev.stopPropagation();
+            if (ev.target.closest('#hy-collection-exit')) {
+                exitCollection();
+                return;
+            }
+            /* Favorites filter toggle */
+            if (ev.target.id === 'hy-fav-filter' || ev.target.closest('#hy-fav-filter')) {
+                showFavoritesOnly = !showFavoritesOnly;
+                updateTree();
+                /* Re-render header to update button state */
+                if (treeHeaderEl) treeHeaderEl.innerHTML = renderTreeHeaderHTML();
+                bindTreeHeaderEvents();
+                return;
+            }
             var sortBtn = ev.target.closest('.hy-tree-sort-btn');
             if (sortBtn) {
                 var mode = sortBtn.getAttribute('data-sort');
@@ -1936,6 +2265,33 @@ var HunyuanTab = (function () {
                 });
             })(fileNodes[j]);
         }
+
+        /* Collection rows (game / highlights view) */
+        var collectionNodes = treeScrollEl.querySelectorAll('[data-ckey]');
+        for (var ck = 0; ck < collectionNodes.length; ck++) {
+            (function(node) {
+                node.addEventListener('click', function(ev) {
+                    ev.stopPropagation();
+                    onCollectionItemClick(this.getAttribute('data-ckey'));
+                });
+            })(collectionNodes[ck]);
+        }
+
+        /* Inline star toggle on file items */
+        var starBtns = treeScrollEl.querySelectorAll('.hy-tree-star');
+        for (var si = 0; si < starBtns.length; si++) {
+            (function(star) {
+                star.addEventListener('click', function(ev) {
+                    ev.stopPropagation();
+                    var starKey = this.getAttribute('data-star-key');
+                    if (starKey) {
+                        toggleFlagKey(starKey, 'starred');
+                        updateTree();
+                        if (selectedEntry && starKey === flagKey(selectedEntry.path)) updateDetail();
+                    }
+                });
+            })(starBtns[si]);
+        }
     }
 
     function bindDetailEvents() {
@@ -1948,7 +2304,7 @@ var HunyuanTab = (function () {
                 btn.addEventListener('click', function(ev) {
                     ev.stopPropagation();
                     var action = this.getAttribute('data-action');
-                    if (!selectedEntry) return;
+                    if (!selectedEntry && getMultiSelectCount() === 0) return;
 
                     if (action === 'reveal') {
                         revealInExplorer(selectedEntry.path);
@@ -1968,11 +2324,14 @@ var HunyuanTab = (function () {
                         showToast('Generation queued for: ' + selectedEntry.name, 'info');
                     } else if (action === 'flag-polish') {
                         toggleFlag(selectedEntry.path, 'polish');
-                        renderDetail(selectedEntry);
+                        updateDetail();
                         updateTree();
                     } else if (action === 'flag-starred') {
                         toggleFlag(selectedEntry.path, 'starred');
-                        renderDetail(selectedEntry);
+                        updateDetail();
+                        updateTree();
+                    } else if (action === 'multi-star' || action === 'multi-unstar') {
+                        updateFlags(selectedModelKeys(), { starred: action === 'multi-star' });
                         updateTree();
                     } else if (action === 'delete') {
                         confirmDelete([selectedEntry.path]);
@@ -1984,6 +2343,48 @@ var HunyuanTab = (function () {
                 });
             })(actionBtns[b]);
         }
+
+        /* Game tagging — single model */
+        var addGameSel = detailEl.querySelector('#hy-add-game');
+        if (addGameSel) addGameSel.addEventListener('change', function() {
+            if (!this.value || !selectedEntry) return;
+            updateFlags([flagKey(selectedEntry.path)], { addGames: [this.value] }).then(updateDetail);
+            updateDetail();
+        });
+        var removeGameBtns = detailEl.querySelectorAll('[data-remove-game]');
+        for (var rg = 0; rg < removeGameBtns.length; rg++) {
+            (function(btn) {
+                btn.addEventListener('click', function(ev) {
+                    ev.stopPropagation();
+                    if (!selectedEntry) return;
+                    updateFlags([flagKey(selectedEntry.path)], { removeGames: [this.getAttribute('data-remove-game')] }).then(updateDetail);
+                    updateDetail();
+                });
+            })(removeGameBtns[rg]);
+        }
+
+        /* Game tagging — multi-select (bulk) */
+        var multiAdd = detailEl.querySelector('#hy-multi-add-game');
+        if (multiAdd) multiAdd.addEventListener('change', function() {
+            if (!this.value) return;
+            var keys = selectedModelKeys();
+            var label = gameLabel(this.value);
+            updateFlags(keys, { addGames: [this.value] }).then(function() {
+                showToast('Tagged ' + keys.length + ' model(s) \u2192 ' + label, 'success');
+                updateTree();
+            });
+            this.value = '';
+        });
+        var multiRemove = detailEl.querySelector('#hy-multi-remove-game');
+        if (multiRemove) multiRemove.addEventListener('change', function() {
+            if (!this.value) return;
+            var keys = selectedModelKeys();
+            var label = gameLabel(this.value);
+            updateFlags(keys, { removeGames: [this.value] }).then(function() {
+                showToast('Removed ' + label + ' from ' + keys.length + ' model(s)', 'success');
+            });
+            this.value = '';
+        });
 
         /* View option checkboxes — apply WITHOUT re-render to preserve Three.js */
         var viewCheckboxes = detailEl.querySelectorAll('[data-viewopt]');
@@ -2490,8 +2891,12 @@ var HunyuanTab = (function () {
             });
         }
 
-        // Load game list for shortcuts dropdown
+        // Load game list for shortcuts dropdown, then disk-stored flags + per-game counts
         loadGames();
+        loadModelFlags().then(function() {
+            updateTree();
+            loadCollectionCounts();
+        });
 
         // Initial toolbar render
         updateToolbar();

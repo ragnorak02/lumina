@@ -1058,7 +1058,12 @@ const server = http.createServer(async (req, res) => {
                 jsonResponse(res, 400, { ok: false, error: 'Text is required' });
                 return;
             }
-            const result = await sendInputToProcess(pid, text.trim());
+            // Resolve console PID: Claude Code runs as child of terminal
+            const agent = claudeMonitor.getAgentByPid(pid);
+            const consolePid = agent ? (agent.parentPid || pid) : pid;
+            console.log(`[Input] Injecting into PID ${consolePid} (agent PID ${pid}, parent ${agent?.parentPid})`);
+            const result = await sendInputToProcess(consolePid, text.trim());
+            if (!result.ok) console.log(`[Input] Failed: ${result.error}`);
             jsonResponse(res, result.ok ? 200 : 500, result);
         });
         return;
@@ -1742,6 +1747,309 @@ const server = http.createServer(async (req, res) => {
             entry.farthestStage = newFolder;
         }
         meta.images[filename] = entry;
+    }
+
+    // ---- Art Inbox (drop folder for new concept art, sorted into the pipeline from Lumina) ----
+    const INBOX_DIR = path.join(PIPELINE_DIR, 'inbox');
+    const INBOX_DESTS = ['unapproved', 'approved', 'rejected'];
+    const CONCEPT_CATEGORIES = ['characters', 'enemies', 'creatures', 'weapons', 'props', 'environment', 'vehicles', 'effects', 'ui', 'uncategorized'];
+
+    /** True if a concept image with this filename already exists in any concept folder */
+    function conceptFileExists(filename) {
+        const baseName = filename.replace(/\.[^.]+$/, '');
+        for (const dir of Object.values(CONCEPT_FOLDER_MAP)) {
+            if (fs.existsSync(path.join(dir, filename))) return true;
+        }
+        return fs.existsSync(path.join(CONCEPTS_GENERATED, baseName, filename));
+    }
+
+    // GET /api/pipeline/inbox — list images waiting to be sorted
+    if (pathname === '/api/pipeline/inbox' && method === 'GET') {
+        try {
+            if (!fs.existsSync(INBOX_DIR)) fs.mkdirSync(INBOX_DIR, { recursive: true });
+            const images = fs.readdirSync(INBOX_DIR)
+                .filter(f => IMAGE_EXTS.includes(path.extname(f).toLowerCase()))
+                .map(f => {
+                    const stat = fs.statSync(path.join(INBOX_DIR, f));
+                    return {
+                        filename: f,
+                        size: stat.size,
+                        modified: stat.mtime.toISOString(),
+                        url: `/api/pipeline/inbox/image?file=${encodeURIComponent(f)}`
+                    };
+                })
+                .sort((a, b) => a.modified.localeCompare(b.modified));
+            jsonResponse(res, 200, { dir: INBOX_DIR, images, categories: CONCEPT_CATEGORIES });
+        } catch (e) {
+            jsonResponse(res, 500, { error: e.message });
+        }
+        return;
+    }
+
+    // GET /api/pipeline/inbox/image?file=... — serve an inbox image
+    if (pathname === '/api/pipeline/inbox/image' && method === 'GET') {
+        const file = url.searchParams.get('file');
+        if (!file) { res.writeHead(400); res.end('Bad request'); return; }
+        const absPath = path.resolve(INBOX_DIR, file);
+        if (!absPath.startsWith(path.resolve(INBOX_DIR) + path.sep)) {
+            res.writeHead(403); res.end('Access denied'); return;
+        }
+        fs.readFile(absPath, (err, data) => {
+            if (err) { res.writeHead(404); res.end('Not found'); return; }
+            res.writeHead(200, { 'Content-Type': MIME[path.extname(absPath).toLowerCase()] || 'application/octet-stream' });
+            res.end(data);
+        });
+        return;
+    }
+
+    // POST /api/pipeline/inbox/sort — rename + tag an inbox image and move it into a concept folder
+    // Body: { file, name, games: [gameId], category, starred, dest: 'unapproved'|'approved'|'rejected' }
+    if (pathname === '/api/pipeline/inbox/sort' && method === 'POST') {
+        readJsonBody(req, (body) => {
+            const { file, name, games, category, starred, dest } = body;
+            if (!file || !INBOX_DESTS.includes(dest)) {
+                jsonResponse(res, 400, { error: 'file and dest (unapproved|approved|rejected) required' });
+                return;
+            }
+            const src = path.resolve(INBOX_DIR, file);
+            if (!src.startsWith(path.resolve(INBOX_DIR) + path.sep) || !fs.existsSync(src)) {
+                jsonResponse(res, 404, { error: 'Inbox file not found' });
+                return;
+            }
+            const ext = path.extname(file).toLowerCase();
+            const baseName = String(name || path.basename(file, path.extname(file)))
+                .trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_-]/g, '');
+            if (!baseName) { jsonResponse(res, 400, { error: 'Name must contain letters or numbers' }); return; }
+            const newFilename = baseName + ext;
+            if (conceptFileExists(newFilename)) {
+                jsonResponse(res, 409, { error: `"${newFilename}" already exists in the pipeline — pick another name` });
+                return;
+            }
+            try {
+                fs.renameSync(src, path.join(CONCEPT_FOLDER_MAP[dest], newFilename));
+                const meta = readConceptMeta();
+                meta.images[newFilename] = {
+                    starred: !!starred,
+                    games: Array.isArray(games) ? games : [],
+                    packages: [],
+                    category: CONCEPT_CATEGORIES.includes(category) ? category : 'uncategorized',
+                    farthestStage: 'unapproved',
+                    source: 'inbox',
+                    originalName: file,
+                    importedAt: new Date().toISOString().slice(0, 16) + 'Z'
+                };
+                updateFarthestStage(meta, newFilename, dest);
+                writeConceptMeta(meta);
+                jsonResponse(res, 200, { ok: true, filename: newFilename, folder: dest, metadata: meta.images[newFilename] });
+            } catch (e) {
+                jsonResponse(res, 500, { error: e.message });
+            }
+        });
+        return;
+    }
+
+    // POST /api/pipeline/inbox/open — reveal the inbox folder in Explorer
+    if (pathname === '/api/pipeline/inbox/open' && method === 'POST') {
+        if (!fs.existsSync(INBOX_DIR)) fs.mkdirSync(INBOX_DIR, { recursive: true });
+        exec(`explorer "${INBOX_DIR}"`);
+        jsonResponse(res, 200, { ok: true, dir: INBOX_DIR });
+        return;
+    }
+
+    // ---- Model Flags & Collections (stars, polish, game tags for 3D models — stored on disk) ----
+    // Keys are "<root>:<relative/path>" so the same filename under different browse roots stays distinct.
+    const MODEL_FLAGS_PATH = path.join(PIPELINE_DIR, 'model-flags.json');
+    const MODEL_ROOTS = {
+        'comfyui': 'Z:\\ComfyUI-Hunyuan',
+        'project': BASE_DIR,
+        'development': path.dirname(BASE_DIR)
+    };
+    // Folders scanned for models when building a game / highlights collection
+    const MODEL_SCAN_DIRS = [
+        ['comfyui', 'output'],
+        ['project', 'assets/models'],
+        ['project', 'pipeline/concepts/generated'],
+        ['project', 'shared_assets/3d']
+    ];
+    const MODEL_FILE_EXTS = ['.glb', '.gltf', '.fbx', '.obj'];
+    const UNTEXTURED_VARIANT_RE = /_0000\d+_?$/;
+
+    function readModelFlags() {
+        try {
+            return JSON.parse(fs.readFileSync(MODEL_FLAGS_PATH, 'utf8'));
+        } catch {
+            return { schemaVersion: 1, migrated: false, models: {} };
+        }
+    }
+
+    function writeModelFlags(store) {
+        fs.writeFileSync(MODEL_FLAGS_PATH, JSON.stringify(store, null, 2));
+    }
+
+    function resolveModelKey(key) {
+        const m = /^([a-z]+):(.+)$/.exec(key || '');
+        if (!m || !MODEL_ROOTS[m[1]]) return null;
+        const rootDir = path.resolve(MODEL_ROOTS[m[1]]);
+        const abs = path.resolve(rootDir, m[2]);
+        if (!abs.startsWith(rootDir + path.sep)) return null;
+        return { root: m[1], rel: m[2], abs };
+    }
+
+    /** Concept art tags by lowercase base name — models inherit games/stars from their concept image */
+    function getConceptTags() {
+        const tags = {};
+        const meta = readConceptMeta();
+        for (const [filename, entry] of Object.entries(meta.images || {})) {
+            if ((entry.games && entry.games.length) || entry.starred) {
+                tags[filename.replace(/\.[^.]+$/, '').toLowerCase()] = { games: entry.games || [], starred: !!entry.starred };
+            }
+        }
+        return tags;
+    }
+
+    /** "princess1_1.glb" → concept "princess1"; tries the exact base name first */
+    function conceptTagsForModel(fileName, conceptTags) {
+        const base = fileName.replace(/\.[^.]+$/, '').toLowerCase();
+        return conceptTags[base] || conceptTags[base.replace(/_\d+$/, '')] || null;
+    }
+
+    function walkModels(rootKey, relDir, depth, out) {
+        if (depth > 4) return;
+        const absDir = path.join(MODEL_ROOTS[rootKey], relDir);
+        let entries;
+        try { entries = fs.readdirSync(absDir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+            const rel = relDir + '/' + e.name;
+            if (e.isDirectory()) {
+                if (e.name.startsWith('.') || e.name === 'temp') continue;
+                walkModels(rootKey, rel, depth + 1, out);
+                continue;
+            }
+            const ext = path.extname(e.name).toLowerCase();
+            if (!MODEL_FILE_EXTS.includes(ext)) continue;
+            if (UNTEXTURED_VARIANT_RE.test(e.name.replace(/\.[^.]+$/, ''))) continue;
+            out.push({ root: rootKey, path: rel, name: e.name, ext, abs: path.join(absDir, e.name) });
+        }
+    }
+
+    /** All known models with effective tags (own tags ∪ concept tags) */
+    function collectTaggedModels() {
+        const store = readModelFlags();
+        const conceptTags = getConceptTags();
+        const found = [];
+        for (const [rootKey, dir] of MODEL_SCAN_DIRS) walkModels(rootKey, dir, 0, found);
+        const seen = new Set(found.map(f => f.root + ':' + f.path));
+        // Flagged models outside the scanned folders
+        for (const key of Object.keys(store.models)) {
+            if (seen.has(key)) continue;
+            const r = resolveModelKey(key);
+            if (r && fs.existsSync(r.abs)) {
+                found.push({ root: r.root, path: r.rel, name: path.basename(r.rel), ext: path.extname(r.rel).toLowerCase(), abs: r.abs });
+            }
+        }
+        return found.map(f => {
+            const key = f.root + ':' + f.path;
+            const own = store.models[key] || {};
+            const concept = conceptTagsForModel(f.name, conceptTags);
+            const conceptGames = concept ? concept.games : [];
+            const ownGames = own.games || [];
+            let size = null, mtime = null;
+            try { const st = fs.statSync(f.abs); size = st.size; mtime = st.mtime.toISOString(); } catch {}
+            return {
+                key, root: f.root, path: f.path, name: f.name, ext: f.ext, type: 'file', size, mtime,
+                games: Array.from(new Set(ownGames.concat(conceptGames))),
+                ownGames, conceptGames,
+                starred: !!own.starred || !!(concept && concept.starred),
+                polish: !!own.polish
+            };
+        });
+    }
+
+    // GET /api/models/flags — stored model flags + concept tags models inherit
+    if (pathname === '/api/models/flags' && method === 'GET') {
+        const store = readModelFlags();
+        jsonResponse(res, 200, { models: store.models, migrated: !!store.migrated, conceptTags: getConceptTags() });
+        return;
+    }
+
+    // PUT /api/models/flags — { keys: [...], starred?, polish?, addGames?: [], removeGames?: [] }
+    if (pathname === '/api/models/flags' && method === 'PUT') {
+        readJsonBody(req, (body) => {
+            const keys = Array.isArray(body.keys) ? body.keys : [];
+            if (!keys.length || !keys.every(k => resolveModelKey(k))) {
+                jsonResponse(res, 400, { error: 'keys must be "<root>:<path>" model references' });
+                return;
+            }
+            const store = readModelFlags();
+            const updated = {};
+            for (const key of keys) {
+                const entry = store.models[key] || {};
+                if (typeof body.starred === 'boolean') entry.starred = body.starred;
+                if (typeof body.polish === 'boolean') entry.polish = body.polish;
+                let games = entry.games || [];
+                if (Array.isArray(body.addGames)) games = Array.from(new Set(games.concat(body.addGames)));
+                if (Array.isArray(body.removeGames)) games = games.filter(g => !body.removeGames.includes(g));
+                entry.games = games;
+                if (!entry.starred) delete entry.starred;
+                if (!entry.polish) delete entry.polish;
+                if (!entry.games.length) delete entry.games;
+                if (Object.keys(entry).length) store.models[key] = entry; else delete store.models[key];
+                updated[key] = store.models[key] || {};
+            }
+            writeModelFlags(store);
+            jsonResponse(res, 200, { ok: true, models: updated });
+        });
+        return;
+    }
+
+    // POST /api/models/flags/migrate — import old browser-stored flags ({ path: {starred, polish} }, no root)
+    if (pathname === '/api/models/flags/migrate' && method === 'POST') {
+        readJsonBody(req, (body) => {
+            const legacy = body.legacy || {};
+            const store = readModelFlags();
+            const unresolved = [];
+            let imported = 0;
+            for (const [rel, flags] of Object.entries(legacy)) {
+                const root = Object.keys(MODEL_ROOTS).find(r => {
+                    const resolved = resolveModelKey(r + ':' + rel);
+                    return resolved && fs.existsSync(resolved.abs);
+                });
+                if (!root) { unresolved.push(rel); continue; }
+                const key = root + ':' + rel;
+                const entry = store.models[key] || {};
+                if (flags.starred) entry.starred = true;
+                if (flags.polish) entry.polish = true;
+                store.models[key] = entry;
+                imported++;
+            }
+            store.migrated = true;
+            writeModelFlags(store);
+            jsonResponse(res, 200, { ok: true, imported, unresolved });
+        });
+        return;
+    }
+
+    // GET /api/models/collection?game=<id> | ?starred=1 — models for a game or highlights, plus counts
+    if (pathname === '/api/models/collection' && method === 'GET') {
+        try {
+            const game = url.searchParams.get('game');
+            const starred = url.searchParams.get('starred') === '1';
+            const all = collectTaggedModels();
+            const counts = { __starred: 0, __untagged: 0 };
+            for (const m of all) {
+                if (m.starred) counts.__starred++;
+                if (!m.games.length) counts.__untagged++;
+                for (const g of m.games) counts[g] = (counts[g] || 0) + 1;
+            }
+            let items = [];
+            if (game === '__untagged') items = all.filter(m => !m.games.length);
+            else if (game) items = all.filter(m => m.games.includes(game));
+            else if (starred) items = all.filter(m => m.starred);
+            jsonResponse(res, 200, { items, counts, total: all.length });
+        } catch (e) {
+            jsonResponse(res, 500, { error: e.message });
+        }
+        return;
     }
 
     // GET /api/pipeline — list all assets with optional stage filter

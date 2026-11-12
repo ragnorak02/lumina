@@ -80,7 +80,7 @@ var PipelineTab = (function () {
     var dragAssetId = null;
     var addModalOpen = false;
     var detailModalOpen = false;
-    var currentView = 'concepts';   // 'concepts' or 'hunyuan'
+    var currentView = 'concepts';   // 'inbox', 'concepts' or 'hunyuan'
     var summaryVisible = false;
     var currentActiveRoot = null;
     var currentRenderFn = null;
@@ -264,6 +264,16 @@ var PipelineTab = (function () {
             '.pl-view-btn:hover { color: #b8b0a0; background: rgba(255,255,255,0.06); }' +
             '.pl-view-btn.active {' +
                 'color: #f0c850; background: rgba(240,200,80,0.1);' +
+            '}' +
+
+            /* Art inbox container */
+            '#pl-inbox-container {' +
+                'flex: 1; min-height: 0; display: none; flex-direction: column;' +
+            '}' +
+            '#pl-inbox-container.visible { display: flex; }' +
+            '.pl-inbox-count {' +
+                'background: #d4af37; color: #0a0a12; border-radius: 8px; padding: 0 6px;' +
+                'font-size: 9px; font-weight: 700; margin-left: 4px;' +
             '}' +
 
             /* Concept reviewer container */
@@ -529,6 +539,7 @@ var PipelineTab = (function () {
 
         // Sub-view toggle (concept review + generated/hunyuan)
         html += '<div class="pl-view-toggle">';
+        html += '<button class="pl-view-btn' + (currentView === 'inbox' ? ' active' : '') + '" data-view="inbox">Inbox <span class="pl-inbox-count" id="pl-inbox-count" style="display:none"></span></button>';
         html += '<button class="pl-view-btn' + (currentView === 'concepts' ? ' active' : '') + '" data-view="concepts">Concept Review</button>';
         html += '<button class="pl-view-btn' + (currentView === 'hunyuan' ? ' active' : '') + '" data-view="hunyuan">Generated</button>';
         html += '</div>';
@@ -846,13 +857,16 @@ var PipelineTab = (function () {
         currentActiveRoot = rootEl;
         currentRenderFn = render;
 
-        // Pipeline tab only has concepts and hunyuan views
-        if (currentView !== 'concepts' && currentView !== 'hunyuan') {
+        // Pipeline tab only has inbox, concepts and hunyuan views
+        if (currentView !== 'inbox' && currentView !== 'concepts' && currentView !== 'hunyuan') {
             currentView = 'concepts';
         }
 
         var html = '<div id="pipeline-tab-root">';
         html += renderToolbar();
+
+        // Art inbox container
+        html += '<div id="pl-inbox-container"' + (currentView === 'inbox' ? ' class="visible"' : '') + '></div>';
 
         // Concept reviewer container
         html += '<div id="pl-concept-container"' + (currentView === 'concepts' ? ' class="visible"' : '') + '></div>';
@@ -868,6 +882,17 @@ var PipelineTab = (function () {
     }
 
     function initSubViews() {
+        // Art Inbox
+        if (typeof window.ArtInbox !== 'undefined') {
+            if (currentView === 'inbox') {
+                window.ArtInbox.init('pl-inbox-container');
+                window.ArtInbox.show();
+            } else {
+                window.ArtInbox.hide();
+                window.ArtInbox.refreshCount();
+            }
+        }
+
         // Concept Reviewer
         if (typeof window.ConceptReviewer !== 'undefined') {
             var conceptContainer = document.getElementById('pl-concept-container');

@@ -108,6 +108,13 @@ var KanbanTab = (function () {
             '.kb-task-agent { font-size:10px; color:#bc8cff; margin-top:6px; display:flex; align-items:center; gap:4px; }',
             '.kb-task-agent-dot { width:5px; height:5px; border-radius:50%; background:#22c55e; }',
 
+            /* Task card inline action buttons */
+            '.kb-task-actions { display:flex; gap:3px; margin-left:auto; opacity:0.55; transition:opacity 0.15s; }',
+            '.kb-task:hover .kb-task-actions { opacity:1; }',
+            '.kb-task-btn { background:transparent; border:1px solid #30363d; border-radius:3px; color:#8b949e; width:20px; height:20px; padding:0; font-size:11px; cursor:pointer; line-height:1; display:flex; align-items:center; justify-content:center; }',
+            '.kb-task-btn:hover { color:#c9d1d9; border-color:#484f58; background:rgba(56,139,253,0.08); }',
+            '.kb-task-btn.danger:hover { color:#f85149; border-color:#f85149; background:rgba(248,81,73,0.1); }',
+
             /* Add task button */
             '.kb-add-btn { display:block; width:calc(100% - 16px); margin:4px 8px 8px; padding:8px; border:1px dashed #30363d; border-radius:6px; background:transparent; color:#8b949e; font-size:12px; cursor:pointer; text-align:center; transition:all 0.15s; }',
             '.kb-add-btn:hover { border-color:#484f58; background:rgba(56,139,253,0.06); color:#c9d1d9; }',
@@ -124,7 +131,7 @@ var KanbanTab = (function () {
             '.kb-detail-value { font-size:12px; color:#c9d1d9; }',
             '.kb-detail-agent { display:flex; align-items:center; gap:6px; padding:8px; background:#1c2128; border:1px solid #30363d; border-radius:6px; }',
             '.kb-detail-agent-name { font-size:12px; font-weight:500; }',
-            '.kb-detail-btns { display:flex; gap:6px; margin-top:auto; }',
+            '.kb-detail-btns { display:flex; gap:6px; margin-top:4px; }',
             '.kb-detail-btn { flex:1; padding:6px; border:1px solid #30363d; border-radius:6px; background:transparent; color:#c9d1d9; font-size:11px; cursor:pointer; text-align:center; }',
             '.kb-detail-btn:hover { background:#21262d; }',
             '.kb-detail-btn.danger { border-color:#f85149; color:#f85149; }',
@@ -271,7 +278,13 @@ var KanbanTab = (function () {
         var statusCol = COLUMNS.find(function (c) { return c.id === task.status; });
 
         html += '<div class="kb-detail-title">' + esc(task.title) + '</div>';
-        html += '<span class="kb-badge" style="background:' + agentType.color + ';color:' + agentType.textColor + ';display:inline-block;margin-bottom:8px;">' + agentType.label + '</span>';
+        html += '<span class="kb-badge" style="background:' + agentType.color + ';color:' + agentType.textColor + ';display:inline-block;margin-bottom:4px;">' + agentType.label + '</span>';
+
+        html += '<div class="kb-detail-btns">';
+        html += '<button class="kb-detail-btn" id="kb-detail-edit">Edit</button>';
+        if (assignedAgent) html += '<button class="kb-detail-btn" id="kb-detail-unassign">Unassign</button>';
+        html += '<button class="kb-detail-btn danger" id="kb-detail-delete">Delete</button>';
+        html += '</div>';
 
         if (task.description) {
             html += '<div><div class="kb-detail-section">Description</div>';
@@ -293,12 +306,6 @@ var KanbanTab = (function () {
         html += '<div><div class="kb-detail-section">Created</div>';
         html += '<div class="kb-detail-value">' + (task.createdAt ? new Date(task.createdAt).toLocaleString() : '--') + '</div></div>';
 
-        html += '<div class="kb-detail-btns">';
-        html += '<button class="kb-detail-btn" id="kb-detail-edit">Edit</button>';
-        if (assignedAgent) html += '<button class="kb-detail-btn" id="kb-detail-unassign">Unassign</button>';
-        html += '<button class="kb-detail-btn danger" id="kb-detail-delete">Delete</button>';
-        html += '</div>';
-
         html += '</div>';
         return html;
     }
@@ -308,6 +315,7 @@ var KanbanTab = (function () {
         { id: 'hunyuan', label: 'HUNYUAN', color: 'rgba(0,212,255,0.2)', textColor: '#00d4ff' },
         { id: 'chatgpt', label: 'CHATGPT', color: 'rgba(34,197,94,0.2)', textColor: '#22c55e' },
         { id: 'comfyui', label: 'COMFYUI', color: 'rgba(240,136,62,0.2)', textColor: '#f0883e' },
+        { id: 'blender', label: 'BLENDER', color: 'rgba(235,119,52,0.2)', textColor: '#eb7734' },
         { id: 'manual', label: 'MANUAL', color: 'rgba(139,148,158,0.2)', textColor: '#8b949e' },
         { id: 'other', label: 'OTHER', color: 'rgba(139,148,158,0.2)', textColor: '#8b949e' },
     ];
@@ -328,6 +336,10 @@ var KanbanTab = (function () {
         if (assignedAgent) {
             html += '<span class="kb-agent-dot" style="background:' + attentionColor(assignedAgent.attentionState || assignedAgent.status) + '"></span>';
         }
+        html += '<div class="kb-task-actions">';
+        html += '<button class="kb-task-btn" data-task-action="edit" title="Edit">✎</button>';
+        html += '<button class="kb-task-btn danger" data-task-action="delete" title="Delete">×</button>';
+        html += '</div>';
         html += '</div>';
         html += '<div class="kb-task-title">' + esc(task.title) + '</div>';
         if (task.description) {
@@ -390,8 +402,27 @@ var KanbanTab = (function () {
         var taskEls = containerEl.querySelectorAll('.kb-task');
         for (var i = 0; i < taskEls.length; i++) {
             taskEls[i].addEventListener('click', function (e) {
-                var taskId = this.getAttribute('data-task-id');
-                selectedTaskId = (selectedTaskId === taskId) ? null : taskId;
+                /* Inline action buttons handle their own events */
+                var actionBtn = e.target.closest('[data-task-action]');
+                if (actionBtn) {
+                    e.stopPropagation();
+                    var action = actionBtn.getAttribute('data-task-action');
+                    var taskId = this.getAttribute('data-task-id');
+                    var task = tasks.find(function (t) { return t.id === taskId; });
+                    if (!task) return;
+                    if (action === 'edit') {
+                        showEditModal(task);
+                    } else if (action === 'delete') {
+                        apiFetch('/tasks/' + taskId, { method: 'DELETE' }).then(function () {
+                            if (selectedTaskId === taskId) selectedTaskId = null;
+                            loadData();
+                            showToast('Task deleted');
+                        });
+                    }
+                    return;
+                }
+                var tid = this.getAttribute('data-task-id');
+                selectedTaskId = (selectedTaskId === tid) ? null : tid;
                 render();
             });
             taskEls[i].addEventListener('dragstart', function (e) {
@@ -401,6 +432,7 @@ var KanbanTab = (function () {
             });
             taskEls[i].addEventListener('dragend', function () { this.classList.remove('dragging'); });
             taskEls[i].addEventListener('dblclick', function (e) {
+                if (e.target.closest('[data-task-action]')) return;
                 e.stopPropagation();
                 var taskId = this.getAttribute('data-task-id');
                 var task = tasks.find(function (t) { return t.id === taskId; });
@@ -525,7 +557,6 @@ var KanbanTab = (function () {
                 showToast('Task created');
             });
         });
-        overlay.addEventListener('click', function (e) { if (e.target === overlay) closeModal(); });
         document.getElementById('kb-task-title').addEventListener('keydown', function (e) {
             if (e.key === 'Enter') document.getElementById('kb-modal-create').click();
         });
@@ -597,7 +628,6 @@ var KanbanTab = (function () {
             closeModal();
             apiFetch('/tasks/' + task.id, { method: 'DELETE' }).then(function () { loadData(); showToast('Task deleted'); });
         });
-        overlay.addEventListener('click', function (e) { if (e.target === overlay) closeModal(); });
         setTimeout(function () { var el = document.getElementById('kb-edit-title'); if (el) el.focus(); }, 50);
     }
 

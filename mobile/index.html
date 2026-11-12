@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>LUMINA — Claude Count Mobile</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>LUMINA — Mobile Companion</title>
   <link rel="stylesheet" href="/mobile.css">
   <link rel="icon" href="/lumina-crystal.ico" type="image/x-icon">
 </head>
@@ -13,23 +15,29 @@
       <span class="header-icon">&#9670;</span>
       <span class="header-title">LUMINA</span>
     </div>
-    <div class="header-subtitle">Claude Count</div>
+    <div class="header-subtitle" id="header-subtitle">Studio</div>
   </header>
 
   <div id="status-bar">
-    <div class="stat"><span class="stat-value" id="stat-active">0</span><span class="stat-label">Active</span></div>
-    <div class="stat"><span class="stat-value" id="stat-tokens">0</span><span class="stat-label">Tokens</span></div>
-    <div class="stat"><span class="stat-value" id="stat-attention">0</span><span class="stat-label">Attention</span></div>
+    <div class="stat"><span class="stat-value" id="stat-1">0</span><span class="stat-label" id="stat-1-label">Active</span></div>
+    <div class="stat"><span class="stat-value" id="stat-2">0</span><span class="stat-label" id="stat-2-label">Tokens</span></div>
+    <div class="stat"><span class="stat-value" id="stat-3">0</span><span class="stat-label" id="stat-3-label">Attention</span></div>
   </div>
 
   <div id="tabs">
-    <button class="tab active" data-tab="agents">Agents</button>
+    <button class="tab active" data-tab="games">Games</button>
+    <button class="tab" data-tab="agents">Agents</button>
     <button class="tab" data-tab="tasks">Tasks</button>
+    <button class="tab" data-tab="pipeline">Pipeline</button>
+    <button class="tab" data-tab="assets">Assets</button>
   </div>
 
   <main id="content">
-    <div id="agents-view" class="view active"></div>
+    <div id="games-view" class="view active"></div>
+    <div id="agents-view" class="view"></div>
     <div id="tasks-view" class="view"></div>
+    <div id="pipeline-view" class="view"></div>
+    <div id="assets-view" class="view"></div>
   </main>
 
   <!-- Input modal -->

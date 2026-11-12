@@ -17,8 +17,6 @@ var ClaudeTab = (function () {
     var viewMode = localStorage.getItem('ct-view') || 'sessions';
     var logEntries = [];
     var logPid = null;
-    var mobileStatus = null;
-    var mobileToken = null;
     var toastTimer = null;
 
     /* Grid workspace state */
@@ -42,6 +40,70 @@ var ClaudeTab = (function () {
 
     function escapeHtml(str) {
         return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    /* ---- ANSI SGR → HTML conversion ---- */
+    var ANSI_STD = ['#000000','#cd3131','#0dbc79','#e5e510','#2472c8','#bc3fbc','#11a8cd','#e5e5e5'];
+    var ANSI_BRIGHT = ['#666666','#f14c4c','#23d18b','#f5f543','#3b8eea','#d670d6','#29b8db','#ffffff'];
+
+    function ansiStdColor(idx, bright) { return (bright ? ANSI_BRIGHT : ANSI_STD)[idx] || '#cccccc'; }
+
+    function ansi256Color(n) {
+        n = n || 0;
+        if (n < 8) return ansiStdColor(n, false);
+        if (n < 16) return ansiStdColor(n - 8, true);
+        if (n < 232) {
+            var idx = n - 16, b = idx % 6, g = Math.floor(idx / 6) % 6, r = Math.floor(idx / 36);
+            return 'rgb(' + (r ? r * 40 + 55 : 0) + ',' + (g ? g * 40 + 55 : 0) + ',' + (b ? b * 40 + 55 : 0) + ')';
+        }
+        var gray = (n - 232) * 10 + 8;
+        return 'rgb(' + gray + ',' + gray + ',' + gray + ')';
+    }
+
+    function parseSGR(codes) {
+        if (codes.length === 0 || (codes.length === 1 && codes[0] === 0)) return null;
+        var code = codes[0];
+        if (code === 0) return null;
+        if (code === 1) return { bold: true };
+        if (code === 22) return { bold: false };
+        if (code >= 30 && code <= 37) return { color: ansiStdColor(code - 30, false) };
+        if (code >= 90 && code <= 97) return { color: ansiStdColor(code - 90, true) };
+        if (code === 39) return null;
+        if (code === 38 && codes.length >= 3) {
+            if (codes[1] === 5 && codes.length >= 3) return { color: ansi256Color(codes[2]) };
+            if (codes[1] === 2 && codes.length >= 5) return { color: 'rgb(' + codes[2] + ',' + codes[3] + ',' + codes[4] + ')' };
+        }
+        return null;
+    }
+
+    function ansiToHtml(str) {
+        var text = String(str || '');
+        var parts = text.split(/\x1b\[([0-9;]*)m/);
+        var html = '', spanDepth = 0, bold = false;
+        for (var i = 0; i < parts.length; i++) {
+            if (i % 2 === 0) {
+                html += escapeHtml(parts[i]);
+            } else {
+                var codes = parts[i] === '' ? [0] : parts[i].split(';').map(Number);
+                var style = parseSGR(codes);
+                if (style === null) {
+                    for (var c = 0; c < spanDepth; c++) html += '</span>';
+                    spanDepth = 0; bold = false;
+                } else if (style.bold !== undefined) {
+                    if (style.bold) { bold = true; html += '<span style="font-weight:bold">'; spanDepth++; }
+                    else { bold = false; if (spanDepth > 0) { html += '</span>'; spanDepth--; } }
+                } else if (style.color) {
+                    html += '<span style="color:' + style.color + (bold ? ';font-weight:bold' : '') + '">'; spanDepth++;
+                }
+            }
+        }
+        for (var j = 0; j < spanDepth; j++) html += '</span>';
+        return html;
+    }
+
+    function renderAnsiText(str) {
+        if (String(str || '').indexOf('\x1b') < 0) return escapeHtml(str);
+        return ansiToHtml(str);
     }
 
     function formatTokens(n) {
@@ -104,6 +166,13 @@ var ClaudeTab = (function () {
     function persistGrid() {
         localStorage.setItem('ct-grid-panels', JSON.stringify(gridPanels));
         localStorage.setItem('ct-grid-layout', gridLayout);
+    }
+
+    function autoLayout() {
+        var count = gridPanels.length;
+        if (count <= 1) gridLayout = 'full';
+        else if (count === 2) gridLayout = 'split-h';
+        else gridLayout = 'quad';
     }
 
     /* ---- Previous attention state for change detection ---- */
@@ -183,7 +252,7 @@ var ClaudeTab = (function () {
         var s = document.createElement('style');
         s.id = 'claude-tab-styles';
         s.textContent = [
-            '#claude-tab-root { display:flex; flex-direction:column; height:100%; font-family:"Segoe UI",Tahoma,Geneva,Verdana,sans-serif; color:#e0dcd0; }',
+            '#claude-tab-root { display:flex; flex-direction:column; height:100%; font-family:"Segoe UI",Tahoma,Geneva,Verdana,sans-serif; color:#e0dcd0; background:#111120; }',
 
             /* Tab badge + flash animations */
             '.ct-tab-badge { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:#ef4444; color:#fff; font-size:10px; font-weight:700; margin-left:6px; vertical-align:middle; }',
@@ -193,13 +262,13 @@ var ClaudeTab = (function () {
             '@keyframes ct-flash-tab { 0%,100%{box-shadow:none;} 10%,30%,50%{box-shadow:0 0 12px rgba(239,68,68,0.6);} 20%,40%{box-shadow:none;} }',
 
             /* Summary strip */
-            '.ct-summary-strip { display:flex; gap:10px; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.06); flex-shrink:0; }',
+            '.ct-summary-strip { display:flex; gap:10px; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.10); flex-shrink:0; }',
             '.ct-stat-card { flex:1; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); border-radius:6px; padding:8px 12px; display:flex; flex-direction:column; gap:2px; }',
             '.ct-stat-label { font-size:0.6rem; text-transform:uppercase; letter-spacing:0.08em; color:#6a6450; }',
             '.ct-stat-value { font-size:1.1rem; font-weight:600; color:#d4af37; }',
 
             /* Sub-tab bar */
-            '.ct-subtab-bar { display:flex; align-items:center; padding:0 14px; border-bottom:1px solid rgba(255,255,255,0.06); flex-shrink:0; }',
+            '.ct-subtab-bar { display:flex; align-items:center; padding:0 14px; border-bottom:1px solid rgba(255,255,255,0.10); flex-shrink:0; min-height:50px; background:rgba(255,255,255,0.02); }',
             '.ct-subtab-left { display:flex; }',
             '.ct-subtab { font-size:0.65rem; font-weight:600; padding:8px 14px; border:none; border-bottom:2px solid transparent; background:none; color:#6a6450; cursor:pointer; text-transform:uppercase; letter-spacing:0.06em; transition:color 0.15s,border-color 0.15s; }',
             '.ct-subtab:hover { color:#e0dcd0; }',
@@ -215,7 +284,7 @@ var ClaudeTab = (function () {
             '.ct-view.active { display:flex; flex-direction:column; }',
 
             /* Session picker */
-            '.ct-picker { padding:6px 10px; border-bottom:1px solid rgba(255,255,255,0.06); flex-shrink:0; display:flex; align-items:center; gap:6px; overflow-x:auto; }',
+            '.ct-picker { padding:6px 10px; border-bottom:1px solid rgba(255,255,255,0.10); flex-shrink:0; display:flex; align-items:center; gap:6px; overflow-x:auto; min-height:50px; background:rgba(255,255,255,0.02); }',
             '.ct-picker::-webkit-scrollbar { height:3px; }',
             '.ct-picker::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.2); border-radius:2px; }',
             '.ct-picker-label { font-size:0.55rem; text-transform:uppercase; letter-spacing:0.06em; color:#6a6450; font-weight:700; white-space:nowrap; }',
@@ -235,7 +304,7 @@ var ClaudeTab = (function () {
             '.ct-workspace.layout-triple { grid-template-columns:1fr 1fr 1fr; grid-template-rows:1fr; }',
 
             /* Workspace panel */
-            '.ct-ws-panel { display:flex; flex-direction:column; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); border-radius:6px; overflow:hidden; min-height:0; }',
+            '.ct-ws-panel { display:flex; flex-direction:column; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.10); border-radius:6px; overflow:hidden; min-height:0; }',
             '.ct-ws-panel.selected { border-color:#d4af37; }',
             '.ct-ws-panel.drag-over-panel { border-color:#388bfd; border-style:dashed; }',
             '.ct-ws-panel-header { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 10px; border-bottom:1px solid rgba(255,255,255,0.06); background:rgba(255,255,255,0.02); flex-shrink:0; cursor:pointer; }',
@@ -283,7 +352,7 @@ var ClaudeTab = (function () {
             '.ct-ws-empty { display:flex; align-items:center; justify-content:center; height:100%; color:#6a6450; font-size:0.7rem; text-align:center; flex-direction:column; gap:8px; }',
 
             /* Detail panel (right sidebar) */
-            '.ct-detail-col { width:300px; flex-shrink:0; display:flex; flex-direction:column; overflow-y:auto; padding:12px 14px; border-left:1px solid rgba(255,255,255,0.06); }',
+            '.ct-detail-col { width:300px; flex-shrink:0; display:flex; flex-direction:column; overflow-y:auto; padding:12px 14px; border-left:1px solid rgba(255,255,255,0.10); background:rgba(255,255,255,0.03); }',
             '.ct-detail-col::-webkit-scrollbar { width:4px; }',
             '.ct-detail-col::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.2); border-radius:2px; }',
             '.ct-detail-empty { display:flex; align-items:center; justify-content:center; height:100%; color:#6a6450; font-size:0.7rem; text-align:center; }',
@@ -331,19 +400,6 @@ var ClaudeTab = (function () {
             '.ct-agents-section-title { font-size:0.6rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#6a6450; margin-bottom:8px; display:flex; align-items:center; gap:6px; }',
             '.ct-agents-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:8px; }',
             '.ct-agent-mini { background:rgba(255,255,255,0.025); border:1px solid rgba(255,255,255,0.06); border-radius:5px; padding:8px; display:flex; align-items:center; gap:8px; font-size:0.65rem; }',
-
-            /* Mobile view */
-            '.ct-mobile-view { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:14px; }',
-            '.ct-mobile-card { background:rgba(255,255,255,0.025); border:1px solid rgba(255,255,255,0.06); border-radius:6px; padding:14px; }',
-            '.ct-mobile-card-title { font-size:0.7rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:#6a6450; margin-bottom:10px; }',
-            '.ct-mobile-row { display:flex; align-items:center; gap:10px; margin-bottom:8px; font-size:0.7rem; }',
-            '.ct-mobile-label { color:#6a6450; min-width:80px; }',
-            '.ct-mobile-value { color:#e0dcd0; font-family:monospace; flex:1; }',
-            '.ct-mobile-token { font-family:monospace; font-size:1.2rem; letter-spacing:4px; color:#d4af37; font-weight:700; }',
-            '.ct-mobile-actions { display:flex; gap:6px; margin-top:10px; }',
-            '.ct-mobile-status-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }',
-            '.ct-mobile-status-dot.on { background:#22c55e; }',
-            '.ct-mobile-status-dot.off { background:#ef4444; }',
 
             /* Logs view */
             '.ct-logs-view { flex:1; display:flex; flex-direction:column; overflow:hidden; }',
@@ -422,7 +478,6 @@ var ClaudeTab = (function () {
     function renderSubtabBar() {
         var tabs = [
             { key: 'sessions', label: 'Sessions' },
-            { key: 'mobile', label: 'Mobile' },
         ];
         var html = '<div class="ct-subtab-bar"><div class="ct-subtab-left">';
         for (var i = 0; i < tabs.length; i++) {
@@ -432,7 +487,6 @@ var ClaudeTab = (function () {
             /* Controls right after tabs */
             html += '<span style="width:1px;height:16px;background:rgba(255,255,255,0.1);margin:0 8px;"></span>';
             html += '<button class="ct-ctrl-btn primary" id="ct-refresh-all" style="font-size:0.55rem;padding:3px 10px;">Refresh</button>';
-            html += '<button class="ct-ctrl-btn" id="ct-new-session" style="font-size:0.55rem;padding:3px 10px;">New Session</button>';
             html += '<span style="width:1px;height:16px;background:rgba(255,255,255,0.1);margin:0 6px;"></span>';
             html += '<button class="ct-layout-btn' + (sessionPickerOpen ? ' active' : '') + '" id="ct-toggle-picker" title="Toggle session picker">&#9776;</button>';
             var presets = [
@@ -461,7 +515,7 @@ var ClaudeTab = (function () {
             html += '<div class="ct-chat-entry ' + e.type + '">';
             html += '<span class="ct-chat-role ' + e.type + '">' + e.type.toUpperCase() + '</span>';
             if (e.timestamp) html += '<span class="ct-chat-time">' + formatTime(e.timestamp) + '</span>';
-            if (e.text) html += '<div class="ct-chat-text">' + escapeHtml(e.text) + '</div>';
+            if (e.text) html += '<div class="ct-chat-text">' + renderAnsiText(e.text) + '</div>';
             if (e.tools && e.tools.length > 0) {
                 html += '<div class="ct-chat-tools">';
                 for (var k = 0; k < e.tools.length; k++) {
@@ -485,7 +539,7 @@ var ClaudeTab = (function () {
             var e = show[i];
             if (e.type === 'user') {
                 html += '<div style="margin:6px 0 2px;"><span class="ct-cli-timestamp">' + formatTime(e.timestamp) + '</span></div>';
-                html += '<span class="ct-cli-prompt">&gt; </span>' + escapeHtml(e.text) + '\n';
+                html += '<span class="ct-cli-prompt">&gt; </span>' + renderAnsiText(e.text) + '\n';
             } else if (e.type === 'assistant') {
                 html += '<div style="margin:6px 0 2px;"><span class="ct-cli-timestamp">' + formatTime(e.timestamp) + '</span></div>';
                 if (e.tools && e.tools.length > 0) {
@@ -495,7 +549,7 @@ var ClaudeTab = (function () {
                     }
                 }
                 if (e.text) {
-                    html += '<span class="ct-cli-assistant">' + escapeHtml(e.text) + '</span>\n';
+                    html += '<span class="ct-cli-assistant">' + renderAnsiText(e.text) + '</span>\n';
                 }
                 html += '<div class="ct-cli-separator">────────────────────────────────</div>';
             }
@@ -550,17 +604,15 @@ var ClaudeTab = (function () {
         html += '<button class="ct-ws-hclose" data-ws-close="' + a.pid + '" title="Remove panel">&times;</button>';
         html += '</div>';
 
-        /* Row 2 (selected only): action buttons */
-        if (isSelected) {
-            html += '<div class="ct-ws-hactions">';
-            html += '<button class="ct-ws-action-btn primary" data-action="focus" title="Bring terminal window to foreground">Focus</button>';
-            var isCli = panelViewMode[a.pid] === 'cli';
-            html += '<button class="ct-ws-action-btn' + (isCli ? ' primary' : '') + '" data-action="toggle-cli" title="Toggle CLI terminal view">CLI View</button>';
-            html += '<button class="ct-ws-action-btn" data-action="terminal" title="Open cmd in working directory">Terminal</button>';
-            html += '<button class="ct-ws-action-btn" data-action="refresh" title="Force re-scan agents">Refresh</button>';
-            html += '<button class="ct-ws-action-btn danger" data-action="exit" title="Kill this Claude process">Exit</button>';
-            html += '</div>';
-        }
+        /* Row 2: action buttons (always visible) */
+        html += '<div class="ct-ws-hactions">';
+        html += '<button class="ct-ws-action-btn primary" data-action="focus" title="Bring terminal window to foreground">Focus</button>';
+        var isCli = panelViewMode[a.pid] === 'cli';
+        html += '<button class="ct-ws-action-btn' + (isCli ? ' primary' : '') + '" data-action="toggle-cli" title="Toggle CLI terminal view">CLI View</button>';
+        html += '<button class="ct-ws-action-btn" data-action="terminal" title="Open cmd in working directory">Terminal</button>';
+        html += '<button class="ct-ws-action-btn" data-action="refresh" title="Force re-scan agents">Refresh</button>';
+        html += '<button class="ct-ws-action-btn danger" data-action="exit" title="Kill this Claude process">Exit</button>';
+        html += '</div>';
 
         html += '</div>'; /* end header */
 
@@ -718,29 +770,6 @@ var ClaudeTab = (function () {
     }
 
     /* ============================================================
-       RENDER — Mobile View
-       ============================================================ */
-    function renderMobileView() {
-        var html = '<div class="ct-view" id="ct-view-mobile"><div class="ct-mobile-view">';
-        var isRunning = mobileStatus && mobileStatus.running;
-        html += '<div class="ct-mobile-card"><div class="ct-mobile-card-title">Mobile Server</div>';
-        html += '<div class="ct-mobile-row"><span class="ct-mobile-label">Status</span><span class="ct-mobile-status-dot ' + (isRunning ? 'on' : 'off') + '"></span><span class="ct-mobile-value">' + (isRunning ? 'Running on port ' + (mobileStatus.port || 7700) : 'Stopped') + '</span></div>';
-        if (isRunning && mobileStatus.lanUrl) {
-            html += '<div class="ct-mobile-row"><span class="ct-mobile-label">LAN URL</span><span class="ct-mobile-value" style="color:#00d4ff;cursor:pointer;" id="ct-mobile-url">' + escapeHtml(mobileStatus.lanUrl) + '</span><button class="ct-ctrl-btn" style="padding:3px 8px;font-size:0.5rem;" id="ct-copy-url">Copy</button></div>';
-            html += '<div class="ct-mobile-row"><span class="ct-mobile-label">Clients</span><span class="ct-mobile-value">' + (mobileStatus.connectedClients || 0) + '</span></div>';
-        }
-        html += '<div class="ct-mobile-actions">';
-        html += isRunning ? '<button class="ct-ctrl-btn danger" id="ct-mobile-stop">Stop</button>' : '<button class="ct-ctrl-btn primary" id="ct-mobile-start">Start Server</button>';
-        html += '</div></div>';
-        html += '<div class="ct-mobile-card"><div class="ct-mobile-card-title">Access Token</div>';
-        html += '<div class="ct-mobile-row"><span class="ct-mobile-label">PIN</span><span class="ct-mobile-token">' + (mobileToken || '------') + '</span></div>';
-        html += '<div class="ct-mobile-actions"><button class="ct-ctrl-btn" id="ct-token-regen">Regenerate</button><button class="ct-ctrl-btn" id="ct-token-copy">Copy</button></div></div>';
-        html += '<div class="ct-mobile-card"><div class="ct-mobile-card-title">How to Connect</div><div style="font-size:0.65rem;color:#e0dcd0;line-height:1.6;">1. Start the mobile server<br>2. Phone on same WiFi network<br>3. Open LAN URL in phone browser<br>4. Enter the 6-digit PIN<br>5. Monitor and control agents from your phone</div></div>';
-        html += '</div></div>';
-        return html;
-    }
-
-    /* ============================================================
        RENDER — Logs View
        ============================================================ */
     function renderLogsView() {
@@ -800,9 +829,7 @@ var ClaudeTab = (function () {
         html += renderSummaryStrip();
         html += renderSubtabBar();
         html += '<div class="ct-body">';
-        if (viewMode === 'sessions') html += renderSessionsView();
-        else if (viewMode === 'mobile') html += renderMobileView();
-        else html += renderSessionsView(); /* fallback */
+        html += renderSessionsView();
         html += '</div></div>';
         containerEl.innerHTML = html;
 
@@ -810,6 +837,7 @@ var ClaudeTab = (function () {
         if (activeView) activeView.classList.add('active');
 
         wireEvents();
+
 
         // Restore scroll positions (both chat and CLI views)
         var newPanels = containerEl.querySelectorAll('.ct-ws-panel-body, .ct-cli-view');
@@ -840,7 +868,6 @@ var ClaudeTab = (function () {
             subtabs[i].addEventListener('click', function () {
                 viewMode = this.getAttribute('data-view');
                 localStorage.setItem('ct-view', viewMode);
-                if (viewMode === 'mobile') loadMobileStatus();
                 render();
             });
         }
@@ -872,6 +899,7 @@ var ClaudeTab = (function () {
                     gridPanels.push(pid);
                     loadPanelLogs(pid);
                 }
+                autoLayout();
                 persistGrid();
                 render();
             });
@@ -959,10 +987,6 @@ var ClaudeTab = (function () {
             });
         });
 
-        /* New Session */
-        var newBtn = document.getElementById('ct-new-session');
-        if (newBtn) newBtn.addEventListener('click', function () { showToast('Use the Lumina tab to launch Claude sessions', 'info'); });
-
         /* Board: Add task */
         var addTaskBtn = document.getElementById('ct-add-task');
         if (addTaskBtn) addTaskBtn.addEventListener('click', function () { showAddTaskModal(); });
@@ -985,17 +1009,6 @@ var ClaudeTab = (function () {
         }
 
         /* Mobile controls */
-        var ms = document.getElementById('ct-mobile-start');
-        if (ms) ms.addEventListener('click', function () { apiFetch('/mobile/start', { method: 'POST' }).then(function () { loadMobileStatus(); }); });
-        var mst = document.getElementById('ct-mobile-stop');
-        if (mst) mst.addEventListener('click', function () { apiFetch('/mobile/stop', { method: 'POST' }).then(function () { loadMobileStatus(); }); });
-        var tr = document.getElementById('ct-token-regen');
-        if (tr) tr.addEventListener('click', function () { apiFetch('/mobile/token/regen', { method: 'POST' }).then(function (d) { if (d.token) { mobileToken = d.token; render(); showToast('Token regenerated', 'success'); } }); });
-        var tcopy = document.getElementById('ct-token-copy');
-        if (tcopy) tcopy.addEventListener('click', function () { if (mobileToken) { navigator.clipboard.writeText(mobileToken); showToast('Copied', 'success'); } });
-        var cu = document.getElementById('ct-copy-url');
-        if (cu) cu.addEventListener('click', function () { if (mobileStatus && mobileStatus.lanUrl) { navigator.clipboard.writeText(mobileStatus.lanUrl + '?token=' + mobileToken); showToast('URL copied', 'success'); } });
-
         /* Logs */
         var ls = document.getElementById('ct-logs-select');
         if (ls) ls.addEventListener('change', function () { var p = parseInt(this.value, 10); if (p) { logPid = p; loadLogs(p); } else { logPid = null; logEntries = []; render(); } });
@@ -1072,7 +1085,10 @@ var ClaudeTab = (function () {
        ============================================================ */
     function loadAgents() {
         return apiFetch('/agents').then(function (data) {
-            if (Array.isArray(data)) agents = data;
+            if (Array.isArray(data)) {
+                agents = data;
+                render();
+            }
         }).catch(function () {});
     }
 
@@ -1090,7 +1106,15 @@ var ClaudeTab = (function () {
 
     function loadPanelLogs(pid) {
         return apiFetch('/agents/' + pid + '/logs').then(function (data) {
-            if (Array.isArray(data)) { panelLogs[pid] = data; render(); }
+            if (Array.isArray(data)) {
+                panelLogs[pid] = data;
+                render();
+                /* Ensure scroll-to-bottom after initial log load */
+                setTimeout(function () {
+                    var el = containerEl.querySelector('[data-panel-pid="' + pid + '"]');
+                    if (el) el.scrollTop = el.scrollHeight;
+                }, 50);
+            }
         }).catch(function () {});
     }
 
@@ -1098,14 +1122,6 @@ var ClaudeTab = (function () {
         gridPanels.forEach(function (pid) {
             if (!panelLogs[pid]) loadPanelLogs(pid);
         });
-    }
-
-    function loadMobileStatus() {
-        return Promise.all([apiFetch('/mobile/status'), apiFetch('/mobile/token')]).then(function (r) {
-            mobileStatus = r[0];
-            if (r[1] && r[1].token) mobileToken = r[1].token;
-            render();
-        }).catch(function () {});
     }
 
     /* ============================================================
@@ -1119,9 +1135,15 @@ var ClaudeTab = (function () {
             try {
                 var data = JSON.parse(e.data);
                 if (data.agents && Array.isArray(data.agents)) {
+                    var hadNone = agents.length === 0;
                     agents = data.agents;
                     updateTabBadge();
-                    if (viewMode === 'sessions') render();
+                    // If agents just appeared (startup race recovery), sync grid
+                    if (hadNone && agents.length > 0) {
+                        syncGridToAgents();
+                    } else if (viewMode === 'sessions') {
+                        render();
+                    }
                 }
             } catch {}
         });
@@ -1178,6 +1200,46 @@ var ClaudeTab = (function () {
     /* ============================================================
        INIT
        ============================================================ */
+    function syncGridToAgents() {
+        var agentPids = {};
+        agents.forEach(function (a) { agentPids[a.pid] = true; });
+
+        // Prune stale PIDs from gridPanels (old sessions no longer running)
+        var validPanels = gridPanels.filter(function (pid) { return agentPids[pid]; });
+
+        // If no valid panels remain, auto-add all non-terminated agents
+        if (validPanels.length === 0 && agents.length > 0) {
+            validPanels = [];
+            agents.forEach(function (a) { if (a.status !== 'terminated') validPanels.push(a.pid); });
+        }
+
+        // Replace gridPanels with only valid entries
+        gridPanels.length = 0;
+        validPanels.forEach(function (pid) { gridPanels.push(pid); });
+        autoLayout();
+        persistGrid();
+
+        // Auto-select: ensure selectedPid points to a valid agent
+        if (!selectedPid || !agentPids[selectedPid]) {
+            if (agents.length > 0) {
+                var sorted = agents.slice().sort(function (a, b) {
+                    return new Date(b.lastActivity || 0) - new Date(a.lastActivity || 0);
+                });
+                selectedPid = sorted[0].pid;
+                if (gridPanels.indexOf(selectedPid) < 0) {
+                    gridPanels.push(selectedPid);
+                    persistGrid();
+                }
+            } else {
+                selectedPid = null;
+            }
+        }
+
+        render();
+        updateTabBadge();
+        loadAllPanelLogs();
+    }
+
     function init() {
         containerEl = document.getElementById('mode-claude');
         if (!containerEl) return;
@@ -1187,25 +1249,21 @@ var ClaudeTab = (function () {
         render();
 
         loadAgents().then(function () {
-            // Auto-add all active agents to grid if grid is empty on first load
-            if (gridPanels.length === 0 && agents.length > 0) {
-                agents.forEach(function (a) { if (a.status !== 'terminated') gridPanels.push(a.pid); });
-                persistGrid();
+            syncGridToAgents();
+
+            // Retry if first load got empty (startup race with monitor scan)
+            if (agents.length === 0) {
+                var retries = 0;
+                var retryInterval = setInterval(function () {
+                    retries++;
+                    loadAgents().then(function () {
+                        if (agents.length > 0 || retries >= 5) {
+                            clearInterval(retryInterval);
+                            if (agents.length > 0) syncGridToAgents();
+                        }
+                    });
+                }, 2000);
             }
-            // Auto-select most recently active session
-            if (!selectedPid && agents.length > 0) {
-                var sorted = agents.slice().sort(function (a, b) {
-                    return new Date(b.lastActivity || 0) - new Date(a.lastActivity || 0);
-                });
-                selectedPid = sorted[0].pid;
-                if (gridPanels.indexOf(selectedPid) < 0) {
-                    gridPanels.push(selectedPid);
-                    persistGrid();
-                }
-            }
-            render();
-            updateTabBadge();
-            loadAllPanelLogs();
         });
 
         connectSSE();
