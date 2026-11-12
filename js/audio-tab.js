@@ -1,735 +1,850 @@
 /* ============================================================
-   audio-tab.js — Audio Asset Browser Tab for LUMINA
-   3-pane layout: audio list, player, detail panel.
-   Mock data / design-forward — no real playback.
+   audio-tab.js — Audio library tab for LUMINA
+   3 panes: library list (search, category/format/game filters,
+   sort) · player (real <audio> playback, decoded waveform,
+   scrub, volume, loop) · detail (file info, games, actions).
+   Data: GET /api/audio, streams via /api/audio/file?id=
    ============================================================ */
 
 var AudioTab = (function () {
     'use strict';
 
-    /* ---- Constants ---- */
-    var COLORS = {
-        gold:      '#d4af37',
-        goldLight: '#f0c850',
-        cyan:      '#00d4ff',
-        bg:        '#0a0a12',
-        text:      '#e0dcd0',
-        dim:       '#6a6450',
-        border:    'rgba(255,255,255,0.06)',
-        music:     '#a78bfa',
-        sfx:       '#f97316',
-        ambient:   '#22c55e',
-        ui:        '#00d4ff'
-    };
+    var L = window.Lumina;
+    var esc = L.esc;
 
-    var CATEGORY_ICONS = {
-        Music:   '\u266B',
-        SFX:     '\uD83D\uDD0A',
-        Ambient: '\uD83C\uDF2C',
-        UI:      '\uD83D\uDD18'
-    };
-
-    /* ---- Mock Data ---- */
-    var MOCK_AUDIO = [
-        {
-            id: 'battle_theme_01', name: 'battle_theme_01', category: 'Music',
-            format: 'OGG', duration: '2:22', seconds: 142, loopable: true,
-            source: 'Shared', package: 'core-music', tags: ['battle', 'orchestral', 'intense'],
-            usedIn: ['projectRagnorak', 'akmaLegacy'], normalized: true,
-            path: 'shared_assets/audio/music/battle_theme_01.ogg',
-            created: '2026-01-15T10:30:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'menu_ambient', name: 'menu_ambient', category: 'Music',
-            format: 'OGG', duration: '4:15', seconds: 255, loopable: true,
-            source: 'Shared', package: 'ui-sounds', tags: ['menu', 'calm', 'atmospheric'],
-            usedIn: ['projectRagnorak'], normalized: true,
-            path: 'shared_assets/audio/music/menu_ambient.ogg',
-            created: '2026-01-20T14:00:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'sword_slash_01', name: 'sword_slash_01', category: 'SFX',
-            format: 'WAV', duration: '0:01', seconds: 1, loopable: false,
-            source: 'Local', package: '\u2014', tags: ['combat', 'melee', 'sword'],
-            usedIn: ['projectRagnorak'], normalized: true,
-            path: 'projectRagnorak/audio/sfx/sword_slash_01.wav',
-            created: '2026-02-01T09:15:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'footstep_grass', name: 'footstep_grass', category: 'SFX',
-            format: 'WAV', duration: '0:00', seconds: 0, loopable: false,
-            source: 'Shared', package: 'foley-pack', tags: ['footstep', 'grass', 'foley'],
-            usedIn: ['projectRagnorak', 'princessYuna'], normalized: true,
-            path: 'shared_assets/audio/sfx/footstep_grass.wav',
-            created: '2026-01-10T11:00:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'victory_fanfare', name: 'victory_fanfare', category: 'Music',
-            format: 'OGG', duration: '0:18', seconds: 18, loopable: false,
-            source: 'Shared', package: 'core-music', tags: ['victory', 'fanfare', 'jingle'],
-            usedIn: ['projectRagnorak', 'akmaLegacy', 'princessYuna'], normalized: true,
-            path: 'shared_assets/audio/music/victory_fanfare.ogg',
-            created: '2026-01-18T16:45:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'explosion_large', name: 'explosion_large', category: 'SFX',
-            format: 'WAV', duration: '0:02', seconds: 2, loopable: false,
-            source: 'Local', package: '\u2014', tags: ['explosion', 'impact', 'destruction'],
-            usedIn: ['akmaLegacy'], normalized: false,
-            path: 'akmaLegacy/audio/sfx/explosion_large.wav',
-            created: '2026-02-05T13:20:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'rain_loop', name: 'rain_loop', category: 'Ambient',
-            format: 'OGG', duration: '3:00', seconds: 180, loopable: true,
-            source: 'Shared', package: 'ambient-nature', tags: ['rain', 'weather', 'loop'],
-            usedIn: ['projectRagnorak'], normalized: true,
-            path: 'shared_assets/audio/ambient/rain_loop.ogg',
-            created: '2026-01-22T10:00:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'ui_click', name: 'ui_click', category: 'UI',
-            format: 'WAV', duration: '0:00', seconds: 0, loopable: false,
-            source: 'Shared', package: 'ui-sounds', tags: ['click', 'button', 'interface'],
-            usedIn: ['projectRagnorak', 'princessYuna', 'akmaLegacy'], normalized: true,
-            path: 'shared_assets/audio/ui/ui_click.wav',
-            created: '2026-01-08T09:00:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'boss_intro', name: 'boss_intro', category: 'Music',
-            format: 'OGG', duration: '1:45', seconds: 105, loopable: false,
-            source: 'Local', package: '\u2014', tags: ['boss', 'dramatic', 'cinematic'],
-            usedIn: ['projectRagnorak'], normalized: true,
-            path: 'projectRagnorak/audio/music/boss_intro.ogg',
-            created: '2026-02-12T15:30:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'coin_pickup', name: 'coin_pickup', category: 'SFX',
-            format: 'WAV', duration: '0:01', seconds: 1, loopable: false,
-            source: 'Shared', package: 'ui-sounds', tags: ['coin', 'pickup', 'reward'],
-            usedIn: ['princessYuna'], normalized: true,
-            path: 'shared_assets/audio/sfx/coin_pickup.wav',
-            created: '2026-01-25T12:00:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'wind_howl', name: 'wind_howl', category: 'Ambient',
-            format: 'OGG', duration: '5:00', seconds: 300, loopable: true,
-            source: 'Shared', package: 'ambient-nature', tags: ['wind', 'howl', 'weather', 'eerie'],
-            usedIn: ['projectRagnorak', 'akmaLegacy'], normalized: true,
-            path: 'shared_assets/audio/ambient/wind_howl.ogg',
-            created: '2026-01-28T08:45:00Z', indexed: '2026-03-10T08:00:00Z'
-        },
-        {
-            id: 'level_complete', name: 'level_complete', category: 'Music',
-            format: 'OGG', duration: '0:12', seconds: 12, loopable: false,
-            source: 'Shared', package: 'core-music', tags: ['level', 'complete', 'jingle', 'cheerful'],
-            usedIn: ['princessYuna'], normalized: true,
-            path: 'shared_assets/audio/music/level_complete.ogg',
-            created: '2026-02-02T11:10:00Z', indexed: '2026-03-10T08:00:00Z'
-        }
+    var CATEGORIES = [
+        { id: 'all', label: 'All' },
+        { id: 'music', label: 'Music' },
+        { id: 'sfx', label: 'SFX' },
+        { id: 'ambient', label: 'Ambient' },
+        { id: 'ui', label: 'UI' },
+        { id: 'other', label: 'Other' }
     ];
+    var CAT_COLOR = { music: '--c-purple', sfx: '--c-orange', ambient: '--c-teal', ui: '--c-blue', other: '--c-slate' };
+    var CAT_LABEL = { music: 'Music', sfx: 'SFX', ambient: 'Ambient', ui: 'UI', other: 'Other' };
+    var MAX_DECODE_BYTES = 30 * 1024 * 1024;
+    var PEAK_BUCKETS = 600;
+    var PREFS_KEY = 'lumina-audio-prefs';
 
     /* ---- State ---- */
-    var rootEl = null;
-    var selectedTrack = null;
-    var searchQuery = '';
-    var categoryFilter = 'All';
-    var formatFilter = 'All';
-    var isLooping = false;
-    var isPlaying = false;
+    var root = null;
+    var els = {};
+    var files = [];
+    var scannedAt = null;
+    var loadState = 'idle';        // idle | loading | ready | error
+    var loadError = '';
+    var gameNames = {};            // gameId -> display name
+    var selectedId = null;
+    var filters = { q: '', category: 'all', format: '', game: '', sort: 'name' };
+    var prefs = { volume: 0.8, loop: false };
+    var audio = null;
+    var peaksCache = {};           // id -> Float32Array | 'big' | 'error'
+    var decoding = {};             // id -> true while decoding
+    var audioCtx = null;
+    var rafId = null;
+    var hoverX = null;
+    var visible = false;
+    var unbindKeys = null;
 
-    /* ============================================================
-       INIT
-       ============================================================ */
-    function init() {
-        rootEl = document.getElementById('mode-audio');
-        if (!rootEl) return;
-
-        injectStyles();
-        render();
+    /* ---- Prefs (per-viewer convenience) ---- */
+    function loadPrefs() {
+        try {
+            var p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+            if (typeof p.volume === 'number') prefs.volume = Math.max(0, Math.min(1, p.volume));
+            if (typeof p.loop === 'boolean') prefs.loop = p.loop;
+            if (p.sort) filters.sort = p.sort;
+        } catch (e) {}
+    }
+    function savePrefs() {
+        try { localStorage.setItem(PREFS_KEY, JSON.stringify({ volume: prefs.volume, loop: prefs.loop, sort: filters.sort })); } catch (e) {}
     }
 
-    /* ============================================================
-       STYLES
-       ============================================================ */
-    function injectStyles() {
-        if (document.getElementById('audio-tab-styles')) return;
-
-        var css = '';
-        css += '.audio-browser { display:flex; flex-direction:column; height:100%; background:' + COLORS.bg + '; color:' + COLORS.text + '; font-family:Inter,system-ui,sans-serif; }';
-
-        /* ---- Top Filter Bar ---- */
-        css += '.audio-filter-bar { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid ' + COLORS.border + '; background:rgba(10,10,18,0.95); flex-shrink:0; }';
-        css += '.audio-filter-bar input[type="text"] { flex:1; max-width:260px; background:rgba(255,255,255,0.04); border:1px solid ' + COLORS.border + '; border-radius:4px; color:' + COLORS.text + '; padding:6px 10px; font-size:12px; outline:none; transition:border-color 0.2s; }';
-        css += '.audio-filter-bar input[type="text"]:focus { border-color:' + COLORS.gold + '; }';
-        css += '.audio-filter-bar input[type="text"]::placeholder { color:' + COLORS.dim + '; }';
-        css += '.audio-filter-select { background:rgba(255,255,255,0.04); border:1px solid ' + COLORS.border + '; border-radius:4px; color:' + COLORS.text + '; padding:6px 8px; font-size:12px; outline:none; cursor:pointer; }';
-        css += '.audio-filter-select:focus { border-color:' + COLORS.gold + '; }';
-        css += '.audio-filter-select option { background:#16161e; color:' + COLORS.text + '; }';
-        css += '.audio-filter-label { font-size:11px; color:' + COLORS.dim + '; text-transform:uppercase; letter-spacing:0.5px; }';
-
-        /* ---- 3-pane layout ---- */
-        css += '.audio-panes { display:flex; flex:1; overflow:hidden; }';
-
-        /* ---- Left Pane: Audio List ---- */
-        css += '.audio-list-pane { width:25%; min-width:200px; border-right:1px solid ' + COLORS.border + '; display:flex; flex-direction:column; overflow:hidden; }';
-        css += '.audio-list-header { padding:10px 12px 8px; font-size:11px; color:' + COLORS.dim + '; text-transform:uppercase; letter-spacing:0.6px; border-bottom:1px solid ' + COLORS.border + '; flex-shrink:0; }';
-        css += '.audio-list-scroll { flex:1; overflow-y:auto; padding:4px 0; }';
-        css += '.audio-list-item { display:flex; align-items:center; gap:8px; padding:8px 12px; cursor:pointer; transition:background 0.15s; border-left:3px solid transparent; }';
-        css += '.audio-list-item:hover { background:rgba(212,175,55,0.06); }';
-        css += '.audio-list-item.selected { background:rgba(212,175,55,0.1); border-left-color:' + COLORS.gold + '; }';
-        css += '.audio-list-icon { font-size:16px; width:22px; text-align:center; flex-shrink:0; }';
-        css += '.audio-list-info { flex:1; min-width:0; }';
-        css += '.audio-list-name { font-size:12px; color:' + COLORS.text + '; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }';
-        css += '.audio-list-meta { display:flex; align-items:center; gap:6px; margin-top:2px; }';
-        css += '.audio-list-badge { font-size:9px; padding:1px 5px; border-radius:3px; text-transform:uppercase; font-weight:600; letter-spacing:0.3px; }';
-        css += '.audio-list-badge.music { background:rgba(167,139,250,0.15); color:' + COLORS.music + '; }';
-        css += '.audio-list-badge.sfx { background:rgba(249,115,22,0.15); color:' + COLORS.sfx + '; }';
-        css += '.audio-list-badge.ambient { background:rgba(34,197,94,0.15); color:' + COLORS.ambient + '; }';
-        css += '.audio-list-badge.ui-cat { background:rgba(0,212,255,0.15); color:' + COLORS.ui + '; }';
-        css += '.audio-list-fmt { font-size:10px; color:' + COLORS.dim + '; }';
-        css += '.audio-list-dur { font-size:10px; color:' + COLORS.dim + '; margin-left:auto; white-space:nowrap; }';
-        css += '.audio-list-loop { font-size:9px; color:' + COLORS.gold + '; margin-left:4px; }';
-
-        /* ---- Center Pane: Player ---- */
-        css += '.audio-player-pane { width:45%; display:flex; flex-direction:column; border-right:1px solid ' + COLORS.border + '; }';
-
-        /* Empty state */
-        css += '.audio-player-empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; color:' + COLORS.dim + '; }';
-        css += '.audio-player-empty-icon { font-size:48px; opacity:0.3; }';
-        css += '.audio-player-empty-text { font-size:13px; }';
-
-        /* Active player */
-        css += '.audio-player-active { flex:1; display:flex; flex-direction:column; }';
-        css += '.audio-player-track-name { padding:16px 20px 8px; font-size:16px; font-weight:600; color:' + COLORS.goldLight + '; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }';
-        css += '.audio-player-track-sub { padding:0 20px 12px; font-size:11px; color:' + COLORS.dim + '; }';
-
-        /* Waveform */
-        css += '.audio-waveform { flex:1; display:flex; align-items:flex-end; justify-content:center; gap:2px; padding:20px; min-height:120px; }';
-        css += '.audio-waveform-bar { width:4px; border-radius:2px; transition:opacity 0.2s; }';
-
-        /* Scrub bar */
-        css += '.audio-scrub-area { padding:0 20px 10px; }';
-        css += '.audio-scrub-bar { position:relative; height:4px; background:rgba(255,255,255,0.08); border-radius:2px; overflow:hidden; cursor:pointer; }';
-        css += '.audio-scrub-fill { position:absolute; left:0; top:0; height:100%; width:0%; background:linear-gradient(90deg,' + COLORS.gold + ',' + COLORS.goldLight + '); border-radius:2px; }';
-        css += '.audio-scrub-times { display:flex; justify-content:space-between; font-size:10px; color:' + COLORS.dim + '; margin-top:4px; }';
-
-        /* Transport controls */
-        css += '.audio-transport { display:flex; align-items:center; justify-content:center; gap:12px; padding:14px 20px; border-top:1px solid ' + COLORS.border + '; }';
-        css += '.audio-transport-btn { width:36px; height:36px; border-radius:50%; border:1px solid ' + COLORS.border + '; background:rgba(255,255,255,0.03); color:' + COLORS.text + '; font-size:14px; display:flex; align-items:center; justify-content:center; cursor:pointer; transition:all 0.15s; }';
-        css += '.audio-transport-btn:hover { border-color:' + COLORS.gold + '; color:' + COLORS.gold + '; background:rgba(212,175,55,0.08); }';
-        css += '.audio-transport-btn.play-btn { width:44px; height:44px; font-size:18px; border-color:' + COLORS.gold + '; }';
-        css += '.audio-transport-btn.play-btn:hover { background:rgba(212,175,55,0.15); }';
-        css += '.audio-transport-btn.active { color:' + COLORS.gold + '; border-color:' + COLORS.gold + '; background:rgba(212,175,55,0.12); }';
-
-        /* Volume + loop row */
-        css += '.audio-extras-row { display:flex; align-items:center; gap:16px; padding:10px 20px 16px; }';
-        css += '.audio-volume-group { display:flex; align-items:center; gap:8px; flex:1; }';
-        css += '.audio-volume-icon { font-size:14px; color:' + COLORS.dim + '; cursor:pointer; }';
-        css += '.audio-volume-slider { -webkit-appearance:none; appearance:none; width:100px; height:4px; background:rgba(255,255,255,0.08); border-radius:2px; outline:none; cursor:pointer; }';
-        css += '.audio-volume-slider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:12px; height:12px; border-radius:50%; background:' + COLORS.gold + '; cursor:pointer; }';
-        css += '.audio-loop-btn { font-size:11px; padding:4px 10px; border-radius:3px; border:1px solid ' + COLORS.border + '; background:rgba(255,255,255,0.03); color:' + COLORS.dim + '; cursor:pointer; transition:all 0.15s; }';
-        css += '.audio-loop-btn:hover { border-color:' + COLORS.gold + '; color:' + COLORS.gold + '; }';
-        css += '.audio-loop-btn.active { border-color:' + COLORS.gold + '; color:' + COLORS.gold + '; background:rgba(212,175,55,0.1); }';
-
-        /* ---- Right Pane: Detail ---- */
-        css += '.audio-detail-pane { width:30%; display:flex; flex-direction:column; overflow:hidden; }';
-        css += '.audio-detail-empty { flex:1; display:flex; align-items:center; justify-content:center; color:' + COLORS.dim + '; font-size:12px; }';
-        css += '.audio-detail-scroll { flex:1; overflow-y:auto; padding:16px; }';
-        css += '.audio-detail-name { font-size:18px; font-weight:700; color:' + COLORS.goldLight + '; margin-bottom:4px; word-break:break-all; }';
-        css += '.audio-detail-cat { display:inline-block; font-size:10px; padding:2px 8px; border-radius:3px; text-transform:uppercase; font-weight:600; margin-bottom:14px; }';
-        css += '.audio-detail-section { margin-bottom:14px; }';
-        css += '.audio-detail-section-title { font-size:10px; color:' + COLORS.dim + '; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:6px; }';
-        css += '.audio-detail-row { display:flex; justify-content:space-between; align-items:center; padding:4px 0; font-size:12px; }';
-        css += '.audio-detail-label { color:' + COLORS.dim + '; }';
-        css += '.audio-detail-value { color:' + COLORS.text + '; text-align:right; max-width:60%; word-break:break-all; }';
-        css += '.audio-detail-tags { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }';
-        css += '.audio-detail-tag { font-size:10px; padding:2px 7px; border-radius:10px; background:rgba(255,255,255,0.05); color:' + COLORS.dim + '; border:1px solid ' + COLORS.border + '; }';
-        css += '.audio-detail-games { list-style:none; padding:0; margin:4px 0 0; }';
-        css += '.audio-detail-games li { font-size:12px; color:' + COLORS.text + '; padding:2px 0; }';
-        css += '.audio-detail-games li:before { content:"\\25B8 "; color:' + COLORS.gold + '; }';
-        css += '.audio-detail-path { font-size:11px; color:' + COLORS.dim + '; font-family:monospace; background:rgba(255,255,255,0.03); padding:6px 8px; border-radius:3px; word-break:break-all; margin-top:4px; }';
-        css += '.audio-detail-timestamps { font-size:11px; color:' + COLORS.dim + '; margin-top:4px; }';
-
-        /* Action buttons */
-        css += '.audio-detail-actions { display:flex; flex-wrap:wrap; gap:6px; padding:12px 16px; border-top:1px solid ' + COLORS.border + '; flex-shrink:0; }';
-        css += '.audio-action-btn { flex:1; min-width:calc(50% - 4px); padding:7px 6px; font-size:11px; text-align:center; border:1px solid ' + COLORS.border + '; border-radius:4px; background:rgba(255,255,255,0.03); color:' + COLORS.text + '; cursor:pointer; transition:all 0.15s; white-space:nowrap; }';
-        css += '.audio-action-btn:hover { border-color:' + COLORS.gold + '; color:' + COLORS.gold + '; background:rgba(212,175,55,0.08); }';
-
-        /* ---- Scrollbar ---- */
-        css += '.audio-list-scroll::-webkit-scrollbar, .audio-detail-scroll::-webkit-scrollbar { width:6px; }';
-        css += '.audio-list-scroll::-webkit-scrollbar-track, .audio-detail-scroll::-webkit-scrollbar-track { background:transparent; }';
-        css += '.audio-list-scroll::-webkit-scrollbar-thumb, .audio-detail-scroll::-webkit-scrollbar-thumb { background:rgba(212,175,55,0.25); border-radius:3px; }';
-        css += '.audio-list-scroll::-webkit-scrollbar-thumb:hover, .audio-detail-scroll::-webkit-scrollbar-thumb:hover { background:rgba(212,175,55,0.4); }';
-
-        var styleEl = document.createElement('style');
-        styleEl.id = 'audio-tab-styles';
-        styleEl.textContent = css;
-        document.head.appendChild(styleEl);
+    /* ---- Helpers ---- */
+    function fmtDur(s) {
+        if (s === null || s === undefined || isNaN(s) || !isFinite(s)) return '—';
+        s = Math.max(0, s);
+        var m = Math.floor(s / 60), sec = s - m * 60;
+        if (s < 10) return m + ':' + (sec < 10 ? '0' : '') + sec.toFixed(1);
+        return m + ':' + (Math.floor(sec) < 10 ? '0' : '') + Math.floor(sec);
     }
-
-    /* ============================================================
-       RENDER — Main
-       ============================================================ */
-    function render() {
-        if (!rootEl) return;
-
-        var html = '';
-        html += '<div class="audio-browser">';
-        html += renderFilterBar();
-        html += '<div class="audio-panes">';
-        html += renderListPane();
-        html += renderPlayerPane();
-        html += renderDetailPane();
-        html += '</div>';
-        html += '</div>';
-
-        rootEl.innerHTML = html;
-        bindEvents();
+    function byId(id) {
+        for (var i = 0; i < files.length; i++) if (files[i].id === id) return files[i];
+        return null;
     }
+    function gameName(id) { return gameNames[id] || id; }
+    function displayName(f) { return f.name.replace(/\.[^.]+$/, ''); }
+    function sourceLabel(f) { return f.root === 'shared' ? 'Shared assets' : gameName(f.game); }
+    function q(sel) { return root.querySelector(sel); }
 
-    /* ============================================================
-       RENDER — Filter Bar
-       ============================================================ */
-    function renderFilterBar() {
-        var html = '';
-        html += '<div class="audio-filter-bar">';
-
-        /* Search */
-        html += '<input type="text" id="audio-search" class="audio-search" placeholder="Search audio assets\u2026" value="' + escapeAttr(searchQuery) + '">';
-
-        /* Category filter */
-        html += '<span class="audio-filter-label">Category</span>';
-        html += '<select id="audio-cat-filter" class="audio-filter-select">';
-        var cats = ['All', 'Music', 'SFX', 'Ambient', 'UI'];
-        for (var i = 0; i < cats.length; i++) {
-            html += '<option value="' + cats[i] + '"' + (categoryFilter === cats[i] ? ' selected' : '') + '>' + cats[i] + '</option>';
-        }
-        html += '</select>';
-
-        /* Format filter */
-        html += '<span class="audio-filter-label">Format</span>';
-        html += '<select id="audio-fmt-filter" class="audio-filter-select">';
-        var fmts = ['All', 'OGG', 'WAV', 'MP3'];
-        for (var j = 0; j < fmts.length; j++) {
-            html += '<option value="' + fmts[j] + '"' + (formatFilter === fmts[j] ? ' selected' : '') + '>' + fmts[j] + '</option>';
-        }
-        html += '</select>';
-
-        html += '</div>';
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — Left Pane: Audio List
-       ============================================================ */
-    function renderListPane() {
-        var filtered = getFilteredAudio();
-
-        var html = '';
-        html += '<div class="audio-list-pane">';
-        html += '<div class="audio-list-header">' + filtered.length + ' asset' + (filtered.length !== 1 ? 's' : '') + '</div>';
-        html += '<div class="audio-list-scroll">';
-
-        for (var i = 0; i < filtered.length; i++) {
-            var a = filtered[i];
-            var isSelected = selectedTrack && selectedTrack.id === a.id;
-            var catClass = a.category === 'UI' ? 'ui-cat' : a.category.toLowerCase();
-            var icon = CATEGORY_ICONS[a.category] || '\u266B';
-
-            html += '<div class="audio-list-item' + (isSelected ? ' selected' : '') + '" data-audio-id="' + a.id + '">';
-            html += '<span class="audio-list-icon">' + icon + '</span>';
-            html += '<div class="audio-list-info">';
-            html += '<div class="audio-list-name">' + escapeHtml(a.name) + '</div>';
-            html += '<div class="audio-list-meta">';
-            html += '<span class="audio-list-badge ' + catClass + '">' + a.category + '</span>';
-            html += '<span class="audio-list-fmt">' + a.format + '</span>';
-            html += '<span class="audio-list-dur">' + a.duration + '</span>';
-            if (a.loopable) {
-                html += '<span class="audio-list-loop">\u221E</span>';
+    function filtered() {
+        var needle = filters.q.trim().toLowerCase();
+        var out = files.filter(function (f) {
+            if (filters.category !== 'all' && f.category !== filters.category) return false;
+            if (filters.format && f.format !== filters.format) return false;
+            if (filters.game === '__shared' && f.root !== 'shared') return false;
+            if (filters.game && filters.game !== '__shared' && f.game !== filters.game) return false;
+            if (needle && (f.name + ' ' + f.path + ' ' + sourceLabel(f)).toLowerCase().indexOf(needle) === -1) return false;
+            return true;
+        });
+        var s = filters.sort;
+        out.sort(function (a, b) {
+            if (s === 'recent') return (b.mtime || '').localeCompare(a.mtime || '');
+            if (s === 'size') return (b.size || 0) - (a.size || 0);
+            if (s === 'duration') return (b.duration || 0) - (a.duration || 0);
+            if (s === 'game') {
+                var c = sourceLabel(a).localeCompare(sourceLabel(b));
+                if (c) return c;
             }
-            html += '</div>';
-            html += '</div>';
-            html += '</div>';
-        }
-
-        if (filtered.length === 0) {
-            html += '<div style="padding:24px 12px;text-align:center;color:' + COLORS.dim + ';font-size:12px;">No matching audio assets</div>';
-        }
-
-        html += '</div>';
-        html += '</div>';
-        return html;
+            return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+        });
+        return out;
     }
 
     /* ============================================================
-       RENDER — Center Pane: Audio Player
+       SKELETON
        ============================================================ */
-    function renderPlayerPane() {
-        var html = '';
-        html += '<div class="audio-player-pane">';
+    function buildSkeleton(container) {
+        root = document.createElement('div');
+        root.className = 'au-app';
+        root.innerHTML =
+            '<section class="l-card au-list-card" aria-label="Audio library">' +
+                '<div class="l-card-head">' +
+                    '<h2 class="l-card-title">Library</h2>' +
+                    '<span class="l-pill au-count">…</span>' +
+                    '<span class="shell-spacer"></span>' +
+                    '<button type="button" class="l-icon-btn sm ghost au-refresh" title="Rescan audio folders" aria-label="Rescan audio folders">' + L.icon('refresh', 16) + '</button>' +
+                '</div>' +
+                '<div class="au-filters">' +
+                    '<label class="l-search au-search">' + L.icon('search', 16) +
+                        '<input type="search" placeholder="Search name, path, game…" aria-label="Search audio"></label>' +
+                    '<div class="au-cats" role="group" aria-label="Category"></div>' +
+                    '<div class="au-selects">' +
+                        '<select class="l-select au-format" aria-label="Format"></select>' +
+                        '<select class="l-select au-game" aria-label="Game"></select>' +
+                        '<select class="l-select au-sort" aria-label="Sort">' +
+                            '<option value="name">Name</option>' +
+                            '<option value="game">Game</option>' +
+                            '<option value="recent">Recently changed</option>' +
+                            '<option value="duration">Longest</option>' +
+                            '<option value="size">Largest</option>' +
+                        '</select>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="au-list" role="listbox" aria-label="Audio files" tabindex="0"></div>' +
+            '</section>' +
+            '<section class="l-card au-player-card" aria-label="Player">' +
+                '<div class="l-card-head">' +
+                    '<h2 class="l-card-title">Player</h2>' +
+                    '<span class="shell-spacer"></span>' +
+                    '<span class="au-hint">Space play · ↑↓ select · ←→ seek</span>' +
+                '</div>' +
+                '<div class="l-card-body au-player"></div>' +
+            '</section>' +
+            '<section class="l-card au-detail-card" aria-label="Details">' +
+                '<div class="l-card-head"><h2 class="l-card-title">Details</h2></div>' +
+                '<div class="l-card-body au-detail"></div>' +
+            '</section>';
+        container.appendChild(root);
 
-        if (!selectedTrack) {
-            /* Empty state */
-            html += '<div class="audio-player-empty">';
-            html += '<div class="audio-player-empty-icon">\uD83D\uDD0A</div>';
-            html += '<div class="audio-player-empty-text">Select a track to preview</div>';
-            html += '</div>';
-        } else {
-            html += '<div class="audio-player-active">';
+        els.count = q('.au-count');
+        els.search = q('.au-search input');
+        els.cats = q('.au-cats');
+        els.format = q('.au-format');
+        els.game = q('.au-game');
+        els.sort = q('.au-sort');
+        els.list = q('.au-list');
+        els.player = q('.au-player');
+        els.detail = q('.au-detail');
 
-            /* Track name */
-            html += '<div class="audio-player-track-name">' + escapeHtml(selectedTrack.name) + '</div>';
-            html += '<div class="audio-player-track-sub">' + selectedTrack.category + ' \u00B7 ' + selectedTrack.format + ' \u00B7 ' + selectedTrack.duration + '</div>';
+        els.sort.value = filters.sort;
 
-            /* Waveform */
-            html += '<div class="audio-waveform">';
-            var barCount = 50;
-            for (var i = 0; i < barCount; i++) {
-                var h = getWaveformHeight(i, barCount);
-                var pct = i / barCount;
-                var r = Math.round(0 + pct * 212);
-                var g = Math.round(212 - pct * 40);
-                var b = Math.round(255 - pct * 200);
-                html += '<div class="audio-waveform-bar" style="height:' + h + '%;background:rgb(' + r + ',' + g + ',' + b + ');opacity:0.7;"></div>';
+        els.search.addEventListener('input', function () { filters.q = this.value; renderList(); });
+        els.format.addEventListener('change', function () { filters.format = this.value; renderList(); });
+        els.game.addEventListener('change', function () { filters.game = this.value; renderList(); });
+        els.sort.addEventListener('change', function () { filters.sort = this.value; savePrefs(); renderList(); });
+        els.cats.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-cat]');
+            if (!b) return;
+            filters.category = b.getAttribute('data-cat');
+            renderCats();
+            renderList();
+        });
+        q('.au-refresh').addEventListener('click', function () { load(true, this); });
+
+        els.list.addEventListener('click', function (e) {
+            var retry = e.target.closest('[data-retry]');
+            if (retry) { load(true); return; }
+            var playBtn = e.target.closest('[data-play]');
+            var row = e.target.closest('[data-id]');
+            if (!row) return;
+            var id = row.getAttribute('data-id');
+            if (playBtn) {
+                if (id === selectedId && audio && !audio.paused) { audio.pause(); return; }
+                select(id, { play: true });
+            } else {
+                select(id, { play: audio && !audio.paused });
             }
-            html += '</div>';
+        });
+        els.list.addEventListener('dblclick', function (e) {
+            var row = e.target.closest('[data-id]');
+            if (row) select(row.getAttribute('data-id'), { play: true });
+        });
 
-            /* Scrub bar */
-            html += '<div class="audio-scrub-area">';
-            html += '<div class="audio-scrub-bar"><div class="audio-scrub-fill"></div></div>';
-            html += '<div class="audio-scrub-times"><span>0:00</span><span>' + selectedTrack.duration + '</span></div>';
-            html += '</div>';
-
-            /* Transport */
-            html += '<div class="audio-transport">';
-            html += '<div class="audio-transport-btn" data-action="prev" title="Previous">\u23EE</div>';
-            html += '<div class="audio-transport-btn' + (isPlaying ? ' active' : '') + ' play-btn" data-action="play" title="Play / Pause">' + (isPlaying ? '\u23F8' : '\u25B6') + '</div>';
-            html += '<div class="audio-transport-btn" data-action="stop" title="Stop">\u23F9</div>';
-            html += '<div class="audio-transport-btn" data-action="next" title="Next">\u23ED</div>';
-            html += '</div>';
-
-            /* Volume + Loop */
-            html += '<div class="audio-extras-row">';
-            html += '<div class="audio-volume-group">';
-            html += '<span class="audio-volume-icon">\uD83D\uDD09</span>';
-            html += '<input type="range" class="audio-volume-slider" min="0" max="100" value="80">';
-            html += '</div>';
-            html += '<div class="audio-loop-btn' + (isLooping ? ' active' : '') + '" data-action="loop">\u221E Loop</div>';
-            html += '</div>';
-
-            html += '</div>';
-        }
-
-        html += '</div>';
-        return html;
+        els.player.addEventListener('click', onPlayerClick);
+        els.player.addEventListener('input', onPlayerInput);
+        els.detail.addEventListener('click', onDetailClick);
     }
 
     /* ============================================================
-       RENDER — Right Pane: Detail Panel
+       DATA
        ============================================================ */
-    function renderDetailPane() {
-        var html = '';
-        html += '<div class="audio-detail-pane">';
+    function load(force, btn) {
+        loadState = 'loading';
+        renderList();
+        var p = L.api('/api/audio' + (force ? '?refresh=1' : ''), { silent: true })
+            .then(function (d) {
+                files = (d && d.files) || [];
+                scannedAt = d && d.scannedAt;
+                loadState = 'ready';
+                if (selectedId && !byId(selectedId)) selectedId = null;
+                renderFilterOptions();
+                renderList();
+                renderPlayer();
+                renderDetail();
+                if (force) L.toast('Audio library rescanned — ' + files.length + ' file' + (files.length === 1 ? '' : 's'), 'ok');
+            })
+            .catch(function (err) {
+                loadState = 'error';
+                loadError = err.status === 404 ? 'The audio API is not available on this server yet.' : err.message;
+                renderList();
+            });
+        if (btn) L.busy(btn, p);
+        return p;
+    }
 
-        if (!selectedTrack) {
-            html += '<div class="audio-detail-empty">No track selected</div>';
-        } else {
-            var a = selectedTrack;
-            var catClass = a.category === 'UI' ? 'ui-cat' : a.category.toLowerCase();
-            var catColor = getCategoryColor(a.category);
-
-            html += '<div class="audio-detail-scroll">';
-
-            /* Name + category badge */
-            html += '<div class="audio-detail-name">' + escapeHtml(a.name) + '</div>';
-            html += '<div class="audio-detail-cat" style="background:' + hexToRgba(catColor, 0.15) + ';color:' + catColor + ';">' + a.category + '</div>';
-
-            /* Info section */
-            html += '<div class="audio-detail-section">';
-            html += '<div class="audio-detail-section-title">Info</div>';
-            html += detailRow('Format', a.format);
-            html += detailRow('Duration', a.duration);
-            html += detailRow('Source Type', a.source);
-            html += detailRow('Package Origin', a.package);
-            html += detailRow('Loopable', a.loopable ? 'Yes' : 'No');
-            html += detailRow('Normalized', a.normalized ? 'Yes' : 'No');
-            html += '</div>';
-
-            /* Used In Games */
-            html += '<div class="audio-detail-section">';
-            html += '<div class="audio-detail-section-title">Used In Games</div>';
-            html += '<ul class="audio-detail-games">';
-            for (var i = 0; i < a.usedIn.length; i++) {
-                html += '<li>' + escapeHtml(a.usedIn[i]) + '</li>';
-            }
-            html += '</ul>';
-            html += '</div>';
-
-            /* Tags */
-            html += '<div class="audio-detail-section">';
-            html += '<div class="audio-detail-section-title">Tags</div>';
-            html += '<div class="audio-detail-tags">';
-            for (var t = 0; t < a.tags.length; t++) {
-                html += '<span class="audio-detail-tag">' + escapeHtml(a.tags[t]) + '</span>';
-            }
-            html += '</div>';
-            html += '</div>';
-
-            /* Source Path */
-            html += '<div class="audio-detail-section">';
-            html += '<div class="audio-detail-section-title">Source Path</div>';
-            html += '<div class="audio-detail-path">' + escapeHtml(a.path) + '</div>';
-            html += '</div>';
-
-            /* Timestamps */
-            html += '<div class="audio-detail-section">';
-            html += '<div class="audio-detail-section-title">Timestamps</div>';
-            html += '<div class="audio-detail-timestamps">';
-            html += 'Created: ' + formatTimestamp(a.created) + '<br>';
-            html += 'Indexed: ' + formatTimestamp(a.indexed);
-            html += '</div>';
-            html += '</div>';
-
-            html += '</div>';
-
-            /* Action buttons */
-            html += '<div class="audio-detail-actions">';
-            html += '<div class="audio-action-btn" data-action="reveal">Reveal in Folder</div>';
-            html += '<div class="audio-action-btn" data-action="metadata">Open Metadata</div>';
-            html += '<div class="audio-action-btn" data-action="copy-path">Copy Path</div>';
-            html += '<div class="audio-action-btn" data-action="usage">Inspect Usage</div>';
-            html += '</div>';
-        }
-
-        html += '</div>';
-        return html;
+    function loadGameNames() {
+        L.store.games().then(function (list) {
+            (Array.isArray(list) ? list : []).forEach(function (g) { gameNames[g.id] = g.name || g.id; });
+            renderFilterOptions();
+            renderList();
+            renderDetail();
+        }).catch(function () {});
     }
 
     /* ============================================================
-       EVENTS
+       LIST PANE
        ============================================================ */
-    function bindEvents() {
-        /* Search */
-        var searchEl = document.getElementById('audio-search');
-        if (searchEl) {
-            searchEl.addEventListener('input', function () {
-                searchQuery = this.value;
-                render();
-                /* Re-focus search and restore cursor */
-                var el = document.getElementById('audio-search');
-                if (el) { el.focus(); el.selectionStart = el.selectionEnd = el.value.length; }
-            });
-        }
-
-        /* Category filter */
-        var catEl = document.getElementById('audio-cat-filter');
-        if (catEl) {
-            catEl.addEventListener('change', function () {
-                categoryFilter = this.value;
-                render();
-            });
-        }
-
-        /* Format filter */
-        var fmtEl = document.getElementById('audio-fmt-filter');
-        if (fmtEl) {
-            fmtEl.addEventListener('change', function () {
-                formatFilter = this.value;
-                render();
-            });
-        }
-
-        /* List item clicks */
-        var items = rootEl.querySelectorAll('.audio-list-item');
-        for (var i = 0; i < items.length; i++) {
-            items[i].addEventListener('click', function () {
-                var id = this.getAttribute('data-audio-id');
-                selectTrack(id);
-            });
-        }
-
-        /* Transport controls */
-        var transportBtns = rootEl.querySelectorAll('.audio-transport-btn');
-        for (var t = 0; t < transportBtns.length; t++) {
-            transportBtns[t].addEventListener('click', function () {
-                var action = this.getAttribute('data-action');
-                handleTransport(action);
-            });
-        }
-
-        /* Loop toggle */
-        var loopBtn = rootEl.querySelector('.audio-loop-btn');
-        if (loopBtn) {
-            loopBtn.addEventListener('click', function () {
-                isLooping = !isLooping;
-                render();
-            });
-        }
-
-        /* Action buttons */
-        var actionBtns = rootEl.querySelectorAll('.audio-action-btn');
-        for (var ab = 0; ab < actionBtns.length; ab++) {
-            actionBtns[ab].addEventListener('click', function () {
-                handleAction(this.getAttribute('data-action'));
-            });
-        }
+    function renderCats() {
+        var counts = { all: files.length };
+        files.forEach(function (f) { counts[f.category] = (counts[f.category] || 0) + 1; });
+        els.cats.innerHTML = CATEGORIES.map(function (c) {
+            var n = counts[c.id] || 0;
+            if (c.id !== 'all' && !n && filters.category !== c.id) return '';
+            return '<button type="button" class="l-chip' + (filters.category === c.id ? ' is-active' : '') + '" data-cat="' + c.id + '" aria-pressed="' + (filters.category === c.id) + '">' +
+                (c.id !== 'all' ? '<span class="au-cat-dot" style="background:var(' + CAT_COLOR[c.id] + ')"></span>' : '') +
+                esc(c.label) + ' <span class="au-chip-n">' + n + '</span></button>';
+        }).join('');
     }
 
-    /* ============================================================
-       LOGIC
-       ============================================================ */
-    function selectTrack(id) {
-        for (var i = 0; i < MOCK_AUDIO.length; i++) {
-            if (MOCK_AUDIO[i].id === id) {
-                selectedTrack = MOCK_AUDIO[i];
-                isPlaying = false;
-                render();
-                return;
+    function renderFilterOptions() {
+        renderCats();
+        var formats = {}, games = {}, hasShared = false;
+        files.forEach(function (f) {
+            formats[f.format] = (formats[f.format] || 0) + 1;
+            if (f.root === 'shared') hasShared = true;
+            else if (f.game) games[f.game] = (games[f.game] || 0) + 1;
+        });
+        els.format.innerHTML = '<option value="">All formats</option>' + Object.keys(formats).sort().map(function (k) {
+            return '<option value="' + esc(k) + '">' + esc(k.toUpperCase()) + ' (' + formats[k] + ')</option>';
+        }).join('');
+        if (filters.format && !formats[filters.format]) filters.format = '';
+        els.format.value = filters.format;
+
+        var gameIds = Object.keys(games).sort(function (a, b) { return gameName(a).localeCompare(gameName(b)); });
+        els.game.innerHTML = '<option value="">All sources</option>' +
+            (hasShared ? '<option value="__shared">Shared assets</option>' : '') +
+            gameIds.map(function (g) { return '<option value="' + esc(g) + '">' + esc(gameName(g)) + ' (' + games[g] + ')</option>'; }).join('');
+        if (filters.game && filters.game !== '__shared' && !games[filters.game]) filters.game = '';
+        els.game.value = filters.game;
+    }
+
+    function renderList() {
+        if (!root) return;
+        if (loadState === 'loading' && !files.length) {
+            els.count.textContent = '…';
+            var sk = '';
+            for (var i = 0; i < 8; i++) sk += '<div class="au-row is-skel"><span class="l-skeleton au-sk-ico"></span><span class="au-row-main"><span class="l-skeleton" style="width:' + (50 + (i * 13) % 40) + '%"></span><span class="l-skeleton" style="width:35%"></span></span></div>';
+            els.list.innerHTML = sk;
+            return;
+        }
+        if (loadState === 'error') {
+            els.count.textContent = '—';
+            els.list.innerHTML = '<div class="l-empty"><h3>Could not load the audio library</h3><p>' + esc(loadError) + '</p>' +
+                '<button type="button" class="l-btn sm" data-retry>' + L.icon('refresh', 14) + 'Try again</button></div>';
+            return;
+        }
+        var list = filtered();
+        els.count.textContent = list.length === files.length ? files.length + ' files' : list.length + ' of ' + files.length;
+        if (!files.length) {
+            els.list.innerHTML = '<div class="l-empty">' + L.icon('music', 32) + '<h3>No audio files yet</h3>' +
+                '<p>Lumina looks in <code>shared_assets/audio/</code> and each game folder (audio, sounds, music, sfx…) for .wav, .ogg, .mp3, .flac and .m4a files.</p>' +
+                '<button type="button" class="l-btn sm" data-retry>' + L.icon('refresh', 14) + 'Rescan</button></div>';
+            return;
+        }
+        if (!list.length) {
+            els.list.innerHTML = '<div class="l-empty"><h3>No matches</h3><p>Try a different search or clear the filters.</p></div>';
+            return;
+        }
+        var playingId = audio && !audio.paused ? selectedId : null;
+        els.list.innerHTML = list.map(function (f) {
+            var sel = f.id === selectedId;
+            var playing = f.id === playingId;
+            return '<div class="au-row' + (sel ? ' is-selected' : '') + '" role="option" aria-selected="' + sel + '" data-id="' + esc(f.id) + '" title="' + esc(f.path) + '">' +
+                '<button type="button" class="au-row-play" data-play aria-label="' + (playing ? 'Pause ' : 'Play ') + esc(displayName(f)) + '" style="--cat:var(' + CAT_COLOR[f.category] + ')">' +
+                    (playing ? '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>' : L.icon('play', 14)) +
+                '</button>' +
+                '<span class="au-row-main">' +
+                    '<span class="au-row-name">' + esc(displayName(f)) + '</span>' +
+                    '<span class="au-row-sub">' + esc(sourceLabel(f)) + ' · ' + esc(CAT_LABEL[f.category]) + ' · ' + esc(f.format.toUpperCase()) + '</span>' +
+                '</span>' +
+                '<span class="au-row-meta"><span>' + fmtDur(f.duration) + '</span><span>' + L.fmt.bytes(f.size) + '</span></span>' +
+            '</div>';
+        }).join('');
+    }
+
+    function updateListSelection() {
+        var rows = els.list.querySelectorAll('.au-row[data-id]');
+        var playingId = audio && !audio.paused ? selectedId : null;
+        for (var i = 0; i < rows.length; i++) {
+            var id = rows[i].getAttribute('data-id');
+            var on = id === selectedId;
+            rows[i].classList.toggle('is-selected', on);
+            rows[i].setAttribute('aria-selected', String(on));
+            var btn = rows[i].querySelector('.au-row-play');
+            var shouldPause = id === playingId;
+            if (btn && btn.getAttribute('data-state') !== String(shouldPause)) {
+                btn.setAttribute('data-state', String(shouldPause));
+                var f = byId(id);
+                if (f) btn.setAttribute('aria-label', (shouldPause ? 'Pause ' : 'Play ') + displayName(f));
+                btn.innerHTML = shouldPause ? '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>' : L.icon('play', 14);
             }
         }
     }
 
-    function handleTransport(action) {
-        if (!selectedTrack) return;
+    function scrollSelectedIntoView() {
+        var row = els.list.querySelector('.au-row.is-selected');
+        if (row) row.scrollIntoView({ block: 'nearest' });
+    }
 
-        var filtered = getFilteredAudio();
-        var idx = -1;
-        for (var i = 0; i < filtered.length; i++) {
-            if (filtered[i].id === selectedTrack.id) { idx = i; break; }
+    /* ============================================================
+       SELECTION + PLAYBACK
+       ============================================================ */
+    function ensureAudio() {
+        if (audio) return audio;
+        audio = new Audio();
+        audio.preload = 'metadata';
+        audio.volume = prefs.volume;
+        audio.loop = prefs.loop;
+        audio.addEventListener('play', function () { updateTransport(); updateListSelection(); startRaf(); });
+        audio.addEventListener('pause', function () { updateTransport(); updateListSelection(); stopRaf(); drawWave(); });
+        audio.addEventListener('ended', function () { updateTransport(); updateListSelection(); stopRaf(); drawWave(); });
+        audio.addEventListener('loadedmetadata', function () {
+            var f = byId(selectedId);
+            if (f && (!f.duration || Math.abs(f.duration - audio.duration) > 0.2) && isFinite(audio.duration)) {
+                f.duration = Math.round(audio.duration * 100) / 100;
+                renderDetail();
+            }
+            updateTime();
+        });
+        audio.addEventListener('timeupdate', function () { if (!rafId) { updateTime(); drawWave(); } });
+        audio.addEventListener('error', function () {
+            if (!audio.getAttribute('src')) return;
+            var f = byId(selectedId);
+            L.toast('Could not play ' + (f ? f.name : 'file') + (audio.error && audio.error.code === 4 ? ' — format not supported by this browser' : ''), 'bad');
+            updateTransport();
+        });
+        return audio;
+    }
+
+    function select(id, opts) {
+        opts = opts || {};
+        var f = byId(id);
+        if (!f) return;
+        var changed = id !== selectedId;
+        selectedId = id;
+        var a = ensureAudio();
+        if (changed) {
+            a.pause();
+            a.src = '/api/audio/file?id=' + encodeURIComponent(id);
+            a.load();
+            renderPlayer();
+            renderDetail();
+            ensurePeaks(f);
         }
+        if (opts.play) playNow();
+        updateListSelection();
+        scrollSelectedIntoView();
+    }
 
-        if (action === 'play') {
-            isPlaying = !isPlaying;
-            render();
-        } else if (action === 'stop') {
-            isPlaying = false;
-            render();
-        } else if (action === 'prev') {
-            if (idx > 0) {
-                selectedTrack = filtered[idx - 1];
-                isPlaying = false;
-                render();
-            }
-        } else if (action === 'next') {
-            if (idx < filtered.length - 1) {
-                selectedTrack = filtered[idx + 1];
-                isPlaying = false;
-                render();
-            }
+    function playNow() {
+        if (!audio || !selectedId) return;
+        if (audio.ended) audio.currentTime = 0;
+        var p = audio.play();
+        if (p && p.catch) p.catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+            if (err && err.name === 'NotAllowedError') L.toast('Click play to start audio', 'info');
+        });
+    }
+
+    function togglePlay() {
+        if (!selectedId) {
+            var first = filtered()[0];
+            if (first) select(first.id, { play: true });
+            return;
+        }
+        if (audio.paused) playNow(); else audio.pause();
+    }
+
+    function stop() {
+        if (!audio) return;
+        audio.pause();
+        try { audio.currentTime = 0; } catch (e) {}
+        updateTime();
+        drawWave();
+    }
+
+    function seekBy(sec) {
+        if (!audio || !selectedId || !isFinite(audio.duration)) return;
+        audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + sec));
+        updateTime();
+        drawWave();
+    }
+
+    function step(dir) {
+        var list = filtered();
+        if (!list.length) return;
+        var i = -1;
+        for (var k = 0; k < list.length; k++) if (list[k].id === selectedId) { i = k; break; }
+        var n = i === -1 ? (dir > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, i + dir));
+        select(list[n].id, { play: audio && !audio.paused });
+    }
+
+    /* ============================================================
+       PLAYER PANE
+       ============================================================ */
+    function renderPlayer() {
+        var f = byId(selectedId);
+        if (!f) {
+            els.player.innerHTML = '<div class="l-empty au-player-empty">' + L.icon('music', 36) +
+                '<h3>' + (files.length ? 'Pick a sound' : 'Nothing to play') + '</h3>' +
+                '<p>' + (files.length ? 'Select a file in the library — Space plays it, ↑/↓ moves through the list.' : 'Add audio to a game or shared_assets/audio and rescan.') + '</p></div>';
+            return;
+        }
+        var color = 'var(' + CAT_COLOR[f.category] + ')';
+        els.player.innerHTML =
+            '<div class="au-now">' +
+                '<span class="au-now-badge" style="--cat:' + color + '">' + L.icon('music', 22) + '</span>' +
+                '<div class="au-now-text">' +
+                    '<div class="au-now-name">' + esc(displayName(f)) + '</div>' +
+                    '<div class="au-now-sub">' + esc(sourceLabel(f)) + ' · ' + esc(f.format.toUpperCase()) + ' · ' + L.fmt.bytes(f.size) + '</div>' +
+                '</div>' +
+                '<span class="l-pill" style="color:' + color + '">' + esc(CAT_LABEL[f.category]) + '</span>' +
+            '</div>' +
+            '<div class="au-wave" title="Click to seek">' +
+                '<canvas class="au-wave-canvas" aria-label="Waveform — click to seek"></canvas>' +
+                '<div class="au-wave-note" hidden></div>' +
+            '</div>' +
+            '<input type="range" class="au-scrub" min="0" max="1000" value="0" step="1" aria-label="Position">' +
+            '<div class="au-time l-num"><span class="au-cur">0:00</span><span class="au-dur">' + fmtDur(f.duration) + '</span></div>' +
+            '<div class="au-transport">' +
+                '<button type="button" class="l-icon-btn" data-act="prev" title="Previous (↑)" aria-label="Previous">' + skipIcon(true) + '</button>' +
+                '<button type="button" class="l-icon-btn" data-act="stop" title="Stop" aria-label="Stop"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>' +
+                '<button type="button" class="l-btn primary au-play" data-act="play" aria-label="Play">' + L.icon('play', 18) + '<span>Play</span></button>' +
+                '<button type="button" class="l-icon-btn" data-act="next" title="Next (↓)" aria-label="Next">' + skipIcon(false) + '</button>' +
+                '<button type="button" class="l-icon-btn au-loop" data-act="loop" title="Loop" aria-label="Loop" aria-pressed="' + prefs.loop + '">' + L.icon('refresh', 16) + '</button>' +
+                '<span class="shell-spacer"></span>' +
+                '<label class="au-vol" title="Volume">' + volIcon() +
+                    '<input type="range" class="au-vol-range" min="0" max="100" value="' + Math.round(prefs.volume * 100) + '" aria-label="Volume">' +
+                    '<span class="au-vol-n l-num">' + Math.round(prefs.volume * 100) + '%</span></label>' +
+            '</div>';
+
+        var wave = els.player.querySelector('.au-wave');
+        var canvas = els.player.querySelector('.au-wave-canvas');
+        wave.addEventListener('mousemove', function (e) {
+            var r = canvas.getBoundingClientRect();
+            hoverX = (e.clientX - r.left) / r.width;
+            if (!rafId) drawWave();
+        });
+        wave.addEventListener('mouseleave', function () { hoverX = null; if (!rafId) drawWave(); });
+        wave.addEventListener('click', function (e) {
+            if (!audio || !isFinite(audio.duration)) return;
+            var r = canvas.getBoundingClientRect();
+            audio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * audio.duration;
+            updateTime();
+            drawWave();
+        });
+        updateTransport();
+        updateTime();
+        updateWaveNote();
+        drawWave();
+    }
+
+    function skipIcon(back) {
+        return '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">' +
+            (back ? '<path d="M6 5h2.5v14H6zM19 5v14L9 12z"/>' : '<path d="M15.5 5H18v14h-2.5zM5 5v14l10-7z"/>') + '</svg>';
+    }
+    function volIcon() {
+        return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+    }
+
+    function onPlayerClick(e) {
+        var b = e.target.closest('[data-act]');
+        if (!b) return;
+        var act = b.getAttribute('data-act');
+        if (act === 'play') togglePlay();
+        else if (act === 'stop') stop();
+        else if (act === 'prev') step(-1);
+        else if (act === 'next') step(1);
+        else if (act === 'loop') {
+            prefs.loop = !prefs.loop;
+            if (audio) audio.loop = prefs.loop;
+            b.setAttribute('aria-pressed', String(prefs.loop));
+            savePrefs();
         }
     }
 
-    function handleAction(action) {
-        if (!selectedTrack) return;
-        /* Stub actions — log to console */
-        if (action === 'reveal') {
-            console.log('[AudioTab] Reveal in folder: ' + selectedTrack.path);
-        } else if (action === 'metadata') {
-            console.log('[AudioTab] Open metadata: ' + selectedTrack.id);
-        } else if (action === 'copy-path') {
-            if (navigator.clipboard) {
-                navigator.clipboard.writeText(selectedTrack.path).then(function () {
-                    console.log('[AudioTab] Path copied: ' + selectedTrack.path);
+    function onPlayerInput(e) {
+        if (e.target.classList.contains('au-scrub')) {
+            if (audio && isFinite(audio.duration)) {
+                audio.currentTime = (Number(e.target.value) / 1000) * audio.duration;
+                updateTime(true);
+                drawWave();
+            }
+        } else if (e.target.classList.contains('au-vol-range')) {
+            prefs.volume = Number(e.target.value) / 100;
+            if (audio) audio.volume = prefs.volume;
+            var n = els.player.querySelector('.au-vol-n');
+            if (n) n.textContent = Math.round(prefs.volume * 100) + '%';
+            savePrefs();
+        }
+    }
+
+    function updateTransport() {
+        var b = els.player && els.player.querySelector('.au-play');
+        if (!b) return;
+        var playing = audio && !audio.paused;
+        b.innerHTML = playing
+            ? '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg><span>Pause</span>'
+            : L.icon('play', 18) + '<span>Play</span>';
+        b.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    }
+
+    function updateTime(fromScrub) {
+        if (!els.player) return;
+        var cur = els.player.querySelector('.au-cur');
+        var dur = els.player.querySelector('.au-dur');
+        var scrub = els.player.querySelector('.au-scrub');
+        if (!cur || !audio) return;
+        var d = isFinite(audio.duration) ? audio.duration : null;
+        cur.textContent = fmtDur(audio.currentTime || 0);
+        if (d) dur.textContent = fmtDur(d);
+        if (scrub && !fromScrub) scrub.value = d ? Math.round((audio.currentTime / d) * 1000) : 0;
+    }
+
+    function startRaf() {
+        if (rafId || !visible) return;
+        var loop = function () {
+            rafId = requestAnimationFrame(loop);
+            updateTime();
+            drawWave();
+        };
+        rafId = requestAnimationFrame(loop);
+    }
+    function stopRaf() {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = null;
+    }
+
+    /* ---- Waveform ---- */
+    function ensurePeaks(f) {
+        if (peaksCache[f.id] || decoding[f.id]) return;
+        if (f.size > MAX_DECODE_BYTES) { peaksCache[f.id] = 'big'; updateWaveNote(); return; }
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) { peaksCache[f.id] = 'error'; updateWaveNote(); return; }
+        decoding[f.id] = true;
+        updateWaveNote();
+        fetch('/api/audio/file?id=' + encodeURIComponent(f.id))
+            .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+            .then(function (buf) {
+                if (!audioCtx) audioCtx = new Ctx();
+                return new Promise(function (resolve, reject) {
+                    var p = audioCtx.decodeAudioData(buf, resolve, reject);
+                    if (p && p.then) p.then(resolve, reject);
                 });
+            })
+            .then(function (decoded) { peaksCache[f.id] = computePeaks(decoded); })
+            .catch(function () { peaksCache[f.id] = 'error'; })
+            .then(function () {
+                delete decoding[f.id];
+                if (f.id === selectedId) { updateWaveNote(); drawWave(); }
+            });
+    }
+
+    function computePeaks(buffer) {
+        var n = PEAK_BUCKETS;
+        var peaks = new Float32Array(n);
+        var chans = [];
+        for (var c = 0; c < Math.min(buffer.numberOfChannels, 2); c++) chans.push(buffer.getChannelData(c));
+        var len = buffer.length;
+        var per = Math.max(1, Math.floor(len / n));
+        var stride = Math.max(1, Math.floor(per / 64));   // sample within bucket for speed
+        var max = 0;
+        for (var i = 0; i < n; i++) {
+            var start = i * per, end = Math.min(len, start + per), m = 0;
+            for (var ch = 0; ch < chans.length; ch++) {
+                var d = chans[ch];
+                for (var j = start; j < end; j += stride) {
+                    var v = d[j] < 0 ? -d[j] : d[j];
+                    if (v > m) m = v;
+                }
             }
-        } else if (action === 'usage') {
-            console.log('[AudioTab] Inspect usage: ' + selectedTrack.id + ' — used in: ' + selectedTrack.usedIn.join(', '));
+            peaks[i] = m;
+            if (m > max) max = m;
+        }
+        if (max > 0) for (var k = 0; k < n; k++) peaks[k] /= max;
+        return peaks;
+    }
+
+    function updateWaveNote() {
+        var note = els.player && els.player.querySelector('.au-wave-note');
+        if (!note) return;
+        var p = peaksCache[selectedId];
+        var text = '';
+        if (decoding[selectedId]) text = 'Reading waveform…';
+        else if (p === 'big') text = 'Large file — waveform skipped';
+        else if (p === 'error') text = 'Waveform unavailable for this file';
+        note.textContent = text;
+        note.hidden = !text;
+    }
+
+    function drawWave() {
+        if (!visible || !els.player) return;
+        var canvas = els.player.querySelector('.au-wave-canvas');
+        if (!canvas) return;
+        var dpr = window.devicePixelRatio || 1;
+        var w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return;
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+            canvas.width = Math.round(w * dpr);
+            canvas.height = Math.round(h * dpr);
+        }
+        var g = canvas.getContext('2d');
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, w, h);
+
+        var t = L.theme.token;
+        var cPlayed = t('--accent') || 'blue';
+        var cRest = t('--line-strong') || 'gray';
+        var cHead = t('--text') || 'black';
+        var cHover = t('--faint') || 'gray';
+
+        var progress = 0;
+        if (audio && isFinite(audio.duration) && audio.duration > 0) progress = audio.currentTime / audio.duration;
+        var px = progress * w;
+        var mid = h / 2;
+        var peaks = peaksCache[selectedId];
+
+        if (peaks && typeof peaks !== 'string') {
+            var barW = 3, gap = 1.5;
+            var count = Math.max(1, Math.floor(w / (barW + gap)));
+            for (var i = 0; i < count; i++) {
+                var pi = Math.floor((i / count) * peaks.length);
+                var amp = Math.max(0.02, peaks[pi]);
+                var bh = Math.max(2, amp * (h - 8));
+                var x = i * (barW + gap);
+                g.fillStyle = x + barW / 2 <= px ? cPlayed : cRest;
+                roundRect(g, x, mid - bh / 2, barW, bh, 1.5);
+            }
+        } else {
+            // Plain progress bar when no waveform is available (yet)
+            g.fillStyle = cRest;
+            roundRect(g, 0, mid - 3, w, 6, 3);
+            g.fillStyle = cPlayed;
+            roundRect(g, 0, mid - 3, Math.max(0, px), 6, 3);
+        }
+        if (hoverX !== null) {
+            g.fillStyle = cHover;
+            g.fillRect(Math.round(hoverX * w), 0, 1, h);
+        }
+        if (selectedId) {
+            g.fillStyle = cHead;
+            g.fillRect(Math.max(0, Math.min(w - 2, Math.round(px) - 1)), 0, 2, h);
         }
     }
 
-    function getFilteredAudio() {
-        var results = [];
-        var q = searchQuery.toLowerCase();
+    function roundRect(g, x, y, w, h, r) {
+        if (w <= 0 || h <= 0) return;
+        r = Math.min(r, w / 2, h / 2);
+        g.beginPath();
+        g.moveTo(x + r, y);
+        g.arcTo(x + w, y, x + w, y + h, r);
+        g.arcTo(x + w, y + h, x, y + h, r);
+        g.arcTo(x, y + h, x, y, r);
+        g.arcTo(x, y, x + w, y, r);
+        g.closePath();
+        g.fill();
+    }
 
-        for (var i = 0; i < MOCK_AUDIO.length; i++) {
-            var a = MOCK_AUDIO[i];
-
-            /* Category filter */
-            if (categoryFilter !== 'All' && a.category !== categoryFilter) continue;
-
-            /* Format filter */
-            if (formatFilter !== 'All' && a.format !== formatFilter) continue;
-
-            /* Search query */
-            if (q) {
-                var haystack = (a.name + ' ' + a.category + ' ' + a.tags.join(' ')).toLowerCase();
-                if (haystack.indexOf(q) === -1) continue;
+    /* ============================================================
+       DETAIL PANE
+       ============================================================ */
+    function renderDetail() {
+        if (!els.detail) return;
+        var f = byId(selectedId);
+        if (!f) {
+            if (loadState === 'ready') {
+                var counts = {};
+                files.forEach(function (x) { counts[x.category] = (counts[x.category] || 0) + 1; });
+                var total = files.reduce(function (s, x) { return s + (x.size || 0); }, 0);
+                var games = {};
+                files.forEach(function (x) { if (x.game) games[x.game] = 1; });
+                els.detail.innerHTML =
+                    '<dl class="au-dl">' +
+                        row('Files', String(files.length)) +
+                        row('Total size', L.fmt.bytes(total)) +
+                        row('Games with audio', String(Object.keys(games).length)) +
+                        Object.keys(CAT_LABEL).filter(function (c) { return counts[c]; }).map(function (c) { return row(CAT_LABEL[c], String(counts[c])); }).join('') +
+                        row('Scanned', scannedAt ? L.fmt.relTime(scannedAt) : '—') +
+                    '</dl>' +
+                    '<p class="au-detail-hint">Select a file to see where it lives and which games use it.</p>';
+            } else {
+                els.detail.innerHTML = '<div class="l-skeleton" style="height:18px;margin-bottom:10px"></div><div class="l-skeleton" style="height:18px;width:70%"></div>';
             }
-
-            results.push(a);
+            return;
         }
+        var chips = (f.usedIn || []).map(function (g) {
+            return '<button type="button" class="l-chip" data-game="' + esc(g) + '" title="Open in Games">' + L.icon('gamepad', 14) + esc(gameName(g)) + '</button>';
+        }).join('');
+        els.detail.innerHTML =
+            '<div class="au-detail-name">' + esc(f.name) + '</div>' +
+            '<div class="au-path" title="' + esc(f.path) + '">' + esc(f.path) + '</div>' +
+            '<dl class="au-dl">' +
+                row('Format', f.format.toUpperCase()) +
+                row('Size', L.fmt.bytes(f.size)) +
+                row('Duration', fmtDur(f.duration)) +
+                row('Category', CAT_LABEL[f.category]) +
+                row('Source', f.root === 'shared' ? 'Shared assets' : 'Game folder') +
+                row('Modified', L.fmt.dateTime(f.mtime)) +
+            '</dl>' +
+            '<div class="l-label au-sec">Used in</div>' +
+            '<div class="au-chips">' + (chips || '<span class="au-muted">Not used by any game yet</span>') + '</div>' +
+            '<div class="au-actions">' +
+                '<button type="button" class="l-btn" data-detail="reveal">' + L.icon('folder', 16) + 'Reveal in Explorer</button>' +
+                '<button type="button" class="l-btn ghost" data-detail="copy">' + L.icon('code', 16) + 'Copy path</button>' +
+            '</div>';
+    }
 
-        return results;
+    function row(label, value) {
+        return '<div class="au-dl-row"><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>';
+    }
+
+    function onDetailClick(e) {
+        var g = e.target.closest('[data-game]');
+        if (g) {
+            var id = g.getAttribute('data-game');
+            L.tabs.show('games');
+            location.hash = 'games/' + id;
+            return;
+        }
+        var b = e.target.closest('[data-detail]');
+        if (!b) return;
+        var f = byId(selectedId);
+        if (!f) return;
+        if (b.getAttribute('data-detail') === 'reveal') {
+            L.busy(b, L.api('/api/audio/reveal', { method: 'POST', body: { id: f.id }, errorPrefix: 'Reveal' }).catch(function () {}));
+        } else {
+            copyText(f.path).then(function () { L.toast('Path copied', 'ok'); }, function () { L.toast('Could not copy path', 'bad'); });
+        }
+    }
+
+    function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+        return new Promise(function (resolve, reject) {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            var ok = false;
+            try { ok = document.execCommand('copy'); } catch (err) {}
+            document.body.removeChild(ta);
+            if (ok) resolve(); else reject(new Error('copy failed'));
+        });
     }
 
     /* ============================================================
-       HELPERS
+       INPUT: keyboard + gamepad
        ============================================================ */
-
-    /** Generate a deterministic pseudo-random waveform height for bar index. */
-    function getWaveformHeight(index, total) {
-        /* Simple seeded hash to get varied but repeatable heights */
-        var seed = (selectedTrack ? selectedTrack.id.length * 7 : 42) + index * 13;
-        var val = Math.abs(Math.sin(seed * 9.1 + index * 3.7) * 100);
-        /* Taper at edges */
-        var edge = Math.min(index, total - 1 - index);
-        var taper = Math.min(edge / 5, 1);
-        var h = val * taper;
-        return Math.max(4, Math.min(98, Math.round(h)));
+    function onKey(e) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        var k = e.key;
+        if (k === ' ' || k === 'Spacebar') {
+            if (e.target && e.target.closest && e.target.closest('button')) return; // let buttons handle Space
+            e.preventDefault(); togglePlay();
+        } else if (k === 'ArrowDown') { e.preventDefault(); step(1); }
+        else if (k === 'ArrowUp') { e.preventDefault(); step(-1); }
+        else if (k === 'ArrowRight' || k === 'ArrowLeft') {
+            if (e.target && e.target.type === 'range') return;
+            e.preventDefault();
+            var d = audio && isFinite(audio.duration) ? audio.duration : 0;
+            var amt = d && d < 20 ? 1 : 5;
+            seekBy(k === 'ArrowRight' ? amt : -amt);
+        } else if (k === 'Enter' && selectedId) { e.preventDefault(); select(selectedId, { play: true }); }
     }
 
-    function getCategoryColor(cat) {
-        if (cat === 'Music') return COLORS.music;
-        if (cat === 'SFX') return COLORS.sfx;
-        if (cat === 'Ambient') return COLORS.ambient;
-        if (cat === 'UI') return COLORS.ui;
-        return COLORS.dim;
+    function onPad(e) {
+        if (!e.detail || e.detail.tab !== 'audio') return;
+        var b = e.detail.button;
+        if (b === 'A') togglePlay();
+        else if (b === 'down') step(1);
+        else if (b === 'up') step(-1);
+        else if (b === 'right') seekBy(5);
+        else if (b === 'left') seekBy(-5);
+        else if (b === 'X') stop();
     }
 
-    function hexToRgba(hex, alpha) {
-        var r = parseInt(hex.slice(1, 3), 16);
-        var g = parseInt(hex.slice(3, 5), 16);
-        var b = parseInt(hex.slice(5, 7), 16);
-        return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
-    }
-
-    function detailRow(label, value) {
-        return '<div class="audio-detail-row"><span class="audio-detail-label">' + escapeHtml(label) + '</span><span class="audio-detail-value">' + escapeHtml(String(value)) + '</span></div>';
-    }
-
-    function formatTimestamp(iso) {
-        if (!iso) return '\u2014';
-        var d = new Date(iso);
-        var y = d.getFullYear();
-        var m = pad2(d.getMonth() + 1);
-        var day = pad2(d.getDate());
-        var h = pad2(d.getHours());
-        var min = pad2(d.getMinutes());
-        return y + '-' + m + '-' + day + ' ' + h + ':' + min;
-    }
-
-    function pad2(n) {
-        return n < 10 ? '0' + n : '' + n;
-    }
-
-    function escapeHtml(str) {
-        return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-    }
-
-    function escapeAttr(str) {
-        return escapeHtml(str);
-    }
+    function onResize() { if (visible) drawWave(); }
 
     /* ============================================================
-       PUBLIC API
+       LIFECYCLE
        ============================================================ */
-    return {
-        init: init
-    };
+    function init(container) {
+        if (root) return;
+        loadPrefs();
+        buildSkeleton(container || document.getElementById('mode-audio'));
+        unbindKeys = L.hotkeys.bind('audio', onKey);
+        document.addEventListener('lumina:pad', onPad);
+        window.addEventListener('resize', onResize);
+        L.theme.onChange(function () { drawWave(); });
+        renderPlayer();
+        renderDetail();
+        loadGameNames();
+        load(false);
+    }
 
+    function onShow() {
+        visible = true;
+        if (loadState === 'error') load(false);
+        drawWave();
+        if (audio && !audio.paused) startRaf();
+    }
+
+    function onHide() {
+        visible = false;
+        if (audio && !audio.paused) audio.pause();
+        stopRaf();
+    }
+
+    return { init: init, onShow: onShow, onHide: onHide };
 })();

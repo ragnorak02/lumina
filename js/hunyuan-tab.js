@@ -1,95 +1,307 @@
 /* ============================================================
-   hunyuan-tab.js — Hunyuan 3D Asset Browser Tab for LUMINA
-   Features:
-     - Folder tree browser (lazy-loaded from /api/browse)
-     - Persistent tree state (expand/collapse preserved across clicks)
-     - Quick-access shortcuts (Dev, Prod, Game Shortcuts)
-     - Navigation roots (Project, Development)
-     - 3D model preview (Three.js GLTFLoader)
-     - Asset approval workflow (staging → shared_assets)
-     - Model generation controls
+   hunyuan-tab.js — Hunyuan 3D asset browser for LUMINA
+
+   Layout (all inside one root element, .hy-app, so the Pipeline
+   tab can borrow it for its "Generated" view):
+     toolbar card  location · collections · filter · queue · overflow menu
+     tree card     lazy folder tree (/api/browse), resizable
+     center card   three.js viewer (r137) or thumbnail grid
+     detail pane   .l-card sections: info, view options, games,
+                   concept art, related files, actions
+
+   Data: /api/browse, /api/browse-file, /api/models/*, /api/assets/*,
+         /api/pipeline/generate*, /api/open-path
    ============================================================ */
 
 var HunyuanTab = (function () {
     'use strict';
 
+    var L = window.Lumina;
+    var esc = L.esc;
+
     /* ---- Constants ---- */
-    var STYLE_ID = 'hunyuan-tab-styles';
-    var ROOT_ID = 'mode-hunyuan';
-
-    var DEV_PATH = 'assets/models/hunyuan/dev';
-    var PROD_PATH = 'assets/models/hunyuan/prod';
-    var COMFYUI_OUTPUT_PATH = 'output';
-    var CHARACTER_SHEET_PATH = 'Character Sheet';
-    var CONCEPTS_UNAPPROVED_PATH = 'pipeline/concepts/unapproved';
-    var CONCEPTS_APPROVED_PATH = 'pipeline/concepts/approved';
-
-    var NAV_ROOTS = {
-        'project':     { label: 'Project Root',  serverRoot: 'project' },
-        'development': { label: 'Development',   serverRoot: 'development' },
-        'comfyui':     { label: 'ComfyUI',       serverRoot: 'comfyui' }
+    var PATHS = {
+        hunyuan: 'assets/models/hunyuan',
+        dev: 'assets/models/hunyuan/dev',
+        prod: 'assets/models/hunyuan/prod',
+        output: 'output',
+        charSheet: 'Character Sheet',
+        unapproved: 'pipeline/concepts/unapproved',
+        approved: 'pipeline/concepts/approved',
+        shared: 'shared_assets'
     };
+    var ROOTS = {
+        project: 'Lumina project',
+        development: 'Development',
+        comfyui: 'ComfyUI-Hunyuan'
+    };
+    var ROOT_SHORT = { project: 'Lumina', development: 'Dev', comfyui: 'ComfyUI' };
+    var LOCATIONS = [
+        { id: 'root:project', group: 'Roots', label: 'Lumina project', root: 'project', path: '' },
+        { id: 'root:development', group: 'Roots', label: 'Development folder', root: 'development', path: '' },
+        { id: 'root:comfyui', group: 'Roots', label: 'ComfyUI-Hunyuan', root: 'comfyui', path: '' },
+        { id: 'hunyuan', group: 'Models', label: 'Hunyuan models', root: 'project', path: PATHS.hunyuan },
+        { id: 'dev', group: 'Models', label: 'Models — dev', root: 'project', path: PATHS.dev },
+        { id: 'prod', group: 'Models', label: 'Models — prod', root: 'project', path: PATHS.prod },
+        { id: 'output', group: 'Models', label: 'ComfyUI output (newest GLB)', root: 'comfyui', path: PATHS.output, filter: '.glb', sort: 'date' },
+        { id: 'shared', group: 'Models', label: 'Shared assets', root: 'project', path: PATHS.shared },
+        { id: 'charsheet', group: 'Concept art', label: 'Character art', root: 'development', path: PATHS.charSheet },
+        { id: 'unapproved', group: 'Concept art', label: 'Concepts — unapproved', root: 'project', path: PATHS.unapproved },
+        { id: 'approved', group: 'Concept art', label: 'Concepts — approved (ready for 3D)', root: 'project', path: PATHS.approved }
+    ];
+    var TYPE_FILTERS = [
+        ['all', 'All types'], ['models', 'All models'], ['images', 'All images'],
+        ['.glb', 'GLB'], ['.gltf', 'GLTF'], ['.obj', 'OBJ'], ['.fbx', 'FBX'], ['.blend', 'Blend'],
+        ['.png', 'PNG'], ['.jpg', 'JPG'], ['.mtl', 'MTL']
+    ];
+    var MODEL_EXTS = ['.glb', '.gltf', '.fbx', '.obj', '.blend'];
+    var IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'];
+    var PREVIEWABLE_EXTS = ['.glb', '.gltf'];
+    var UNTEXTURED_VARIANT_RE = /_0000\d+_?$/;
+    var LS_WIDTH = 'lumina-hy-tree-width';
+    var LS_PREFS = 'lumina-hy-prefs';
+    var DEFAULT_FACE_PRESETS = { npc: 20000, player: 85000 };
+
+    function isModel(ext) { return MODEL_EXTS.indexOf(ext) !== -1; }
+    function isImage(ext) { return IMAGE_EXTS.indexOf(ext) !== -1; }
+    function isPreviewable(ext) { return PREVIEWABLE_EXTS.indexOf(ext) !== -1; }
+    function baseName(name) { return String(name || '').replace(/\.[^.]+$/, ''); }
+    function isUntexturedVariant(name) { return UNTEXTURED_VARIANT_RE.test(baseName(name)); }
+    function parentOf(p) { var i = p.lastIndexOf('/'); return i === -1 ? '' : p.slice(0, i); }
 
     /* ---- State ---- */
-    var rootEl = null;
-    var selectedFilePath = null;
-    var selectedEntry = null;
-    var treeCache = {};
-    var expandedDirs = {};
+    var root = null;               // .hy-app
+    var els = {};
+    var navRoot = 'project';
+    var treeCache = {};            // dir -> [entry]   (entries carry .root)
+    var dirErrors = {};
+    var expanded = {};
     var loadingDirs = {};
-    var treeSearchQuery = '';
-    var currentNavRoot = 'project';
+    var selected = null;           // entry { name, type, path, ext, size, mtime, root }
+    var multi = {};                // path -> entry
+    var lastClicked = null;
+    var search = '';
+    var sortMode = 'name';
+    var favOnly = false;
+    var typeFilter = 'all';
+    var viewMode = 'viewer';       // viewer | grid
+    var gridDir = PATHS.hunyuan;
+    var treeCollapsed = false;
     var gamesList = [];
-    var recentPaths = [];          // future: pinnable favorites
-    var selectedPaths = {};        // multi-select: { path: entry } map
-    var lastClickedPath = null;    // for shift-click range select
-    var skeletonBuilt = false;
-    var treeSortMode = 'name';     // 'name' or 'date'
-    var showFavoritesOnly = false;  // filter to starred models only
-    var treeTypeFilter = 'all';    // 'all', '.glb', '.obj', '.fbx', '.jpg', '.png', etc.
+    var modelFlags = {};
+    var conceptTags = {};
+    var collection = null;         // { type: 'game'|'highlights'|'untagged', id, label }
+    var collectionItems = [];
+    var collectionCounts = {};
+    var collectionLoading = false;
+    var savedNavRoot = null;
+    var compareTray = [];
+    var visible = false;
+    var hostTab = 'hunyuan';
+    var queue = { running: 0, pending: 0, offline: false, checked: false };
+    var stopQueuePoll = null;
+    var facePresets = null;
 
-    /* ---- Camera memory (saved views per model path) ---- */
-    var cameraMemory = {};         // { modelUrl: { pos: {x,y,z}, target: {x,y,z} } }
+    /* ---- three.js state ---- */
+    var three = {
+        T: null, scene: null, camera: null, renderer: null, controls: null, grid: null,
+        model: null, url: null, texturedUrl: null, untexturedUrl: null, activeUrl: null,
+        stats: null, raf: null, ro: null, token: 0, entryKey: null
+    };
+    var cameraMemory = {};
+    var viewOpts = { showTextures: true, wireframe: false, showGrid: true, autoRotate: false, matcap: false };
 
-    /* ---- Model flags (polish / starred / games) — stored on disk in pipeline/model-flags.json ---- */
-    var modelFlags = {};           // { "root:path": { polish, starred, games: [gameId] } }
-    var conceptTags = {};          // { lowercase concept name: { games, starred } } — models inherit these
-    function flagKey(path) { return currentNavRoot + ':' + path; }
-    function getFlags(path) { return modelFlags[flagKey(path)] || {}; }
-    function getConceptTagsFor(fileName) {
-        var base = String(fileName || '').replace(/\.[^.]+$/, '').toLowerCase();
-        return conceptTags[base] || conceptTags[base.replace(/_\d+$/, '')] || null;
+    /* ============================================================
+       HELPERS
+       ============================================================ */
+    function rootOf(entry) { return (entry && entry.root) || navRoot; }
+    function keyOf(entry) { return rootOf(entry) + ':' + entry.path; }
+    function flagsOf(entry) { return modelFlags[keyOf(entry)] || {}; }
+    function fileUrl(path, rootKey) {
+        rootKey = rootKey || navRoot;
+        if (rootKey === 'project') return '/' + path.split('/').map(encodeURIComponent).join('/');
+        return '/api/browse-file?root=' + encodeURIComponent(rootKey) + '&path=' + encodeURIComponent(path);
     }
+    function entryUrl(entry) { return fileUrl(entry.path, rootOf(entry)); }
+    function fmtDateShort(iso) {
+        if (!iso) return '';
+        var d = new Date(iso), now = new Date();
+        if (d.toDateString() === now.toDateString()) return L.fmt.time(d);
+        if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+        return d.toLocaleDateString([], { month: 'short', year: '2-digit' });
+    }
+    function fmtNum(n) { return n === null || n === undefined ? '—' : Math.round(n).toLocaleString(); }
+    function conceptTagsFor(fileName) {
+        var b = baseName(fileName).toLowerCase();
+        return conceptTags[b] || conceptTags[b.replace(/_\d+$/, '')] || null;
+    }
+    function gameLabel(id) {
+        for (var i = 0; i < gamesList.length; i++) if (gamesList[i].id === id) return gamesList[i].name;
+        return id;
+    }
+    function fileIcon(entry, size) {
+        size = size || 16;
+        if (entry.type === 'dir') return L.icon('folder', size);
+        if (isModel(entry.ext)) return L.icon('cube', size);
+        if (isImage(entry.ext)) return L.icon('camera', size);
+        return L.icon('code', size);
+    }
+    function kindClass(entry) {
+        if (entry.type === 'dir') return 'is-dir';
+        if (isModel(entry.ext)) return 'is-model';
+        if (isImage(entry.ext)) return 'is-image';
+        return 'is-file';
+    }
+    function isDeletable(entry) {
+        var p = entry && entry.path;
+        return !!p && (p.indexOf('assets/') === 0 || p.indexOf('output/') === 0);
+    }
+    function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+        return new Promise(function (resolve, reject) {
+            var ta = document.createElement('textarea');
+            ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select();
+            var ok = false;
+            try { ok = document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(ta);
+            if (ok) resolve(); else reject(new Error('copy failed'));
+        });
+    }
+    function loadPrefs() {
+        try {
+            var p = JSON.parse(localStorage.getItem(LS_PREFS) || '{}');
+            if (p.viewMode === 'grid' || p.viewMode === 'viewer') viewMode = p.viewMode;
+            if (typeof p.treeCollapsed === 'boolean') treeCollapsed = p.treeCollapsed;
+            if (p.viewOpts) for (var k in viewOpts) if (typeof p.viewOpts[k] === 'boolean') viewOpts[k] = p.viewOpts[k];
+        } catch (e) {}
+    }
+    function savePrefs() {
+        try { localStorage.setItem(LS_PREFS, JSON.stringify({ viewMode: viewMode, treeCollapsed: treeCollapsed, viewOpts: viewOpts })); } catch (e) {}
+    }
+    function q(sel) { return root.querySelector(sel); }
+
+    /* Entries visible under the current filters (files only; dirs always pass) */
+    function passesFilters(e) {
+        if (e.type === 'dir') return true;
+        if (isUntexturedVariant(e.name)) return false;
+        if (search && e.name.toLowerCase().indexOf(search.toLowerCase()) === -1) return false;
+        if (typeFilter === 'models' && !isModel(e.ext)) return false;
+        if (typeFilter === 'images' && !isImage(e.ext)) return false;
+        if (typeFilter.charAt(0) === '.' && e.ext !== typeFilter && !(typeFilter === '.jpg' && e.ext === '.jpeg')) return false;
+        if (favOnly && !flagsOf(e).starred) return false;
+        return true;
+    }
+    function sortEntries(entries) {
+        return entries.slice().sort(function (a, b) {
+            if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
+            if (sortMode === 'date' && (a.mtime || '') !== (b.mtime || '')) return (a.mtime || '') > (b.mtime || '') ? -1 : 1;
+            return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+        });
+    }
+    function countModels(entries) {
+        var n = 0;
+        (entries || []).forEach(function (e) { if (e.type === 'file' && isModel(e.ext) && !isUntexturedVariant(e.name)) n++; });
+        return n;
+    }
+    function previewPathFor(entry) {
+        // Hunyuan writes <model>.glb.png next to each model
+        if (rootOf(entry) !== navRoot) return null;
+        var sibs = treeCache[parentOf(entry.path)];
+        if (!sibs) return null;
+        var want = entry.name + '.png';
+        for (var i = 0; i < sibs.length; i++) if (sibs[i].name === want) return sibs[i].path;
+        return null;
+    }
+    function isModelPreview(entry, sibs) {
+        if (entry.type !== 'file' || !/\.png$/i.test(entry.name)) return false;
+        var modelName = entry.name.slice(0, -4);
+        if (!isModel(String(modelName.match(/\.[^.]+$/) || '').toLowerCase())) return false;
+        return (sibs || []).some(function (s) { return s.name === modelName; });
+    }
+    function findEntry(path) {
+        var sibs = treeCache[parentOf(path)] || [];
+        for (var i = 0; i < sibs.length; i++) if (sibs[i].path === path) return sibs[i];
+        var parts = path.split('/');
+        return { name: parts[parts.length - 1] || ROOTS[navRoot], type: 'dir', path: path, ext: null, size: null, mtime: null, root: navRoot };
+    }
+    function untexturedVariantOf(entry) {
+        if (!entry || entry.type !== 'file' || !isModel(entry.ext) || rootOf(entry) !== navRoot) return null;
+        var sibs = treeCache[parentOf(entry.path)] || [];
+        var b = baseName(entry.name);
+        for (var i = 0; i < sibs.length; i++) {
+            var s = sibs[i];
+            if (s.type !== 'file' || !isModel(s.ext)) continue;
+            var sb = baseName(s.name);
+            if (UNTEXTURED_VARIANT_RE.test(sb) && sb.replace(UNTEXTURED_VARIANT_RE, '') === b) return s.path;
+        }
+        return null;
+    }
+    function relatedFiles(entry) {
+        if (!entry || entry.type !== 'file' || rootOf(entry) !== navRoot) return [];
+        var sibs = treeCache[parentOf(entry.path)] || [];
+        var b = baseName(entry.name);
+        return sibs.filter(function (s) {
+            if (s.path === entry.path || s.type === 'dir' || isUntexturedVariant(s.name)) return false;
+            var sb = baseName(s.name);
+            return sb === b || sb.indexOf(b + '_') === 0 || sb.indexOf(b + '.') === 0 || s.name === entry.name + '.png';
+        });
+    }
+
+    /* ---- Generation eligibility (POST /api/pipeline/generate needs an image in pipeline/concepts/approved) ---- */
+    var GEN_HINT = 'Generation uses approved concept art — pick an image in pipeline/concepts/approved.';
+    function isApprovedConcept(entry) {
+        return !!entry && rootOf(entry) === 'project' && entry.type === 'file' && isImage(entry.ext) &&
+            parentOf(entry.path) === PATHS.approved && !/\.glb\.png$/i.test(entry.name);
+    }
+    function approvedImagesIn(dirEntry) {
+        if (!dirEntry || dirEntry.type !== 'dir' || rootOf(dirEntry) !== 'project' || dirEntry.path !== PATHS.approved) return [];
+        return (treeCache[dirEntry.path] || []).filter(isApprovedConcept);
+    }
+
+    /* ============================================================
+       API
+       ============================================================ */
+    function loadDirectory(dir) {
+        if (treeCache[dir] !== undefined) return Promise.resolve(treeCache[dir]);
+        if (loadingDirs[dir]) return loadingDirs[dir];
+        var rootKey = navRoot;
+        var p = L.api('/api/browse?dir=' + encodeURIComponent(dir) + '&root=' + encodeURIComponent(rootKey), { silent: true })
+            .then(function (d) {
+                if (rootKey !== navRoot) return [];
+                treeCache[dir] = (d.entries || []).map(function (e) { e.root = rootKey; return e; });
+                delete dirErrors[dir];
+                return treeCache[dir];
+            })
+            .catch(function (err) {
+                if (rootKey !== navRoot) return [];
+                treeCache[dir] = [];
+                dirErrors[dir] = err.message;
+                return [];
+            })
+            .then(function (r) { delete loadingDirs[dir]; return r; });
+        loadingDirs[dir] = p;
+        return p;
+    }
+
     function fetchFlags() {
-        return fetch('/api/models/flags').then(function(r) { return r.json(); }).then(function(data) {
-            modelFlags = data.models || {};
-            conceptTags = data.conceptTags || {};
-            return data;
+        return L.api('/api/models/flags', { silent: true }).then(function (d) {
+            modelFlags = d.models || {};
+            conceptTags = d.conceptTags || {};
         });
     }
     function loadModelFlags() {
-        return fetchFlags().then(function() {
-            return migrateLegacyFlags();
-        }).catch(function() {});
+        return fetchFlags().then(migrateLegacyFlags).catch(function () {});
     }
-    /* One-time import of flags that used to live in this window's localStorage (Electron and browser each have their own) */
+    /* One-time import of flags that used to live in this window's localStorage */
     function migrateLegacyFlags() {
-        var raw = null;
-        try { raw = localStorage.getItem('hy-model-flags'); } catch(e) {}
-        var legacy = {};
-        try { legacy = JSON.parse(raw || '{}'); } catch(e) {}
-        if (!Object.keys(legacy).length) return;
-        return fetch('/api/models/flags/migrate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ legacy: legacy })
-        }).then(function(r) { return r.json(); }).then(function(res) {
+        var raw = null, legacy = {};
+        try { raw = localStorage.getItem('hy-model-flags'); legacy = JSON.parse(raw || '{}'); } catch (e) {}
+        if (!legacy || !Object.keys(legacy).length) return;
+        return L.api('/api/models/flags/migrate', { method: 'POST', body: { legacy: legacy }, silent: true }).then(function (res) {
             if (!res.ok) return;
-            try {
-                localStorage.setItem('hy-model-flags-migrated', raw);
-                localStorage.removeItem('hy-model-flags');
-            } catch(e) {}
-            if (res.imported) showToast('Moved ' + res.imported + ' starred/flagged model(s) to disk', 'success');
+            try { localStorage.setItem('hy-model-flags-migrated', raw); localStorage.removeItem('hy-model-flags'); } catch (e) {}
+            if (res.imported) L.toast('Moved ' + res.imported + ' starred/flagged model(s) to disk', 'ok');
             return fetchFlags();
         });
     }
@@ -98,2836 +310,1753 @@ var HunyuanTab = (function () {
         if (typeof changes.starred === 'boolean') entry.starred = changes.starred;
         if (typeof changes.polish === 'boolean') entry.polish = changes.polish;
         var games = entry.games || [];
-        (changes.addGames || []).forEach(function(g) { if (games.indexOf(g) === -1) games.push(g); });
-        if (changes.removeGames) games = games.filter(function(g) { return changes.removeGames.indexOf(g) === -1; });
+        (changes.addGames || []).forEach(function (g) { if (games.indexOf(g) === -1) games.push(g); });
+        if (changes.removeGames) games = games.filter(function (g) { return changes.removeGames.indexOf(g) === -1; });
         entry.games = games;
         if (!entry.starred && !entry.polish && !entry.games.length) delete modelFlags[key];
         else modelFlags[key] = entry;
     }
-    /* Optimistic local update, then persist; refreshes collection views/counts afterwards */
+    /* Optimistic local update, then persist. Never re-renders the toolbar's inputs. */
     function updateFlags(keys, changes) {
-        keys.forEach(function(k) { applyFlagChanges(k, changes); });
+        keys.forEach(function (k) { applyFlagChanges(k, changes); });
+        refreshTree(); updateDetail(); if (viewMode === 'grid') renderGrid();
         var body = { keys: keys };
         for (var c in changes) body[c] = changes[c];
-        return fetch('/api/models/flags', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-        }).then(function(r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.json();
-        }).then(function(data) {
-            for (var k in data.models) {
-                if (Object.keys(data.models[k]).length) modelFlags[k] = data.models[k];
-                else delete modelFlags[k];
+        return L.api('/api/models/flags', { method: 'PUT', body: body, errorPrefix: 'Could not save flags' }).then(function (d) {
+            for (var k in d.models) {
+                if (Object.keys(d.models[k]).length) modelFlags[k] = d.models[k]; else delete modelFlags[k];
             }
             loadCollectionCounts();
             if (collection) refreshCollection();
-        }).catch(function(err) {
-            showToast('Could not save flags: ' + err.message, 'error');
-        });
+        }).catch(function () {});
     }
-    function toggleFlag(path, flag) {
-        return toggleFlagKey(flagKey(path), flag);
-    }
-    function toggleFlagKey(key, flag) {
-        var changes = {};
-        changes[flag] = !(modelFlags[key] && modelFlags[key][flag]);
-        return updateFlags([key], changes);
-    }
-    function getFlagIndicator(key) {
-        var f = modelFlags[key];
-        if (!f) return '';
-        var out = '';
-        if (f.polish) out += '<span class="hy-flag-polish" title="Needs Polish">+</span>';
-        if (f.starred) out += '<span class="hy-flag-starred" title="Starred">\u2605</span>';
-        return out;
-    }
-    function gameLabel(id) {
-        for (var i = 0; i < gamesList.length; i++) {
-            if (gamesList[i].id === id) return (gamesList[i].icon || '\uD83C\uDFAE') + ' ' + gamesList[i].name;
-        }
-        return id;
-    }
-    function renderGameSelect(id, placeholder, exclude) {
-        var html = '<select class="hy-game-select" id="' + id + '"><option value="">' + escapeHtml(placeholder) + '</option>';
-        var sorted = gamesList.slice().sort(function(a, b) { return a.name.localeCompare(b.name); });
-        for (var i = 0; i < sorted.length; i++) {
-            if (exclude && exclude.indexOf(sorted[i].id) !== -1) continue;
-            html += '<option value="' + escapeHtml(sorted[i].id) + '">' + escapeHtml(sorted[i].name) + '</option>';
-        }
-        return html + '</select>';
+    function toggleFlag(key, flag) {
+        var ch = {};
+        ch[flag] = !(modelFlags[key] && modelFlags[key][flag]);
+        return updateFlags([key], ch);
     }
 
-    /* ---- Collections: one game's models (or highlights) across every model folder ---- */
-    var collection = null;         // null | { type: 'game'|'highlights'|'untagged', id, label }
-    var collectionItems = [];      // [{ key, root, path, name, ext, size, mtime, type, games, starred }]
-    var collectionCounts = {};     // { gameId: n, __starred: n, __untagged: n }
-    var collectionLoading = false;
-    var savedNavRoot = null;       // folder-view root to restore when leaving a collection
+    function loadGames() {
+        return L.store.games().then(function (list) {
+            gamesList = (Array.isArray(list) ? list : []).slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+            updateToolbar();
+            updateDetail();
+        }).catch(function () { gamesList = []; });
+    }
 
+    /* ============================================================
+       COLLECTIONS (one game's models / highlights across every folder)
+       ============================================================ */
     function loadCollectionCounts() {
-        return fetch('/api/models/collection').then(function(r) { return r.json(); }).then(function(d) {
+        return L.api('/api/models/collection', { silent: true }).then(function (d) {
             collectionCounts = d.counts || {};
             updateToolbar();
-        }).catch(function() {});
+        }).catch(function () {});
     }
     function openCollection(type, id, label) {
-        if (!collection) savedNavRoot = currentNavRoot;
-        selectedPaths = {};
-        updateMultiBar();
+        if (!collection) savedNavRoot = navRoot;
+        multi = {};
         collection = { type: type, id: id, label: label };
         collectionItems = [];
         collectionLoading = true;
-        selectedEntry = null;
-        selectedFilePath = null;
-        updateToolbar();
-        updateTree();
-        updateViewer();
-        updateDetail();
+        selected = null;
+        afterNav();
         return refreshCollection();
     }
     function refreshCollection() {
         if (!collection) return Promise.resolve();
-        var q = collection.type === 'highlights' ? 'starred=1'
+        var qs = collection.type === 'highlights' ? 'starred=1'
             : 'game=' + encodeURIComponent(collection.type === 'untagged' ? '__untagged' : collection.id);
         var requested = collection;
-        return fetch('/api/models/collection?' + q).then(function(r) { return r.json(); }).then(function(d) {
+        return L.api('/api/models/collection?' + qs, { silent: true }).then(function (d) {
             if (collection !== requested) return;
-            collectionItems = d.items || [];
+            collectionItems = (d.items || []).map(function (it) { it.type = 'file'; return it; });
             collectionCounts = d.counts || collectionCounts;
             collectionLoading = false;
-            updateToolbar();
-            updateTree();
-        }).catch(function() {
+            updateToolbar(); refreshTree(); if (viewMode === 'grid') renderGrid();
+        }).catch(function (err) {
+            if (collection !== requested) return;
             collectionLoading = false;
-            updateTree();
+            collectionItems = [];
+            dirErrors.__collection = err.message;
+            refreshTree(); if (viewMode === 'grid') renderGrid();
         });
     }
     function exitCollection() {
         if (!collection) return;
         collection = null;
         collectionItems = [];
-        if (savedNavRoot) currentNavRoot = savedNavRoot;
+        if (savedNavRoot) navRoot = savedNavRoot;
         savedNavRoot = null;
-        selectedEntry = null;
-        selectedFilePath = null;
-        updateToolbar();
-        updateTree();
-        updateViewer();
-        updateDetail();
+        selected = null;
+        afterNav();
     }
-    function onCollectionItemClick(key) {
-        var item = null;
-        for (var i = 0; i < collectionItems.length; i++) {
-            if (collectionItems[i].key === key) { item = collectionItems[i]; break; }
-        }
-        if (!item) return;
-        // File URLs, reveal, approve etc. resolve against the item's own root
-        currentNavRoot = item.root;
-        selectedFilePath = item.path;
-        selectedEntry = item;
-        updateTree();
-        updateViewer();
-        updateDetail();
-    }
-    function renderCollectionNodes() {
-        if (collectionLoading) return '<div class="hy-tree-loading" style="padding-left:16px">Gathering models\u2026</div>';
-        var query = treeSearchQuery.toLowerCase();
-        var items = collectionItems.filter(function(it) {
-            if (query && it.name.toLowerCase().indexOf(query) === -1) return false;
-            if (treeTypeFilter !== 'all' && it.ext !== treeTypeFilter) return false;
-            return true;
+    function filteredCollection() {
+        return collectionItems.filter(passesFilters).sort(function (a, b) {
+            if (sortMode === 'date' && (a.mtime || '') !== (b.mtime || '')) return (a.mtime || '') > (b.mtime || '') ? -1 : 1;
+            return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
         });
-        items.sort(function(a, b) {
-            if (treeSortMode === 'date' && (a.mtime || '') !== (b.mtime || '')) return (a.mtime || '') > (b.mtime || '') ? -1 : 1;
-            return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-        });
-        if (!items.length) {
-            var msg = collection.type === 'highlights'
-                ? 'No starred models yet.<br>Star a model (\u2605) in any folder or game and it shows up here.'
-                : collection.type === 'untagged'
-                    ? 'Every model is tagged to a game.'
-                    : 'No models tagged for ' + escapeHtml(collection.label) + ' yet.<br>Tag a model in the detail panel (Games),<br>or Ctrl-click several in a folder and tag them together.';
-            return '<div class="hy-collection-empty">' + msg + '</div>';
-        }
-        var html = '';
-        var rootLabels = { comfyui: 'ComfyUI', project: 'Lumina', development: 'Dev' };
-        for (var i = 0; i < items.length; i++) {
-            var it = items[i];
-            var isSel = selectedEntry && selectedEntry.key === it.key;
-            var own = modelFlags[it.key] || {};
-            html += '<div class="hy-tree-node model-file' + (isSel ? ' selected' : '') + '" data-ckey="' + escapeHtml(it.key) + '" title="' + escapeHtml(it.key) + '" style="padding-left:16px">';
-            html += '<span class="hy-tree-icon">' + getFileIcon(it) + '</span>';
-            html += '<span class="hy-tree-name">' + escapeHtml(it.name) + '</span>';
-            html += '<span class="hy-tree-src">' + escapeHtml(rootLabels[it.root] || it.root) + '</span>';
-            html += '<span class="hy-tree-star' + (own.starred ? ' active' : '') + '" data-star-key="' + escapeHtml(it.key) + '" title="Toggle favorite">\u2605</span>';
-            html += getFlagIndicator(it.key);
-            html += '<span class="hy-tree-meta">';
-            if (it.size != null) html += '<span class="hy-tree-size">' + formatSize(it.size) + '</span>';
-            if (it.mtime) html += '<span class="hy-tree-date">' + formatDateShort(it.mtime) + '</span>';
-            html += '</span></div>';
-        }
-        return html;
-    }
-
-    /* ---- Compare tray ---- */
-    var compareTray = [];          // array of { path, name, entry } for shift+click compare
-
-    /* ---- DOM element references (stable across updates) ---- */
-    var toolbarEl = null;
-    var treeHeaderEl = null;
-    var treeScrollEl = null;
-    var viewerEl = null;
-    var detailEl = null;
-
-    /* ---- File type sets ---- */
-    var MODEL_EXTS = ['.glb', '.gltf', '.fbx', '.obj', '.blend'];
-    var IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'];
-    var PREVIEWABLE_EXTS = ['.glb', '.gltf'];
-
-    function isModel(ext) { return MODEL_EXTS.indexOf(ext) !== -1; }
-    function isImage(ext) { return IMAGE_EXTS.indexOf(ext) !== -1; }
-    function isPreviewable(ext) { return PREVIEWABLE_EXTS.indexOf(ext) !== -1; }
-
-    /* Detect untextured variant files (e.g. goblinMale1_00001.glb or amaro_00001_.glb) */
-    var UNTEXTURED_VARIANT_RE = /_0000\d+_?$/;
-    function isUntexturedVariant(fileName) {
-        var base = fileName.replace(/\.[^.]+$/, '');
-        return UNTEXTURED_VARIANT_RE.test(base);
-    }
-
-    /* Given a textured model entry, find its untextured variant path */
-    function getUntexturedVariantPath(entry) {
-        if (!entry || entry.type !== 'file' || !isModel(entry.ext)) return null;
-        var parts = entry.path.split('/');
-        var dirPath = parts.length > 1 ? parts.slice(0, -1).join('/') : '';
-        var siblings = treeCache[dirPath] || [];
-        var baseName = entry.name.replace(/\.[^.]+$/, '');
-        for (var i = 0; i < siblings.length; i++) {
-            var s = siblings[i];
-            if (s.type !== 'file' || !isModel(s.ext)) continue;
-            var sibBase = s.name.replace(/\.[^.]+$/, '');
-            if (UNTEXTURED_VARIANT_RE.test(sibBase) && sibBase.replace(/_0000\d+_?$/, '') === baseName) {
-                return s.path;
-            }
-        }
-        return null;
-    }
-
-    /* Build a URL to serve a file, accounting for non-project browse roots */
-    function buildFileUrl(filePath) {
-        if (currentNavRoot === 'project') {
-            return '/' + filePath;
-        }
-        return '/api/browse-file?root=' + encodeURIComponent(currentNavRoot) + '&path=' + encodeURIComponent(filePath);
-    }
-
-    /* ---- Three.js viewer state ---- */
-    var threeScene = null;
-    var threeCamera = null;
-    var threeRenderer = null;
-    var threeControls = null;
-    var threeAnimId = null;
-    var currentModelUrl = null;
-    var loadedModel = null;
-    var modelStats = null;         // { triangles, vertices, meshes } computed after load
-
-    /* ---- View options ---- */
-    var viewOpts = {
-        showTextures: true,
-        wireframe: false,
-        showGrid: true,
-        autoRotate: false,
-        matcap: false
-    };
-    var gridHelper = null;
-    var texturedModelUrl = null;      // URL of the textured (primary) GLB
-    var untexturedVariantUrl = null;   // URL of the untextured variant GLB (if exists)
-    var activeModelUrl = null;         // which one is currently loaded
-
-    /* ============================================================
-       STYLES
-       ============================================================ */
-    function injectStyles() {
-        if (document.getElementById(STYLE_ID)) return;
-        var s = document.createElement('style');
-        s.id = STYLE_ID;
-        s.textContent = [
-            /* Root */
-            '#hunyuan-browser { display: flex; flex-direction: column; height: 100%; font-family: "Segoe UI", system-ui, sans-serif; color: #e0dcd0; background: #12101e; }',
-
-            /* Toolbar */
-            '.hy-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: rgba(255,255,255,0.02); border-bottom: 1px solid rgba(255,255,255,0.06); flex-shrink: 0; flex-wrap: wrap; }',
-            '.hy-toolbar-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: #d4af37; margin-right: 8px; }',
-            '.hy-toolbar-btn { display: flex; align-items: center; gap: 5px; padding: 5px 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 4px; color: #e0dcd0; font-size: 11px; cursor: pointer; transition: all 0.15s; font-family: inherit; }',
-            '.hy-toolbar-btn:hover { background: rgba(212,175,55,0.1); border-color: rgba(212,175,55,0.3); color: #f0c850; }',
-            '.hy-toolbar-btn.primary { background: rgba(212,175,55,0.12); border-color: rgba(212,175,55,0.3); color: #f0c850; }',
-            '.hy-toolbar-btn.primary:hover { background: rgba(212,175,55,0.2); border-color: #d4af37; }',
-            '.hy-toolbar-sep { width: 1px; height: 20px; background: rgba(255,255,255,0.06); margin: 0 4px; }',
-            '.hy-toolbar-spacer { flex: 1; }',
-            '.hy-toolbar-search { padding: 5px 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 4px; color: #e0dcd0; font-size: 12px; width: 180px; outline: none; font-family: inherit; }',
-            '.hy-toolbar-search:focus { border-color: #d4af37; }',
-            '.hy-toolbar-search::placeholder { color: #4a4540; }',
-
-            /* Shortcut buttons */
-            '.hy-shortcut { display: flex; align-items: center; gap: 5px; padding: 5px 10px; background: rgba(0,212,255,0.06); border: 1px solid rgba(0,212,255,0.18); border-radius: 4px; color: #00d4ff; font-size: 11px; cursor: pointer; transition: all 0.15s; font-family: inherit; font-weight: 600; }',
-            '.hy-shortcut:hover { background: rgba(0,212,255,0.14); border-color: rgba(0,212,255,0.4); }',
-            '.hy-shortcut.active { background: rgba(0,212,255,0.18); border-color: #00d4ff; box-shadow: 0 0 8px rgba(0,212,255,0.15); }',
-
-            /* Dropdown */
-            '.hy-dropdown { position: relative; display: inline-block; }',
-            '.hy-dropdown-btn { display: flex; align-items: center; gap: 5px; padding: 5px 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 4px; color: #e0dcd0; font-size: 11px; cursor: pointer; transition: all 0.15s; font-family: inherit; white-space: nowrap; }',
-            '.hy-dropdown-btn:hover { background: rgba(212,175,55,0.1); border-color: rgba(212,175,55,0.3); color: #f0c850; }',
-            '.hy-dropdown-menu { display: none; position: absolute; top: calc(100% + 4px); left: 0; min-width: 220px; max-height: 360px; overflow-y: auto; background: #1a1830; border: 1px solid rgba(212,175,55,0.2); border-radius: 6px; box-shadow: 0 8px 32px rgba(0,0,0,0.6); z-index: 200; }',
-            '.hy-dropdown-menu.open { display: block; }',
-            '.hy-dropdown-menu::-webkit-scrollbar { width: 6px; }',
-            '.hy-dropdown-menu::-webkit-scrollbar-track { background: transparent; }',
-            '.hy-dropdown-menu::-webkit-scrollbar-thumb { background: rgba(212,175,55,0.2); border-radius: 3px; }',
-            '.hy-dropdown-item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; transition: background 0.12s; font-size: 12px; color: #e0dcd0; }',
-            '.hy-dropdown-item:hover { background: rgba(212,175,55,0.1); }',
-            '.hy-dropdown-item.active { color: #f0c850; }',
-            '.hy-dropdown-item-icon { width: 20px; text-align: center; font-size: 14px; flex-shrink: 0; }',
-            '.hy-dropdown-item-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-            '.hy-dropdown-item-hint { font-size: 10px; color: #4a4540; margin-left: auto; padding-left: 8px; }',
-            '.hy-dropdown-divider { border-top: 1px solid rgba(255,255,255,0.06); margin: 4px 0; }',
-
-            /* 3-pane body */
-            '.hy-panes { display: flex; flex: 1; min-height: 0; overflow: hidden; }',
-
-            /* Left pane — folder tree */
-            '.hy-tree-pane { width: 280px; min-width: 200px; border-right: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; flex-shrink: 0; transition: width 0.15s, min-width 0.15s, padding 0.15s, border 0.15s; }',
-            '.hy-tree-pane.collapsed { width: 0px !important; min-width: 0px !important; overflow: hidden; border-right: none; }',
-            /* Resizer handle between tree pane and viewer */
-            '.hy-resizer { width: 5px; cursor: col-resize; background: transparent; flex-shrink: 0; position: relative; z-index: 10; }',
-            '.hy-resizer:hover, .hy-resizer.dragging { background: rgba(212,175,55,0.3); }',
-            '.hy-resizer::after { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1px; height: 40px; background: rgba(255,255,255,0.1); border-radius: 1px; }',
-            '.hy-resizer:hover::after, .hy-resizer.dragging::after { background: rgba(212,175,55,0.5); }',
-            '.hy-tree-header { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: rgba(255,255,255,0.015); border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 10px; text-transform: uppercase; letter-spacing: 0.6px; color: #6a6450; font-weight: 600; flex-shrink: 0; position: relative; cursor: pointer; transition: color 0.15s; }',
-            '.hy-tree-header:hover { color: #d4af37; }',
-            '.hy-tree-header-arrow { font-size: 8px; margin-left: 4px; }',
-            '.hy-tree-sort { display: flex; gap: 2px; margin-left: auto; }',
-            '.hy-tree-sort-btn { padding: 2px 6px; font-size: 9px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; border: 1px solid rgba(255,255,255,0.08); border-radius: 3px; background: transparent; color: #6a6450; cursor: pointer; transition: all 0.15s; font-family: inherit; }',
-            '.hy-tree-sort-btn:hover { color: #d4af37; border-color: rgba(212,175,55,0.3); }',
-            '.hy-tree-sort-btn.active { color: #f0c850; background: rgba(212,175,55,0.12); border-color: rgba(212,175,55,0.3); }',
-            /* Type filter bar */
-            '.hy-filter-bar { display: flex; flex-wrap: wrap; gap: 3px; padding: 5px 8px; background: rgba(255,255,255,0.01); border-bottom: 1px solid rgba(255,255,255,0.04); flex-shrink: 0; }',
-            '.hy-filter-pill { padding: 2px 7px; font-size: 9px; font-weight: 600; letter-spacing: 0.3px; text-transform: uppercase; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; background: transparent; color: #6a6450; cursor: pointer; transition: all 0.15s; font-family: inherit; white-space: nowrap; }',
-            '.hy-filter-pill:hover { color: #d4af37; border-color: rgba(212,175,55,0.3); }',
-            '.hy-filter-pill.active { color: #f0c850; background: rgba(212,175,55,0.12); border-color: rgba(212,175,55,0.3); }',
-
-            /* Related files in detail panel */
-            '.hy-related-item { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px; cursor: pointer; transition: background 0.12s; font-size: 11px; }',
-            '.hy-related-item:hover { background: rgba(255,255,255,0.04); }',
-            '.hy-related-item-icon { font-size: 13px; flex-shrink: 0; width: 16px; text-align: center; }',
-            '.hy-related-item-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e0dcd0; }',
-            '.hy-related-item-size { font-size: 10px; color: #4a4540; flex-shrink: 0; }',
-            '.hy-related-item-img { width: 100%; border-radius: 4px; margin-top: 4px; border: 1px solid rgba(255,255,255,0.06); cursor: pointer; }',
-
-            '.hy-tree-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; }',
-            '.hy-tree-scroll::-webkit-scrollbar { width: 6px; }',
-            '.hy-tree-scroll::-webkit-scrollbar-track { background: transparent; }',
-            '.hy-tree-scroll::-webkit-scrollbar-thumb { background: rgba(212,175,55,0.2); border-radius: 3px; }',
-
-            /* Tree nodes */
-            '.hy-tree-node { display: flex; align-items: center; gap: 4px; padding: 3px 8px; cursor: pointer; transition: background 0.12s; white-space: nowrap; font-size: 12px; user-select: none; min-height: 26px; }',
-            '.hy-tree-node:hover { background: rgba(255,255,255,0.04); }',
-            '.hy-tree-node.selected { background: rgba(212,175,55,0.14); }',
-            '.hy-tree-node.multi-selected { background: rgba(0,212,255,0.12); outline: 1px solid rgba(0,212,255,0.25); outline-offset: -1px; }',
-            '.hy-tree-node.multi-selected.selected { background: rgba(212,175,55,0.18); outline-color: rgba(212,175,55,0.4); }',
-
-            /* Multi-select action bar */
-            '.hy-multibar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: rgba(0,212,255,0.06); border-top: 1px solid rgba(0,212,255,0.15); flex-shrink: 0; }',
-            '.hy-multibar-count { font-size: 11px; color: #00d4ff; font-weight: 600; }',
-            '.hy-multibar-btn { display: flex; align-items: center; gap: 4px; padding: 4px 10px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid; transition: all 0.15s; font-family: inherit; }',
-            '.hy-multibar-btn.delete { background: rgba(239,68,68,0.08); border-color: rgba(239,68,68,0.3); color: #ef4444; }',
-            '.hy-multibar-btn.delete:hover { background: rgba(239,68,68,0.18); border-color: #ef4444; }',
-            '.hy-multibar-btn.clear { background: rgba(255,255,255,0.03); border-color: rgba(255,255,255,0.08); color: #6a6450; }',
-            '.hy-multibar-btn.clear:hover { background: rgba(255,255,255,0.06); color: #e0dcd0; }',
-
-            /* Delete confirmation overlay */
-            '.hy-confirm-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 9999; }',
-            '.hy-confirm-box { background: #1e1c32; border: 1px solid rgba(239,68,68,0.3); border-radius: 8px; padding: 20px 24px; max-width: 420px; width: 90%; box-shadow: 0 12px 48px rgba(0,0,0,0.8); }',
-            '.hy-confirm-title { font-size: 15px; font-weight: 700; color: #ef4444; margin-bottom: 8px; }',
-            '.hy-confirm-msg { font-size: 12px; color: #e0dcd0; margin-bottom: 6px; line-height: 1.5; }',
-            '.hy-confirm-list { max-height: 150px; overflow-y: auto; background: rgba(0,0,0,0.3); border-radius: 4px; padding: 6px 8px; margin-bottom: 12px; font-size: 11px; font-family: "Cascadia Code", "Consolas", monospace; color: #6a6450; }',
-            '.hy-confirm-list div { padding: 2px 0; }',
-            '.hy-confirm-actions { display: flex; gap: 8px; justify-content: flex-end; }',
-            '.hy-confirm-btn { padding: 6px 16px; border-radius: 4px; font-size: 12px; cursor: pointer; border: 1px solid; font-family: inherit; transition: all 0.15s; }',
-            '.hy-confirm-btn.cancel { background: rgba(255,255,255,0.03); border-color: rgba(255,255,255,0.1); color: #e0dcd0; }',
-            '.hy-confirm-btn.cancel:hover { background: rgba(255,255,255,0.08); }',
-            '.hy-confirm-btn.danger { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.5); color: #ef4444; font-weight: 600; }',
-            '.hy-confirm-btn.danger:hover { background: rgba(239,68,68,0.3); border-color: #ef4444; }',
-            '.hy-tree-node.model-file { color: #00d4ff; }',
-            '.hy-tree-node.image-file { color: #a78bfa; }',
-            '.hy-tree-arrow { width: 16px; font-size: 10px; color: #6a6450; text-align: center; flex-shrink: 0; transition: color 0.12s; }',
-            '.hy-tree-node:hover .hy-tree-arrow { color: #d4af37; }',
-            '.hy-tree-icon { font-size: 14px; flex-shrink: 0; width: 18px; text-align: center; }',
-            '.hy-tree-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }',
-            '.hy-tree-meta { display: flex; gap: 6px; margin-left: auto; padding-left: 8px; flex-shrink: 0; align-items: center; }',
-            '.hy-tree-size { font-size: 10px; color: #e0dcd0; flex-shrink: 0; font-family: "Comic Sans MS", "Comic Sans", cursive; }',
-            '.hy-tree-date { font-size: 9px; color: #e0dcd0; flex-shrink: 0; min-width: 38px; text-align: right; font-family: "Comic Sans MS", "Comic Sans", cursive; }',
-            '.hy-tree-badge { font-size: 9px; padding: 1px 5px; border-radius: 3px; background: rgba(0,212,255,0.12); color: #00d4ff; margin-left: 4px; flex-shrink: 0; font-weight: 600; }',
-            '.hy-tree-loading { padding: 6px 8px; font-size: 11px; color: #4a4540; font-style: italic; }',
-
-            /* Nav flash animation */
-            '@keyframes hyNavFlash { 0%, 30% { background: rgba(0,212,255,0.2); } 100% { background: transparent; } }',
-            '.hy-nav-flash { animation: hyNavFlash 1.5s ease-out; }',
-
-            /* Center pane — viewer */
-            '.hy-viewer { flex: 1; display: flex; flex-direction: column; background: #2a2a3a; position: relative; min-width: 0; }',
-            '.hy-viewer-surface { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; }',
-            '.hy-viewer-empty { text-align: center; color: #a0a0a0; user-select: none; }',
-            '.hy-viewer-empty-icon { font-size: 64px; margin-bottom: 12px; opacity: 0.4; }',
-            '.hy-viewer-empty-text { font-size: 14px; }',
-            '.hy-viewer-empty-sub { font-size: 12px; color: #808080; margin-top: 6px; }',
-            '.hy-viewer-loading { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #d4af37; user-select: none; z-index: 5; background: #2a2a3a; }',
-            '.hy-viewer-loading-text { font-size: 14px; color: #e0dcd0; }',
-            '.hy-viewer-loading-sub { font-size: 12px; color: #6a6450; margin-top: 4px; }',
-            '.hy-viewer-controls { padding: 6px 14px; text-align: center; font-size: 11px; color: #909090; border-top: 1px solid rgba(255,255,255,0.06); flex-shrink: 0; }',
-            /* Image preview */
-            '.hy-viewer-image { max-width: 90%; max-height: 90%; object-fit: contain; border-radius: 4px; box-shadow: 0 4px 24px rgba(0,0,0,0.5); }',
-
-            /* Right pane — detail */
-            '.hy-detail { width: 280px; min-width: 220px; border-left: 1px solid rgba(255,255,255,0.06); overflow-y: auto; flex-shrink: 0; }',
-            '.hy-detail::-webkit-scrollbar { width: 6px; }',
-            '.hy-detail::-webkit-scrollbar-track { background: transparent; }',
-            '.hy-detail::-webkit-scrollbar-thumb { background: rgba(212,175,55,0.2); border-radius: 3px; }',
-            '.hy-detail-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: #4a4540; font-size: 13px; text-align: center; padding: 20px; }',
-            '.hy-detail-content { padding: 14px; transition: background-color 0.4s ease, border-color 0.4s ease; border-left: 3px solid transparent; }',
-            '.hy-detail-content.starred { background: linear-gradient(135deg, rgba(212,175,55,0.08) 0%, rgba(212,175,55,0.02) 100%); border-left-color: #d4af37; animation: hy-star-glow 0.6s ease-out; }',
-            '@keyframes hy-star-glow { 0% { background-color: rgba(212,175,55,0.2); } 100% { background-color: transparent; } }',
-            '.hy-detail-title { font-size: 16px; font-weight: 700; color: #f0c850; margin: 0 0 4px 0; word-break: break-word; }',
-            '.hy-detail-subtitle { font-size: 11px; color: #6a6450; margin-bottom: 12px; }',
-
-            '.hy-detail-section { margin-bottom: 12px; }',
-            '.hy-detail-section-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.7px; color: #6a6450; margin-bottom: 5px; font-weight: 600; }',
-            '.hy-detail-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; font-size: 12px; }',
-            '.hy-detail-label { color: #6a6450; }',
-            '.hy-detail-value { color: #e0dcd0; text-align: right; max-width: 55%; word-break: break-word; font-family: "Cascadia Code", "Consolas", monospace; font-size: 11px; }',
-            '.hy-detail-path { font-size: 11px; color: #e0dcd0; word-break: break-all; font-family: "Cascadia Code", "Consolas", monospace; background: rgba(255,255,255,0.03); padding: 6px 8px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.04); }',
-
-            '.hy-detail-divider { border: none; border-top: 1px solid rgba(255,255,255,0.06); margin: 12px 0; }',
-
-            /* Concept art preview in detail panel */
-            '.hy-concept-art-wrapper { cursor: pointer; border-radius: 6px; overflow: hidden; border: 1px solid rgba(255,255,255,0.08); transition: border-color 0.15s; }',
-            '.hy-concept-art-wrapper:hover { border-color: rgba(212,175,55,0.4); }',
-            '.hy-concept-art-img { width: 100%; display: block; }',
-            '.hy-concept-art-none { font-size: 11px; color: #6a6450; padding: 12px; text-align: center; }',
-
-            /* Concept art comparison modal — side by side 2D + 3D */
-            '.hy-compare-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.9); z-index: 10000; display: flex; flex-direction: column; }',
-            '.hy-compare-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 20px; flex-shrink: 0; }',
-            '.hy-compare-title { color: #e0dcd0; font-size: 14px; font-weight: 600; }',
-            '.hy-compare-close { background: none; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #8a84a0; font-size: 14px; padding: 4px 14px; cursor: pointer; font-family: inherit; transition: all 0.15s; }',
-            '.hy-compare-close:hover { color: #e0dcd0; border-color: rgba(212,175,55,0.4); }',
-            '.hy-compare-body { flex: 1; display: flex; gap: 2px; min-height: 0; padding: 0 20px 20px; }',
-            '.hy-compare-panel { flex: 1; min-width: 0; border-radius: 8px; overflow: hidden; border: 1px solid rgba(255,255,255,0.08); position: relative; display: flex; align-items: center; justify-content: center; background: #12101f; }',
-            '.hy-compare-panel img { max-width: 100%; max-height: 100%; object-fit: contain; }',
-            '.hy-compare-panel canvas { width: 100% !important; height: 100% !important; display: block; }',
-            '.hy-compare-panel-label { position: absolute; top: 8px; left: 10px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #6a6450; background: rgba(0,0,0,0.5); padding: 3px 8px; border-radius: 4px; z-index: 1; }',
-            '.hy-compare-hint { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); font-size: 10px; color: #4a4540; white-space: nowrap; }',
-
-            /* Preview thumbnail in detail */
-            '.hy-detail-preview { width: 100%; border-radius: 4px; margin-bottom: 12px; border: 1px solid rgba(255,255,255,0.06); }',
-
-            /* View options toggles */
-            '.hy-view-opts { display: flex; flex-direction: column; gap: 2px; }',
-            '.hy-view-opt { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 4px; cursor: pointer; transition: background 0.12s; user-select: none; font-size: 12px; }',
-            '.hy-view-opt:hover { background: rgba(255,255,255,0.03); }',
-            '.hy-view-opt input[type="checkbox"] { appearance: none; -webkit-appearance: none; width: 14px; height: 14px; border: 1px solid rgba(255,255,255,0.15); border-radius: 3px; background: rgba(255,255,255,0.04); cursor: pointer; position: relative; flex-shrink: 0; transition: all 0.15s; }',
-            '.hy-view-opt input[type="checkbox"]:checked { background: rgba(212,175,55,0.3); border-color: #d4af37; }',
-            '.hy-view-opt input[type="checkbox"]:checked::after { content: ""; position: absolute; top: 1px; left: 4px; width: 4px; height: 7px; border: solid #f0c850; border-width: 0 2px 2px 0; transform: rotate(45deg); }',
-            '.hy-view-opt-label { color: #e0dcd0; flex: 1; }',
-            '.hy-view-opt-hint { font-size: 10px; color: #4a4540; }',
-
-            /* Action buttons */
-            '.hy-actions { display: flex; flex-direction: column; gap: 5px; }',
-            '.hy-action-btn { display: flex; align-items: center; gap: 7px; padding: 7px 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 4px; color: #e0dcd0; font-size: 12px; cursor: pointer; transition: all 0.15s; font-family: inherit; }',
-            '.hy-action-btn:hover { background: rgba(212,175,55,0.1); border-color: rgba(212,175,55,0.3); }',
-            '.hy-action-btn-icon { font-size: 14px; width: 18px; text-align: center; flex-shrink: 0; }',
-            '.hy-action-btn.approve-btn { border-color: rgba(34,197,94,0.3); color: #22c55e; }',
-            '.hy-action-btn.approve-btn:hover { background: rgba(34,197,94,0.15); border-color: #22c55e; }',
-            '.hy-action-btn.generate-btn { border-color: rgba(167,139,250,0.3); color: #a78bfa; }',
-            '.hy-action-btn.generate-btn:hover { background: rgba(167,139,250,0.15); border-color: #a78bfa; }',
-            '.hy-action-btn.delete-btn { border-color: rgba(239,68,68,0.3); color: #ef4444; }',
-            '.hy-action-btn.delete-btn:hover { background: rgba(239,68,68,0.15); border-color: #ef4444; }',
-
-            /* Flag buttons */
-            '.hy-flag-row { display: flex; gap: 6px; margin-bottom: 8px; }',
-            '.hy-flag-btn { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.1); background: transparent; color: #8a8570; cursor: pointer; font-size: 12px; font-family: inherit; transition: all 0.15s; }',
-            '.hy-flag-btn:hover { background: rgba(255,255,255,0.04); }',
-            '.hy-flag-btn.polish-btn .hy-flag-icon { color: #22c55e; font-size: 16px; font-weight: bold; }',
-            '.hy-flag-btn.starred-btn .hy-flag-icon { color: #d4af37; font-size: 15px; }',
-            '.hy-flag-btn.active { border-color: rgba(212,175,55,0.4); background: rgba(212,175,55,0.08); color: #e0dcd0; }',
-            '.hy-flag-btn.polish-btn.active { border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.08); }',
-            '.hy-flag-btn.starred-btn.active { border-color: rgba(212,175,55,0.4); background: rgba(212,175,55,0.1); }',
-
-            /* Flag indicators in tree */
-            '.hy-flag-polish { color: #22c55e; font-size: 13px; font-weight: bold; margin-left: 3px; flex-shrink: 0; }',
-            '.hy-flag-starred { color: #d4af37; font-size: 11px; margin-left: 2px; flex-shrink: 0; }',
-            '.hy-tree-star { font-size: 10px; color: rgba(255,255,255,0.1); cursor: pointer; margin-left: 2px; flex-shrink: 0; transition: color 0.15s; }',
-            '.hy-tree-star:hover { color: rgba(212,175,55,0.5); }',
-            '.hy-tree-star.active { color: #d4af37; }',
-            '.hy-action-btn.gold-btn { border-color: rgba(212,175,55,0.25); color: #f0c850; }',
-            '.hy-action-btn.gold-btn:hover { background: rgba(212,175,55,0.15); border-color: #d4af37; }',
-
-            /* Toast notifications */
-            '.hy-toast { position: fixed; bottom: 60px; right: 20px; padding: 10px 18px; border-radius: 6px; font-size: 13px; z-index: 9999; animation: hyToastIn 0.3s ease; pointer-events: none; }',
-            '.hy-toast.success { background: rgba(34,197,94,0.9); color: #fff; }',
-            '.hy-toast.error { background: rgba(239,68,68,0.9); color: #fff; }',
-            '.hy-toast.info { background: rgba(212,175,55,0.9); color: #0a0a12; }',
-            '@keyframes hyToastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }',
-
-            /* Compare tray */
-            '.hy-compare-tray { position: absolute; bottom: 28px; left: 0; right: 0; background: rgba(18,16,30,0.95); border-top: 1px solid rgba(212,175,55,0.2); z-index: 20; backdrop-filter: blur(8px); }',
-            '.hy-compare-header { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; border-bottom: 1px solid rgba(255,255,255,0.04); }',
-            '.hy-compare-label { font-size: 11px; font-weight: 600; color: #d4af37; letter-spacing: 0.5px; text-transform: uppercase; }',
-            '.hy-compare-clear { background: none; border: 1px solid rgba(255,255,255,0.08); border-radius: 3px; color: #6a6450; font-size: 10px; cursor: pointer; padding: 2px 8px; font-family: inherit; transition: all 0.15s; }',
-            '.hy-compare-clear:hover { color: #ef4444; border-color: rgba(239,68,68,0.3); }',
-            '.hy-compare-items { display: flex; gap: 8px; padding: 8px 12px; overflow-x: auto; }',
-            '.hy-compare-items::-webkit-scrollbar { height: 4px; }',
-            '.hy-compare-items::-webkit-scrollbar-thumb { background: rgba(212,175,55,0.2); border-radius: 2px; }',
-            '.hy-compare-item { position: relative; width: 80px; min-width: 80px; cursor: pointer; border-radius: 6px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); padding: 4px; transition: all 0.15s; text-align: center; }',
-            '.hy-compare-item:hover { border-color: rgba(212,175,55,0.3); background: rgba(212,175,55,0.06); }',
-            '.hy-compare-item.active { border-color: #d4af37; background: rgba(212,175,55,0.12); box-shadow: 0 0 10px rgba(212,175,55,0.15); }',
-            '.hy-compare-thumb { width: 100%; height: 56px; object-fit: contain; border-radius: 4px; display: block; }',
-            '.hy-compare-fallback { width: 100%; height: 56px; display: flex; align-items: center; justify-content: center; font-size: 24px; opacity: 0.3; }',
-            '.hy-compare-name { font-size: 9px; color: #a09880; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-            '.hy-compare-remove { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: rgba(0,0,0,0.6); border: none; color: #888; font-size: 9px; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.15s; padding: 0; line-height: 1; }',
-            '.hy-compare-item:hover .hy-compare-remove { opacity: 1; }',
-            '.hy-compare-remove:hover { color: #ef4444; background: rgba(0,0,0,0.8); }',
-
-            /* Collections / game tags */
-            '.hy-shortcut-gold { color: #d4af37; }',
-            '.hy-shortcut-gold.active { background: rgba(212,175,55,0.16); border-color: #d4af37; box-shadow: 0 0 8px rgba(212,175,55,0.15); }',
-            '.hy-shortcut-count { background: rgba(212,175,55,0.2); border-radius: 8px; padding: 0 5px; font-size: 9px; margin-left: 3px; }',
-            '.hy-dropdown-btn.active { border-color: #d4af37; color: #f0c850; }',
-            '.hy-dropdown-item.dim { color: #7a7468; }',
-            '.hy-collection-exit { margin-left: 4px; cursor: pointer; color: #8a8478; font-size: 11px; padding: 0 4px; border-radius: 3px; }',
-            '.hy-collection-exit:hover { color: #ef4444; background: rgba(239,68,68,0.1); }',
-            '.hy-collection-empty { padding: 24px 16px; font-size: 12px; color: #6a6450; line-height: 1.7; text-align: center; }',
-            '.hy-tree-src { font-size: 9px; color: #5a5448; border: 1px solid rgba(255,255,255,0.06); border-radius: 3px; padding: 0 4px; margin-left: 6px; flex-shrink: 0; }',
-            '.hy-game-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }',
-            '.hy-game-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 3px 8px; border-radius: 10px; background: rgba(212,175,55,0.12); border: 1px solid rgba(212,175,55,0.4); color: #f0c850; }',
-            '.hy-game-tag.inherited { background: transparent; border-style: dashed; color: #a09880; }',
-            '.hy-game-tag-x { cursor: pointer; color: #8a8478; font-size: 9px; }',
-            '.hy-game-tag-x:hover { color: #ef4444; }',
-            '.hy-game-tag-empty { font-size: 11px; color: #5a5448; }',
-            '.hy-game-select { width: 100%; margin-top: 4px; background: #1a1828; border: 1px solid rgba(255,255,255,0.1); border-radius: 5px; color: #c0bab0; font-size: 11px; padding: 5px 6px; font-family: inherit; cursor: pointer; }',
-            '.hy-game-select:hover, .hy-game-select:focus { border-color: #d4af37; outline: none; }',
-
-            /* Compare tray highlight in tree */
-            '.hy-tree-node.in-compare { border-left: 2px solid #d4af37; }',
-
-            ''
-        ].join('\n');
-        document.head.appendChild(s);
-    }
-
-    /* ============================================================
-       HELPERS
-       ============================================================ */
-    function escapeHtml(str) {
-        if (!str) return '';
-        var div = document.createElement('div');
-        div.appendChild(document.createTextNode(str));
-        return div.innerHTML;
-    }
-
-    function formatSize(bytes) {
-        if (bytes == null) return '';
-        if (bytes < 1024) return bytes + ' B';
-        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
-        return (bytes / 1048576).toFixed(1) + ' MB';
-    }
-
-    function formatNumber(n) {
-        if (n == null) return '—';
-        return Math.round(n).toLocaleString();
-    }
-
-    function formatDate(iso) {
-        if (!iso) return '\u2014';
-        var d = new Date(iso);
-        var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-        return months[d.getMonth()] + ' ' + d.getDate() + ' ' +
-            String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-    }
-
-    function formatDateShort(iso) {
-        if (!iso) return '';
-        var d = new Date(iso);
-        var now = new Date();
-        var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-        // If today, show time only
-        if (d.toDateString() === now.toDateString()) {
-            return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-        }
-        // If this year, show Mon DD
-        if (d.getFullYear() === now.getFullYear()) {
-            return months[d.getMonth()] + ' ' + d.getDate();
-        }
-        // Otherwise Mon DD YY
-        return months[d.getMonth()] + ' ' + d.getDate() + ' \'' + String(d.getFullYear()).slice(2);
-    }
-
-    function getFileIcon(entry) {
-        if (entry.type === 'dir') return '\uD83D\uDCC1';
-        var ext = entry.ext || '';
-        if (isModel(ext)) return '\uD83D\uDD37';
-        if (isImage(ext)) return '\uD83D\uDDBC\uFE0F';
-        if (ext === '.json') return '\uD83D\uDCCB';
-        if (ext === '.md') return '\uD83D\uDCDD';
-        if (ext === '.js') return '\uD83D\uDFE8';
-        return '\uD83D\uDCC4';
-    }
-
-    function showToast(message, type) {
-        var existing = document.querySelector('.hy-toast');
-        if (existing) existing.remove();
-        var toast = document.createElement('div');
-        toast.className = 'hy-toast ' + (type || 'info');
-        toast.textContent = message;
-        document.body.appendChild(toast);
-        setTimeout(function() { toast.remove(); }, 2500);
-    }
-
-    function closeAllDropdowns() {
-        if (!rootEl) return;
-        var menus = document.querySelectorAll('.hy-dropdown-menu.open');
-        for (var i = 0; i < menus.length; i++) {
-            menus[i].classList.remove('open');
-        }
-    }
-
-    function toggleDropdown(menuEl) {
-        if (!menuEl) return;
-        var wasOpen = menuEl.classList.contains('open');
-        closeAllDropdowns();
-        if (!wasOpen) {
-            menuEl.classList.add('open');
-        }
-    }
-
-    /* ============================================================
-       VIEW OPTIONS
-       ============================================================ */
-    function renderViewToggle(key, label, hint) {
-        var checked = viewOpts[key] ? ' checked' : '';
-        return '<label class="hy-view-opt">' +
-            '<input type="checkbox" data-viewopt="' + key + '"' + checked + '>' +
-            '<span class="hy-view-opt-label">' + escapeHtml(label) + '</span>' +
-            '<span class="hy-view-opt-hint">' + escapeHtml(hint) + '</span>' +
-            '</label>';
-    }
-
-    function applyViewOptions() {
-        if (!loadedModel || !threeScene) return;
-        var THREE = window.THREE;
-
-        /* If an untextured variant GLB exists, swap the actual model file
-           instead of just stripping materials — gives better results */
-        if (untexturedVariantUrl) {
-            var desiredUrl = viewOpts.showTextures ? texturedModelUrl : untexturedVariantUrl;
-            if (desiredUrl !== activeModelUrl) {
-                swapModel(desiredUrl);
-                return; // swapModel will re-call applyViewOptions after load
-            }
-        }
-
-        loadedModel.traverse(function(obj) {
-            if (!obj.isMesh) return;
-
-            if (obj.material) {
-                var mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-                for (var i = 0; i < mats.length; i++) {
-                    mats[i].wireframe = viewOpts.wireframe;
-                }
-            }
-
-            if (viewOpts.matcap) {
-                if (!obj.userData._origMaterial) {
-                    obj.userData._origMaterial = obj.material;
-                }
-                if (!obj.userData._clayMaterial) {
-                    obj.userData._clayMaterial = new THREE.MeshStandardMaterial({
-                        color: 0xb0a090,
-                        roughness: 0.7,
-                        metalness: 0.1,
-                        wireframe: viewOpts.wireframe
-                    });
-                }
-                obj.material = obj.userData._clayMaterial;
-                obj.material.wireframe = viewOpts.wireframe;
-            } else if (!viewOpts.showTextures && !untexturedVariantUrl) {
-                /* Fallback: strip textures from material if no variant file exists */
-                if (!obj.userData._origMaterial) {
-                    obj.userData._origMaterial = obj.material;
-                }
-                if (!obj.userData._untexturedMaterial) {
-                    var orig = obj.userData._origMaterial;
-                    var cloned = orig.clone();
-                    cloned.map = null;
-                    cloned.normalMap = null;
-                    cloned.roughnessMap = null;
-                    cloned.metalnessMap = null;
-                    cloned.aoMap = null;
-                    cloned.emissiveMap = null;
-                    cloned.needsUpdate = true;
-                    obj.userData._untexturedMaterial = cloned;
-                }
-                obj.material = obj.userData._untexturedMaterial;
-                obj.material.wireframe = viewOpts.wireframe;
-            } else {
-                if (obj.userData._origMaterial) {
-                    obj.material = obj.userData._origMaterial;
-                    obj.material.wireframe = viewOpts.wireframe;
-                }
-            }
-        });
-
-        if (gridHelper) {
-            gridHelper.visible = viewOpts.showGrid;
-        }
-
-        if (threeControls) {
-            threeControls.autoRotate = viewOpts.autoRotate;
-            threeControls.autoRotateSpeed = 2.0;
-        }
-    }
-
-    /* Swap the loaded model in-place (preserves camera, lights, grid) */
-    function swapModel(newUrl) {
-        if (!threeScene || typeof window.THREE === 'undefined') return;
-        var THREE = window.THREE;
-
-        // Remove old model
-        if (loadedModel) {
-            threeScene.remove(loadedModel);
-            loadedModel.traverse(function(obj) {
-                if (obj.isMesh) {
-                    if (obj.geometry) obj.geometry.dispose();
-                    if (obj.material) {
-                        var mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-                        mats.forEach(function(m) { m.dispose(); });
-                    }
-                }
-            });
-            loadedModel = null;
-        }
-
-        var loader = new THREE.GLTFLoader();
-        loader.load(newUrl, function(gltf) {
-            loadedModel = gltf.scene;
-            threeScene.add(loadedModel);
-
-            loadedModel.traverse(function(obj) {
-                if (obj.isMesh && obj.material) {
-                    obj.userData._origMaterial = obj.material;
-                }
-            });
-
-            // Fit camera to new model
-            var box = new THREE.Box3().setFromObject(loadedModel);
-            var center = box.getCenter(new THREE.Vector3());
-            var size = box.getSize(new THREE.Vector3());
-            var maxDim = Math.max(size.x, size.y, size.z);
-
-            var saved = cameraMemory[newUrl];
-            if (saved) {
-                threeCamera.position.set(saved.pos.x, saved.pos.y, saved.pos.z);
-                threeControls.target.set(saved.target.x, saved.target.y, saved.target.z);
-            } else {
-                var dist = maxDim * 3.0;
-                threeCamera.position.set(
-                    center.x + dist * 0.25,
-                    center.y + dist * 0.3,
-                    center.z + dist * 0.85
-                );
-                threeControls.target.copy(center);
-            }
-            threeControls.update();
-
-            activeModelUrl = newUrl;
-
-            // Recompute stats
-            var stats = { triangles: 0, vertices: 0, meshes: 0 };
-            loadedModel.traverse(function(obj) {
-                if (obj.isMesh && obj.geometry) {
-                    stats.meshes++;
-                    var geo = obj.geometry;
-                    if (geo.index) {
-                        stats.triangles += geo.index.count / 3;
-                    } else if (geo.attributes.position) {
-                        stats.triangles += geo.attributes.position.count / 3;
-                    }
-                    if (geo.attributes.position) {
-                        stats.vertices += geo.attributes.position.count;
-                    }
-                }
-            });
-            modelStats = stats;
-
-            // Apply remaining view options (wireframe, matcap, grid, etc.)
-            applyViewOptions();
-        }, undefined, function(err) {
-            console.error('[HunyuanTab] Variant model load error:', err);
-        });
-    }
-
-    /* ============================================================
-       API CALLS
-       ============================================================ */
-    function loadDirectory(dirPath) {
-        if (treeCache[dirPath] !== undefined) return Promise.resolve(treeCache[dirPath]);
-        if (loadingDirs[dirPath]) return Promise.resolve(null);
-
-        loadingDirs[dirPath] = true;
-        var rootConfig = NAV_ROOTS[currentNavRoot] || NAV_ROOTS['project'];
-        var serverRoot = rootConfig.serverRoot || 'project';
-
-        return fetch('/api/browse?dir=' + encodeURIComponent(dirPath) + '&root=' + encodeURIComponent(serverRoot))
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                treeCache[dirPath] = data.entries || [];
-                delete loadingDirs[dirPath];
-                return treeCache[dirPath];
-            })
-            .catch(function(err) {
-                console.error('[HunyuanTab] Browse error:', err);
-                delete loadingDirs[dirPath];
-                treeCache[dirPath] = [];
-                return [];
-            });
-    }
-
-    function loadGames() {
-        fetch('/api/games')
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                gamesList = Array.isArray(data) ? data : [];
-                updateToolbar();
-            })
-            .catch(function() {
-                gamesList = [];
-            });
-    }
-
-    function approveAsset(filePath) {
-        return fetch('/api/assets/approve', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sourcePath: filePath, targetDir: 'shared_assets/3d' })
-        })
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            if (data.status === 'approved') {
-                showToast('Approved: ' + data.destination, 'success');
-            } else {
-                showToast('Error: ' + (data.error || 'Unknown'), 'error');
-            }
-            return data;
-        })
-        .catch(function(err) {
-            showToast('Approve failed: ' + err.message, 'error');
-        });
-    }
-
-    function revealInExplorer(filePath) {
-        fetch('/api/open-path', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ path: filePath })
-        }).catch(function() {});
-    }
-
-    function rebuildIndex() {
-        showToast('Rebuilding 3D index...', 'info');
-        fetch('/api/assets/rebuild-3d-index', { method: 'POST' })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                showToast('Index rebuilt: ' + (data.assetCount || 0) + ' assets', 'success');
-            })
-            .catch(function(err) {
-                showToast('Rebuild failed: ' + err.message, 'error');
-            });
     }
 
     /* ============================================================
        NAVIGATION
        ============================================================ */
-    function navigateToPath(targetPath, navRoot) {
-        if (collection) exitCollection();
-        // Switch root if needed
-        if (navRoot && navRoot !== currentNavRoot) {
-            switchRoot(navRoot);
-        }
-
-        // Clear search filter
-        treeSearchQuery = '';
-        var searchEl = document.getElementById('hy-tree-search');
-        if (searchEl) searchEl.value = '';
-
-        // Build list of parent directories to expand
-        var parts = targetPath.split('/').filter(Boolean);
-        var chain = loadDirectory('');
-
-        for (var i = 0; i < parts.length; i++) {
-            (function(idx) {
-                var dirPath = parts.slice(0, idx + 1).join('/');
-                chain = chain.then(function() {
-                    expandedDirs[dirPath] = true;
-                    return loadDirectory(dirPath);
-                });
-            })(i);
-        }
-
-        chain.then(function() {
-            var entry = findEntryByPath(targetPath);
-            selectedFilePath = targetPath;
-            selectedEntry = entry;
-
-            // Track in recents
-            addRecent(targetPath);
-
-            updateTree();
-            updateViewer();
-            updateDetail();
-
-            // Scroll target into view with flash
-            setTimeout(function() {
-                scrollToPath(targetPath);
-            }, 60);
-        }).catch(function(err) {
-            console.error('[HunyuanTab] Navigate error:', err);
-            showToast('Could not navigate to: ' + targetPath, 'error');
-        });
-    }
-
     function switchRoot(newRoot) {
-        if (collection) exitCollection();
-        if (newRoot === currentNavRoot) return;
-        currentNavRoot = newRoot;
-        treeCache = {};
-        expandedDirs = {};
-        loadingDirs = {};
-        selectedFilePath = null;
-        selectedEntry = null;
+        if (collection) { collection = null; collectionItems = []; savedNavRoot = null; }
+        if (newRoot === navRoot) return Promise.resolve();
+        navRoot = newRoot;
+        treeCache = {}; expanded = {}; loadingDirs = {}; dirErrors = {};
+        selected = null; multi = {};
+        gridDir = '';
+        return loadDirectory('').then(afterNav);
+    }
 
-        // Load root and update
-        loadDirectory('').then(function() {
-            updateTreeHeader();
-            updateTree();
-            updateViewer();
-            updateDetail();
+    function navigateTo(path, rootKey, opts) {
+        opts = opts || {};
+        if (collection) { collection = null; collectionItems = []; savedNavRoot = null; }
+        var chain = rootKey && rootKey !== navRoot ? switchRoot(rootKey) : Promise.resolve();
+        if (opts.filter) typeFilter = opts.filter;
+        if (opts.sort) sortMode = opts.sort;
+        search = '';
+        if (els.filter) els.filter.value = '';
+        var parts = path.split('/').filter(Boolean);
+        chain = chain.then(function () { return loadDirectory(''); });
+        parts.forEach(function (_, i) {
+            var dir = parts.slice(0, i + 1).join('/');
+            chain = chain.then(function () { expanded[dir] = true; return loadDirectory(dir); });
         });
+        return chain.then(function () {
+            selected = path ? findEntry(path) : null;
+            gridDir = path;
+            afterNav();
+            setTimeout(function () { scrollToPath(path); }, 40);
+        }).catch(function () { L.toast('Could not open ' + path, 'bad'); });
     }
 
-    function scrollToPath(targetPath) {
-        if (!treeScrollEl) return;
-        var escaped = CSS.escape(targetPath);
-        var node = treeScrollEl.querySelector('[data-dir="' + escaped + '"], [data-file="' + escaped + '"]');
-        if (node) {
-            node.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            node.classList.add('hy-nav-flash');
-            setTimeout(function() { node.classList.remove('hy-nav-flash'); }, 1500);
-        }
-    }
-
-    function addRecent(pathStr) {
-        var idx = recentPaths.indexOf(pathStr);
-        if (idx !== -1) recentPaths.splice(idx, 1);
-        recentPaths.unshift(pathStr);
-        if (recentPaths.length > 10) recentPaths.length = 10;
-    }
-
-    /* ============================================================
-       TREE — Toggle / Select (refactored for targeted updates)
-       ============================================================ */
-    function onDirClick(dirPath) {
-        var entry = findEntryByPath(dirPath);
-
-        // Select the directory
-        selectedFilePath = dirPath;
-        selectedEntry = entry;
-
-        // Toggle expand/collapse
-        if (expandedDirs[dirPath]) {
-            delete expandedDirs[dirPath];
-        } else {
-            expandedDirs[dirPath] = true;
-            if (!treeCache[dirPath]) {
-                loadDirectory(dirPath).then(function() {
-                    updateTree();
-                });
-            }
-        }
-
-        updateTree();
-        updateViewer();
+    function afterNav() {
+        updateToolbar();
+        updateTreeHead();
+        refreshTree();
+        updateCenter();
         updateDetail();
+        updateMultiBar();
     }
 
-    function onFileClick(filePath) {
-        var entry = findEntryByPath(filePath);
-        selectedFilePath = filePath;
-        selectedEntry = entry;
+    function scrollToPath(path) {
+        if (!els.treeScroll || !path) return;
+        var node = els.treeScroll.querySelector('[data-path="' + CSS.escape(path) + '"]');
+        if (!node) return;
+        node.scrollIntoView({ block: 'center' });
+        node.classList.add('is-flash');
+        setTimeout(function () { node.classList.remove('is-flash'); }, 1200);
+    }
 
-        // Only update highlight + viewer + detail — NOT the tree
+    function selectEntry(entry) {
+        selected = entry;
+        if (entry && !collection) gridDir = entry.type === 'dir' ? entry.path : parentOf(entry.path);
         updateTreeHighlight();
-        updateViewer();
+        updateTreeHead();
+        updateToolbar();
+        updateCenter();
         updateDetail();
     }
 
-    function findEntryByPath(targetPath) {
-        // Walk the tree cache to find the entry
-        var parts = targetPath.split('/');
-        var dirPath = parts.length > 1 ? parts.slice(0, -1).join('/') : '';
-        var entries = treeCache[dirPath];
-        if (entries) {
-            for (var i = 0; i < entries.length; i++) {
-                if (entries[i].path === targetPath) return entries[i];
-            }
-        }
-        // Also check root
-        entries = treeCache[''];
-        if (entries) {
-            for (var j = 0; j < entries.length; j++) {
-                if (entries[j].path === targetPath) return entries[j];
-            }
-        }
-        // Synthetic entry for directories not yet loaded
-        return { name: parts[parts.length - 1] || targetPath, type: 'dir', path: targetPath, ext: null, size: null, mtime: null };
+    function toggleDir(path) {
+        if (expanded[path]) { delete expanded[path]; refreshTree(); return; }
+        expanded[path] = true;
+        refreshTree();
+        if (treeCache[path] === undefined) loadDirectory(path).then(function () {
+            refreshTree();
+            if (selected && selected.path === path) { updateDetail(); updateCenter(); }
+        });
     }
 
-    function approveAllInDir(dirPath) {
-        var entries = treeCache[dirPath] || [];
-        var models = entries.filter(function(e) { return e.type === 'file' && isModel(e.ext) && !isUntexturedVariant(e.name); });
-        if (models.length === 0) {
-            showToast('No models to approve', 'error');
-            return;
-        }
-
-        var completed = 0;
-        var errors = 0;
-        models.forEach(function(model) {
-            approveAsset(model.path).then(function(data) {
-                completed++;
-                if (data && data.error) errors++;
-                if (completed === models.length) {
-                    showToast('Approved ' + (completed - errors) + '/' + models.length + ' models', errors > 0 ? 'error' : 'success');
-                }
-            });
+    function refreshAll() {
+        if (collection) return fetchFlags().then(refreshCollection);
+        var open = Object.keys(expanded).filter(function (k) { return expanded[k]; })
+            .sort(function (a, b) { return a.split('/').length - b.split('/').length; });
+        treeCache = {}; loadingDirs = {}; dirErrors = {};
+        refreshTree();
+        var chain = loadDirectory('');
+        open.forEach(function (d) { chain = chain.then(function () { return loadDirectory(d); }); });
+        if (gridDir && open.indexOf(gridDir) === -1) chain = chain.then(function () { return loadDirectory(gridDir); });
+        return chain.then(function () {
+            if (selected) selected = selected.type === 'dir' ? findEntry(selected.path) : (findEntry(selected.path) || selected);
+            refreshTree(); updateCenter(); updateDetail();
+            loadCollectionCounts();
         });
     }
 
     /* ============================================================
-       MULTI-SELECT HELPERS
+       SKELETON (built once; every update below is targeted)
        ============================================================ */
-    function getMultiSelectCount() {
-        return Object.keys(selectedPaths).length;
+    function buildSkeleton(container) {
+        root = document.createElement('div');
+        root.className = 'hy-app';
+        root.innerHTML =
+            '<div class="l-card hy-toolbar" role="toolbar" aria-label="3D asset browser">' +
+                '<span class="hy-tb-title">' + L.icon('cube', 18) + '<span>3D Assets</span></span>' +
+                '<select class="l-select hy-loc" aria-label="Location"></select>' +
+                '<div class="l-seg hy-coll" role="group" aria-label="Collections">' +
+                    '<button type="button" data-coll="folders">Folders</button>' +
+                    '<button type="button" data-coll="highlights">★ Highlights <span class="hy-coll-n"></span></button>' +
+                '</div>' +
+                '<select class="l-select hy-game-coll" aria-label="Game collection"></select>' +
+                '<label class="l-search hy-filter">' + L.icon('search', 16) + '<input type="search" placeholder="Filter files…" aria-label="Filter files"></label>' +
+                '<span class="l-pill hy-queue" hidden></span>' +
+                '<span class="shell-spacer"></span>' +
+                '<button type="button" class="l-icon-btn hy-more" title="More actions" aria-label="More actions">' + L.icon('more', 18) + '</button>' +
+            '</div>' +
+            '<div class="hy-body">' +
+                '<section class="l-card hy-tree" aria-label="Folders">' +
+                    '<div class="hy-tree-head">' +
+                        '<div class="hy-tree-title"></div>' +
+                        '<div class="hy-tree-tools">' +
+                            '<div class="l-seg hy-sort" role="group" aria-label="Sort">' +
+                                '<button type="button" data-sort="name">Name</button>' +
+                                '<button type="button" data-sort="date">Newest</button>' +
+                            '</div>' +
+                            '<button type="button" class="l-icon-btn sm hy-fav" title="Starred models only" aria-label="Starred models only" aria-pressed="false">★</button>' +
+                            '<select class="l-select hy-type" aria-label="File type"></select>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="hy-tree-scroll" role="tree" tabindex="0"></div>' +
+                    '<div class="hy-multibar" hidden></div>' +
+                '</section>' +
+                '<div class="hy-resizer" role="separator" aria-orientation="vertical" aria-label="Resize folder pane" title="Drag to resize · double-click to reset"></div>' +
+                '<section class="l-card hy-center" aria-label="Preview">' +
+                    '<div class="hy-center-head">' +
+                        '<div class="hy-crumbs"></div>' +
+                        '<span class="shell-spacer"></span>' +
+                        '<div class="l-seg hy-view" role="group" aria-label="View">' +
+                            '<button type="button" data-view="viewer">' + L.icon('cube', 14) + ' Viewer</button>' +
+                            '<button type="button" data-view="grid">' + L.icon('grid', 14) + ' Grid</button>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="hy-stage">' +
+                        '<div class="hy-three-host"></div>' +
+                        '<div class="hy-overlay"></div>' +
+                        '<div class="hy-compare-tray" hidden></div>' +
+                    '</div>' +
+                    '<div class="hy-grid" hidden></div>' +
+                    '<div class="hy-center-foot">Drag to rotate · Scroll to zoom · Shift+drag to pan · Shift+click a model to add it to Compare</div>' +
+                '</section>' +
+                '<aside class="hy-detail" aria-label="Details"></aside>' +
+            '</div>';
+        container.appendChild(root);
+
+        els.loc = q('.hy-loc');
+        els.coll = q('.hy-coll');
+        els.collN = q('.hy-coll-n');
+        els.gameColl = q('.hy-game-coll');
+        els.filter = q('.hy-filter input');
+        els.queue = q('.hy-queue');
+        els.more = q('.hy-more');
+        els.tree = q('.hy-tree');
+        els.treeTitle = q('.hy-tree-title');
+        els.sort = q('.hy-sort');
+        els.fav = q('.hy-fav');
+        els.type = q('.hy-type');
+        els.treeScroll = q('.hy-tree-scroll');
+        els.multibar = q('.hy-multibar');
+        els.resizer = q('.hy-resizer');
+        els.center = q('.hy-center');
+        els.crumbs = q('.hy-crumbs');
+        els.view = q('.hy-view');
+        els.stage = q('.hy-stage');
+        els.host = q('.hy-three-host');
+        els.overlay = q('.hy-overlay');
+        els.tray = q('.hy-compare-tray');
+        els.grid = q('.hy-grid');
+        els.foot = q('.hy-center-foot');
+        els.detail = q('.hy-detail');
+
+        // Location options (static)
+        var groups = {}, html = '<option value="" disabled>Collection view</option>';
+        LOCATIONS.forEach(function (l) { (groups[l.group] = groups[l.group] || []).push(l); });
+        Object.keys(groups).forEach(function (g) {
+            html += '<optgroup label="' + esc(g) + '">' + groups[g].map(function (l) {
+                return '<option value="' + esc(l.id) + '">' + esc(l.label) + '</option>';
+            }).join('') + '</optgroup>';
+        });
+        els.loc.innerHTML = html;
+        els.type.innerHTML = TYPE_FILTERS.map(function (t) { return '<option value="' + t[0] + '">' + esc(t[1]) + '</option>'; }).join('');
+
+        // Restore the folder pane width
+        var w = 0;
+        try { w = parseInt(localStorage.getItem(LS_WIDTH), 10) || 0; } catch (e) {}
+        if (w >= 200 && w <= 640) els.tree.style.width = w + 'px';
+        applyTreeCollapsed();
+
+        bindStaticEvents();
     }
 
-    function clearMultiSelect() {
-        selectedPaths = {};
-        lastClickedPath = null;
-        updateTree();
-        updateMultiBar();
-        updateDetail();
+    function applyTreeCollapsed() {
+        els.tree.hidden = treeCollapsed;
+        els.resizer.hidden = treeCollapsed;
     }
 
-    function isDeletablePath(p) {
-        if (!p) return false;
-        // Allow deletion from assets/ and output/ (ComfyUI generated models)
-        return p.indexOf('assets/') === 0 || p.indexOf('output/') === 0;
-    }
-
-    function getAllVisiblePaths() {
-        // Collect all visible file/dir paths in order from tree
-        var paths = [];
-        function walk(dir) {
-            var entries = treeCache[dir] || [];
-            for (var i = 0; i < entries.length; i++) {
-                paths.push(entries[i].path);
-                if (entries[i].type === 'dir' && expandedDirs[entries[i].path]) {
-                    walk(entries[i].path);
-                }
-            }
-        }
-        walk('');
-        return paths;
-    }
-
-    function handleMultiSelectClick(path, entry, ev) {
-        if (ev.ctrlKey || ev.metaKey) {
-            // Toggle individual selection
-            if (selectedPaths[path]) {
-                delete selectedPaths[path];
+    /* ============================================================
+       EVENTS — bound exactly once, delegated
+       ============================================================ */
+    function bindStaticEvents() {
+        els.loc.addEventListener('change', function () {
+            var loc = LOCATIONS.filter(function (l) { return l.id === els.loc.value; })[0];
+            if (!loc) return;
+            if (!loc.path) {
+                if (collection) { collection = null; collectionItems = []; savedNavRoot = null; }
+                if (loc.root !== navRoot) switchRoot(loc.root);
+                else { selected = null; gridDir = ''; afterNav(); }
             } else {
-                selectedPaths[path] = entry;
+                navigateTo(loc.path, loc.root, { filter: loc.filter, sort: loc.sort });
             }
-            lastClickedPath = path;
-        } else if (ev.shiftKey && lastClickedPath) {
-            // Range select
-            var allPaths = getAllVisiblePaths();
-            var idxA = allPaths.indexOf(lastClickedPath);
-            var idxB = allPaths.indexOf(path);
-            if (idxA !== -1 && idxB !== -1) {
-                var start = Math.min(idxA, idxB);
-                var end = Math.max(idxA, idxB);
-                for (var i = start; i <= end; i++) {
-                    var p = allPaths[i];
-                    var e = findEntryByPath(p);
-                    if (e) selectedPaths[p] = e;
-                }
-            }
-        } else {
-            // Normal click — clear multi-select, do normal selection
-            return false;
-        }
-        // Update highlight & bar
-        updateTree();
-        updateMultiBar();
-        updateDetail();
-        return true;
-    }
+        });
+        els.coll.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-coll]');
+            if (!b) return;
+            if (b.getAttribute('data-coll') === 'folders') exitCollection();
+            else if (!(collection && collection.type === 'highlights')) openCollection('highlights', null, 'Highlights');
+        });
+        els.gameColl.addEventListener('change', function () {
+            var v = els.gameColl.value;
+            if (!v) { exitCollection(); return; }
+            if (v === '__untagged') openCollection('untagged', null, 'Untagged models');
+            else openCollection('game', v, gameLabel(v));
+        });
+        els.filter.addEventListener('input', function () {
+            search = els.filter.value;
+            refreshTree();
+            if (viewMode === 'grid') renderGrid();
+        });
+        els.more.addEventListener('click', function () {
+            L.menu(els.more, [
+                { label: 'Refresh folders', icon: 'refresh', onClick: function () { refreshAll().then(function () { L.toast('Folders refreshed', 'ok'); }); } },
+                { label: 'Rebuild 3D asset index', icon: 'nodes', onClick: rebuildIndex },
+                '-',
+                { label: treeCollapsed ? 'Show folder pane' : 'Hide folder pane', icon: 'folder', onClick: function () {
+                    treeCollapsed = !treeCollapsed; applyTreeCollapsed(); savePrefs();
+                } },
+                { label: 'Reveal current folder', icon: 'external', disabled: !!collection, onClick: function () {
+                    reveal({ root: navRoot, path: gridDir || '' });
+                } },
+                { label: 'Clear compare tray', icon: 'close', disabled: !compareTray.length, onClick: function () { compareTray = []; updateTray(); updateTreeHighlight(); } }
+            ]);
+        });
+        els.queue.addEventListener('click', function () { checkQueue(true); });
 
-    function updateMultiBar() {
-        var barEl = document.getElementById('hy-multibar');
-        var count = getMultiSelectCount();
-        if (!barEl && count > 0) {
-            // Insert bar at bottom of tree pane
-            var pane = document.getElementById('hy-tree-pane');
-            if (pane) {
-                var bar = document.createElement('div');
-                bar.className = 'hy-multibar';
-                bar.id = 'hy-multibar';
-                pane.appendChild(bar);
-                barEl = bar;
-            }
-        }
-        if (barEl) {
-            if (count === 0) {
-                barEl.remove();
+        // Tree tools
+        els.sort.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-sort]');
+            if (!b) return;
+            sortMode = b.getAttribute('data-sort');
+            updateTreeHead(); refreshTree(); if (viewMode === 'grid') renderGrid();
+        });
+        els.fav.addEventListener('click', function () {
+            favOnly = !favOnly;
+            updateTreeHead(); refreshTree(); if (viewMode === 'grid') renderGrid();
+        });
+        els.type.addEventListener('change', function () {
+            typeFilter = els.type.value;
+            refreshTree(); if (viewMode === 'grid') renderGrid();
+        });
+        els.treeTitle.addEventListener('click', function (e) {
+            if (e.target.closest('[data-exit]')) exitCollection();
+            else if (e.target.closest('[data-root-up]')) { selected = null; gridDir = ''; afterNav(); }
+        });
+
+        // Tree rows
+        els.treeScroll.addEventListener('click', onTreeClick);
+        els.treeScroll.addEventListener('dblclick', function (e) {
+            var node = e.target.closest('.hy-node[data-path]');
+            if (!node || node.getAttribute('data-kind') === 'dir') return;
+            if (viewMode === 'grid') setViewMode('viewer');
+        });
+        els.multibar.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-multi]');
+            if (!b) return;
+            if (b.getAttribute('data-multi') === 'clear') clearMulti();
+            else confirmDelete(Object.keys(multi).map(function (p) { return multi[p]; }));
+        });
+
+        // Resizer
+        bindResizer();
+
+        // Center
+        els.view.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-view]');
+            if (b) setViewMode(b.getAttribute('data-view'));
+        });
+        els.crumbs.addEventListener('click', function (e) {
+            var c = e.target.closest('[data-crumb]');
+            if (!c) return;
+            var path = c.getAttribute('data-crumb');
+            if (collection) return;
+            navigateTo(path, navRoot);
+        });
+        els.overlay.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-ov]');
+            if (!b) return;
+            var act = b.getAttribute('data-ov');
+            if (act === 'retry') { three.url = null; updateCenter(); }
+            else if (act === 'grid') setViewMode('grid');
+        });
+        els.grid.addEventListener('click', onGridClick);
+        els.grid.addEventListener('dblclick', onGridDblClick);
+        els.grid.addEventListener('error', function (e) {
+            var img = e.target;
+            if (!img || img.tagName !== 'IMG') return;
+            var thumb = img.closest('.hy-tile-thumb');
+            if (thumb) thumb.innerHTML = '<span class="hy-tile-ico">' + (thumb.getAttribute('data-fallback') === 'image' ? L.icon('camera', 28) : L.icon('cube', 28)) + '</span>';
+        }, true);
+        els.tray.addEventListener('click', function (e) {
+            var rm = e.target.closest('[data-tray-remove]');
+            if (rm) {
+                var p = rm.getAttribute('data-tray-remove');
+                compareTray = compareTray.filter(function (t) { return t.key !== p; });
+                updateTray(); updateTreeHighlight();
                 return;
             }
-            var canDelete = Object.keys(selectedPaths).every(function(p) { return isDeletablePath(p); });
-            var html = '<span class="hy-multibar-count">' + count + ' selected</span>';
-            if (canDelete) {
-                html += '<button class="hy-multibar-btn delete" id="hy-multi-delete">\uD83D\uDDD1 Delete</button>';
+            if (e.target.closest('[data-tray-clear]')) { compareTray = []; updateTray(); updateTreeHighlight(); return; }
+            var it = e.target.closest('[data-tray]');
+            if (it) {
+                var key = it.getAttribute('data-tray');
+                var item = compareTray.filter(function (t) { return t.key === key; })[0];
+                if (item) { selectEntry(item.entry); updateTray(); }
             }
-            html += '<button class="hy-multibar-btn clear" id="hy-multi-clear">\u2715 Clear</button>';
-            barEl.innerHTML = html;
+        });
 
-            var delBtn = document.getElementById('hy-multi-delete');
-            if (delBtn) delBtn.addEventListener('click', function(ev) {
-                ev.stopPropagation();
-                var paths = Object.keys(selectedPaths);
-                confirmDelete(paths);
-            });
-            var clearBtn = document.getElementById('hy-multi-clear');
-            if (clearBtn) clearBtn.addEventListener('click', function(ev) {
-                ev.stopPropagation();
-                clearMultiSelect();
-            });
+        // Detail (delegated; re-rendered with innerHTML)
+        els.detail.addEventListener('click', onDetailClick);
+        els.detail.addEventListener('change', onDetailChange);
+
+        // Keyboard + gamepad (only while the Hunyuan tab is the visible tab)
+        // Pipeline's "Generated" view borrows this UI, so listen there too (only while shown)
+        L.hotkeys.bind('hunyuan', onKey);
+        L.hotkeys.bind('pipeline', onKey);
+        document.addEventListener('lumina:pad', onPad);
+        L.theme.onChange(applyThemeToScene);
+        window.addEventListener('resize', resizeRenderer);
+    }
+
+    function bindResizer() {
+        var startX = 0, startW = 0, dragging = false;
+        els.resizer.addEventListener('pointerdown', function (e) {
+            dragging = true;
+            startX = e.clientX;
+            startW = els.tree.getBoundingClientRect().width;
+            els.resizer.setPointerCapture(e.pointerId);
+            els.resizer.classList.add('is-dragging');
+            root.classList.add('is-resizing');
+            e.preventDefault();
+        });
+        els.resizer.addEventListener('pointermove', function (e) {
+            if (!dragging) return;
+            var w = Math.max(200, Math.min(640, startW + e.clientX - startX));
+            els.tree.style.width = w + 'px';
+        });
+        function end() {
+            if (!dragging) return;
+            dragging = false;
+            els.resizer.classList.remove('is-dragging');
+            root.classList.remove('is-resizing');
+            try { localStorage.setItem(LS_WIDTH, String(Math.round(els.tree.getBoundingClientRect().width))); } catch (e) {}
         }
+        els.resizer.addEventListener('pointerup', end);
+        els.resizer.addEventListener('pointercancel', end);
+        els.resizer.addEventListener('dblclick', function () {
+            els.tree.style.width = '';
+            try { localStorage.removeItem(LS_WIDTH); } catch (e) {}
+        });
+        els.resizer.addEventListener('keydown', function (e) {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            var w = Math.max(200, Math.min(640, els.tree.getBoundingClientRect().width + (e.key === 'ArrowRight' ? 20 : -20)));
+            els.tree.style.width = w + 'px';
+            try { localStorage.setItem(LS_WIDTH, String(Math.round(w))); } catch (err) {}
+        });
+        els.resizer.tabIndex = 0;
     }
 
     /* ============================================================
-       DELETE — Confirmation + API call
+       TOOLBAR (values only — the filter input is never re-rendered)
        ============================================================ */
-    function confirmDelete(paths) {
-        if (!paths || paths.length === 0) return;
-
-        // Build confirmation dialog
-        var overlay = document.createElement('div');
-        overlay.className = 'hy-confirm-overlay';
-        var box = document.createElement('div');
-        box.className = 'hy-confirm-box';
-
-        var title = paths.length === 1 ? 'Delete File' : 'Delete ' + paths.length + ' Items';
-        var msg = paths.length === 1
-            ? 'Are you sure you want to delete this file? This cannot be undone.'
-            : 'Are you sure you want to delete these ' + paths.length + ' items? This cannot be undone.';
-
-        var listHtml = '';
-        for (var i = 0; i < paths.length && i < 20; i++) {
-            listHtml += '<div>' + escapeHtml(paths[i]) + '</div>';
-        }
-        if (paths.length > 20) {
-            listHtml += '<div>... and ' + (paths.length - 20) + ' more</div>';
-        }
-
-        box.innerHTML =
-            '<div class="hy-confirm-title">' + title + '</div>' +
-            '<div class="hy-confirm-msg">' + msg + '</div>' +
-            '<div class="hy-confirm-list">' + listHtml + '</div>' +
-            '<div class="hy-confirm-actions">' +
-                '<button class="hy-confirm-btn cancel" id="hy-del-cancel">Cancel</button>' +
-                '<button class="hy-confirm-btn danger" id="hy-del-confirm">Delete</button>' +
-            '</div>';
-
-        overlay.appendChild(box);
-        document.body.appendChild(overlay);
-
-        // Close on overlay click (outside box)
-        overlay.addEventListener('click', function(ev) {
-            if (ev.target === overlay) overlay.remove();
+    function currentLocationId() {
+        if (collection) return '';
+        var path = selected ? selected.path : gridDir;
+        var best = 'root:' + navRoot, bestLen = -1;
+        LOCATIONS.forEach(function (l) {
+            if (l.root !== navRoot || !l.path) return;
+            if ((path === l.path || path.indexOf(l.path + '/') === 0) && l.path.length > bestLen) { best = l.id; bestLen = l.path.length; }
         });
-
-        document.getElementById('hy-del-cancel').addEventListener('click', function() {
-            overlay.remove();
-        });
-
-        document.getElementById('hy-del-confirm').addEventListener('click', function() {
-            overlay.remove();
-            executeDelete(paths);
-        });
+        return best;
     }
-
-    function executeDelete(paths) {
-        fetch('/api/assets/delete', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ paths: paths, root: currentNavRoot })
-        })
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            if (data.deleted > 0) {
-                showToast('Deleted ' + data.deleted + ' item(s)', 'success');
-            }
-            if (data.errors > 0) {
-                showToast(data.errors + ' item(s) failed to delete', 'error');
-            }
-
-            // Clear selection for deleted items
-            paths.forEach(function(p) {
-                delete selectedPaths[p];
-                if (selectedFilePath === p) {
-                    selectedFilePath = null;
-                    selectedEntry = null;
-                }
-            });
-
-            // Refresh affected parent directories in tree cache
-            var parentDirs = {};
-            paths.forEach(function(p) {
-                var parts = p.split('/');
-                var parent = parts.length > 1 ? parts.slice(0, -1).join('/') : '';
-                parentDirs[parent] = true;
-            });
-
-            var chain = Promise.resolve();
-            Object.keys(parentDirs).forEach(function(dir) {
-                chain = chain.then(function() {
-                    delete treeCache[dir];
-                    return loadDirectory(dir);
-                });
-            });
-            chain.then(function() {
-                updateTree();
-                updateMultiBar();
-                updateViewer();
-                updateDetail();
-            });
-        })
-        .catch(function(err) {
-            showToast('Delete failed: ' + err.message, 'error');
-        });
-    }
-
-    /* ============================================================
-       TARGETED UPDATE FUNCTIONS
-       ============================================================ */
+    var lastGameOptsSig = '';
     function updateToolbar() {
-        if (!toolbarEl) return;
-        toolbarEl.innerHTML = renderToolbarHTML();
-        bindToolbarEvents();
+        if (!root) return;
+        els.loc.value = currentLocationId();
+        var btns = els.coll.querySelectorAll('[data-coll]');
+        for (var i = 0; i < btns.length; i++) {
+            var c = btns[i].getAttribute('data-coll');
+            btns[i].setAttribute('aria-pressed', String(c === 'folders' ? !collection : !!(collection && collection.type === 'highlights')));
+        }
+        els.collN.textContent = collectionCounts.__starred ? String(collectionCounts.__starred) : '';
+
+        // Game collections: games with tagged models first
+        var sorted = gamesList.slice().sort(function (a, b) {
+            var ca = collectionCounts[a.id] || 0, cb = collectionCounts[b.id] || 0;
+            if ((ca > 0) !== (cb > 0)) return ca > 0 ? -1 : 1;
+            return String(a.name).localeCompare(String(b.name));
+        });
+        var sig = JSON.stringify([sorted.map(function (g) { return g.id + (collectionCounts[g.id] || 0); }), collectionCounts.__untagged || 0]);
+        if (sig !== lastGameOptsSig) {
+            lastGameOptsSig = sig;
+            var html = '<option value="">Game collections…</option>' +
+                '<option value="__untagged">Untagged models (' + (collectionCounts.__untagged || 0) + ')</option>';
+            var tagged = sorted.filter(function (g) { return collectionCounts[g.id]; });
+            var rest = sorted.filter(function (g) { return !collectionCounts[g.id]; });
+            if (tagged.length) html += '<optgroup label="Tagged">' + tagged.map(gameOpt).join('') + '</optgroup>';
+            if (rest.length) html += '<optgroup label="' + (tagged.length ? 'No models yet' : 'Games') + '">' + rest.map(gameOpt).join('') + '</optgroup>';
+            els.gameColl.innerHTML = html;
+        }
+        els.gameColl.value = collection && collection.type === 'game' ? collection.id : collection && collection.type === 'untagged' ? '__untagged' : '';
+    }
+    function gameOpt(g) {
+        var n = collectionCounts[g.id] || 0;
+        return '<option value="' + esc(g.id) + '">' + esc(g.name) + (n ? ' (' + n + ')' : '') + '</option>';
     }
 
-    function updateTreeHeader() {
-        if (!treeHeaderEl) return;
-        treeHeaderEl.innerHTML = renderTreeHeaderHTML();
-        bindTreeHeaderEvents();
+    function rebuildIndex() {
+        var stop = L.toast('Rebuilding 3D index…', 'info', { duration: 20000 });
+        L.api('/api/assets/rebuild-3d-index', { method: 'POST', errorPrefix: 'Rebuild failed' }).then(function (d) {
+            stop();
+            L.toast('Index rebuilt: ' + (d.assetCount || 0) + ' assets', 'ok');
+        }).catch(function () { stop(); });
     }
 
-    function updateFilterBar() {
-        var barEl = document.getElementById('hy-filter-bar');
-        if (!barEl) return;
-        var filters = [
-            { key: 'all', label: 'All' },
-            { key: '.glb', label: 'GLB' },
-            { key: '.gltf', label: 'GLTF' },
-            { key: '.obj', label: 'OBJ' },
-            { key: '.fbx', label: 'FBX' },
-            { key: '.jpg', label: 'JPG' },
-            { key: '.png', label: 'PNG' },
-            { key: '.mtl', label: 'MTL' },
-            { key: '.blend', label: 'Blend' }
-        ];
+    function reveal(target) {
+        return L.api('/api/open-path', { method: 'POST', body: { root: target.root, path: target.path }, errorPrefix: 'Reveal failed' }).catch(function () {});
+    }
+
+    /* ============================================================
+       TREE
+       ============================================================ */
+    function updateTreeHead() {
+        if (!root) return;
+        var html;
+        if (collection) {
+            html = '<span class="hy-tree-label is-coll">' + (collection.type === 'highlights' ? '★' : L.icon('gamepad', 16)) +
+                '<span>' + esc(collection.label) + '</span>' +
+                '<span class="l-pill accent">' + (collectionLoading ? '…' : collectionItems.length) + '</span></span>' +
+                '<button type="button" class="l-btn sm ghost" data-exit>' + L.icon('close', 14) + 'Folders</button>';
+        } else {
+            html = '<button type="button" class="hy-tree-label" data-root-up title="Show the root of ' + esc(ROOTS[navRoot]) + '">' +
+                L.icon('folder', 16) + '<span>' + esc(ROOTS[navRoot]) + '</span></button>';
+        }
+        els.treeTitle.innerHTML = html;
+        var sb = els.sort.querySelectorAll('[data-sort]');
+        for (var i = 0; i < sb.length; i++) sb[i].setAttribute('aria-pressed', String(sb[i].getAttribute('data-sort') === sortMode));
+        els.fav.setAttribute('aria-pressed', String(favOnly));
+        els.fav.classList.toggle('is-on', favOnly);
+        els.type.value = typeFilter;
+    }
+
+    function refreshTree() {
+        if (!root) return;
+        var st = els.treeScroll.scrollTop;
+        if (collection) els.treeScroll.innerHTML = renderCollectionNodes();
+        else if (treeCache[''] === undefined) els.treeScroll.innerHTML = skeletonRows(10);
+        else {
+            var html = renderNodes('', 0);
+            if (!html) html = dirErrors['']
+                ? '<div class="l-empty"><h3>Folder unavailable</h3><p>' + esc(dirErrors['']) + '</p></div>'
+                : '<div class="l-empty"><p>Nothing here' + (search || typeFilter !== 'all' || favOnly ? ' matches the filters' : '') + '.</p></div>';
+            els.treeScroll.innerHTML = html;
+        }
+        els.treeScroll.scrollTop = st;
+        updateTreeHead();
+    }
+
+    function skeletonRows(n) {
+        var h = '';
+        for (var i = 0; i < n; i++) h += '<div class="hy-node is-skel" style="--depth:' + (i % 3) + '"><span class="l-skeleton" style="width:' + (40 + (i * 17) % 45) + '%"></span></div>';
+        return h;
+    }
+
+    function renderNodes(dir, depth) {
+        var entries = treeCache[dir];
+        if (entries === undefined) return loadingDirs[dir] ? '<div class="hy-node is-loading" style="--depth:' + depth + '"><span class="l-skeleton" style="width:50%"></span></div>' : '';
+        if (dirErrors[dir] && dir) return '<div class="hy-node is-note" style="--depth:' + depth + '">' + esc(dirErrors[dir]) + '</div>';
         var html = '';
-        for (var i = 0; i < filters.length; i++) {
-            var f = filters[i];
-            html += '<button class="hy-filter-pill' + (treeTypeFilter === f.key ? ' active' : '') + '" data-filter="' + f.key + '">' + f.label + '</button>';
-        }
-        barEl.innerHTML = html;
-
-        // Bind filter clicks
-        var pills = barEl.querySelectorAll('.hy-filter-pill');
-        for (var j = 0; j < pills.length; j++) {
-            (function(pill) {
-                pill.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    var filter = this.getAttribute('data-filter');
-                    treeTypeFilter = filter;
-                    updateFilterBar();
-                    updateTree();
-                });
-            })(pills[j]);
-        }
+        sortEntries(entries).forEach(function (e) {
+            if (!passesFilters(e)) return;
+            html += renderNode(e, depth);
+            if (e.type === 'dir' && expanded[e.path]) html += renderNodes(e.path, depth + 1);
+        });
+        return html;
     }
 
-    function updateTree() {
-        if (!treeScrollEl) return;
-        var scrollTop = treeScrollEl.scrollTop;
-        treeScrollEl.innerHTML = collection ? renderCollectionNodes() : renderTreeNodes('', 0);
-        treeScrollEl.scrollTop = scrollTop;
-        bindTreeEvents();
-        updateTreeHeader();
-        updateFilterBar();
+    function renderNode(e, depth, opts) {
+        opts = opts || {};
+        var isSel = selected && selected.path === e.path && rootOf(selected) === rootOf(e);
+        var cls = 'hy-node ' + kindClass(e) + (isSel ? ' is-selected' : '') + (multi[e.path] ? ' is-multi' : '');
+        var key = keyOf(e);
+        if (compareTray.some(function (t) { return t.key === key; })) cls += ' in-compare';
+        var isDir = e.type === 'dir';
+        var h = '<div class="' + cls + '" role="treeitem" style="--depth:' + depth + '"' +
+            (opts.ckey ? ' data-ckey="' + esc(opts.ckey) + '"' : ' data-path="' + esc(e.path) + '"') +
+            ' data-kind="' + (isDir ? 'dir' : 'file') + '"' +
+            (isDir ? ' aria-expanded="' + !!expanded[e.path] + '"' : '') +
+            ' title="' + esc(opts.ckey || e.path) + '">';
+        h += '<span class="hy-node-arrow">' + (isDir ? L.icon('chevron', 14) : '') + '</span>';
+        h += '<span class="hy-node-ico">' + fileIcon(e, 16) + '</span>';
+        h += '<span class="hy-node-name">' + esc(e.name) + '</span>';
+        if (opts.src) h += '<span class="hy-node-src">' + esc(opts.src) + '</span>';
+        if (isDir) {
+            var n = treeCache[e.path] ? countModels(treeCache[e.path]) : 0;
+            if (n) h += '<span class="hy-node-badge" title="' + n + ' model(s)">' + n + '</span>';
+        } else if (isModel(e.ext)) {
+            var f = modelFlags[key] || {};
+            if (f.polish) h += '<span class="hy-node-flag" title="Needs polish">+</span>';
+            h += '<button type="button" class="hy-star' + (f.starred ? ' is-on' : '') + '" data-star="' + esc(key) + '" title="' + (f.starred ? 'Unstar' : 'Star') + '" aria-label="' + (f.starred ? 'Unstar ' : 'Star ') + esc(e.name) + '">★</button>';
+        }
+        if (!isDir) {
+            h += '<span class="hy-node-meta">';
+            if (e.size !== null && e.size !== undefined) h += '<span>' + L.fmt.bytes(e.size) + '</span>';
+            if (e.mtime) h += '<span>' + esc(fmtDateShort(e.mtime)) + '</span>';
+            h += '</span>';
+        }
+        return h + '</div>';
+    }
+
+    function renderCollectionNodes() {
+        if (collectionLoading) return skeletonRows(8);
+        if (dirErrors.__collection && !collectionItems.length) {
+            return '<div class="l-empty"><h3>Could not gather models</h3><p>' + esc(dirErrors.__collection) + '</p></div>';
+        }
+        var items = filteredCollection();
+        if (!items.length) {
+            var msg = collection.type === 'highlights'
+                ? 'No starred models yet. Star a model (★) in any folder and it shows up here.'
+                : collection.type === 'untagged' ? 'Every model is tagged to a game.'
+                : 'No models tagged for ' + esc(collection.label) + ' yet. Tag a model under Games in the detail pane, or Ctrl-click several and tag them together.';
+            return '<div class="l-empty"><p>' + msg + '</p></div>';
+        }
+        return items.map(function (it) { return renderNode(it, 0, { ckey: it.key, src: ROOT_SHORT[it.root] || it.root }); }).join('');
     }
 
     function updateTreeHighlight() {
-        if (!treeScrollEl) return;
-        var nodes = treeScrollEl.querySelectorAll('.hy-tree-node');
+        if (!root) return;
+        var nodes = els.treeScroll.querySelectorAll('.hy-node[data-path], .hy-node[data-ckey]');
+        var selKey = selected ? keyOf(selected) : null;
         for (var i = 0; i < nodes.length; i++) {
-            var node = nodes[i];
-            var nodePath = node.getAttribute('data-dir') || node.getAttribute('data-file');
-            if (nodePath === selectedFilePath) {
-                node.classList.add('selected');
-            } else {
-                node.classList.remove('selected');
-            }
+            var n = nodes[i];
+            var ck = n.getAttribute('data-ckey');
+            var p = n.getAttribute('data-path');
+            var key = ck || (navRoot + ':' + p);
+            n.classList.toggle('is-selected', key === selKey);
+            n.classList.toggle('is-multi', !!(p && multi[p]));
+            n.classList.toggle('in-compare', compareTray.some(function (t) { return t.key === key; }));
         }
     }
 
-    function updateViewer() {
-        if (!viewerEl) return;
-
-        var needsThree = selectedEntry && selectedEntry.type === 'file' && isPreviewable(selectedEntry.ext);
-        var newModelUrl = needsThree ? buildFileUrl(selectedEntry.path) : null;
-
-        // Same model already displayed — keep the Three.js scene intact
-        if (needsThree && newModelUrl === currentModelUrl && threeRenderer) {
+    function onTreeClick(e) {
+        var star = e.target.closest('[data-star]');
+        if (star) { e.stopPropagation(); toggleFlag(star.getAttribute('data-star'), 'starred'); return; }
+        var node = e.target.closest('.hy-node');
+        if (!node || node.classList.contains('is-skel')) return;
+        var ck = node.getAttribute('data-ckey');
+        if (ck) {
+            var item = collectionItems.filter(function (x) { return x.key === ck; })[0];
+            if (!item) return;
+            if (e.shiftKey && isPreviewable(item.ext)) { toggleCompare(item); return; }
+            selectEntry(item);
             return;
         }
+        var path = node.getAttribute('data-path');
+        if (path === null) return;
+        var entry = findEntry(path);
+        var isDir = node.getAttribute('data-kind') === 'dir';
+        if (!isDir && e.shiftKey && isPreviewable(entry.ext)) { toggleCompare(entry); return; }
+        if (e.ctrlKey || e.metaKey || e.shiftKey) { multiClick(path, entry, e); return; }
+        if (Object.keys(multi).length) { multi = {}; updateMultiBar(); }
+        lastClicked = path;
+        if (isDir) toggleDir(path);
+        selectEntry(entry);
+    }
 
-        // Dispose existing Three.js before rebuilding
-        disposeThree();
-        viewerEl.innerHTML = renderViewerHTML();
-
-        if (needsThree) {
-            initThreeViewer(selectedEntry);
+    /* ---- Multi-select ---- */
+    function visiblePaths() {
+        var out = [];
+        (function walk(dir) {
+            sortEntries(treeCache[dir] || []).forEach(function (e) {
+                if (!passesFilters(e)) return;
+                out.push(e.path);
+                if (e.type === 'dir' && expanded[e.path]) walk(e.path);
+            });
+        })('');
+        return out;
+    }
+    function multiClick(path, entry, ev) {
+        if (ev.ctrlKey || ev.metaKey) {
+            if (multi[path]) delete multi[path]; else multi[path] = entry;
+            lastClicked = path;
+        } else if (ev.shiftKey && lastClicked) {
+            var all = visiblePaths();
+            var a = all.indexOf(lastClicked), b = all.indexOf(path);
+            if (a !== -1 && b !== -1) {
+                for (var i = Math.min(a, b); i <= Math.max(a, b); i++) multi[all[i]] = findEntry(all[i]);
+            }
         }
+        updateTreeHighlight();
+        updateMultiBar();
+        updateDetail();
+        if (viewMode === 'grid') renderGrid();
+    }
+    function clearMulti() {
+        multi = {}; lastClicked = null;
+        updateTreeHighlight(); updateMultiBar(); updateDetail();
+        if (viewMode === 'grid') renderGrid();
+    }
+    function multiEntries() { return Object.keys(multi).map(function (p) { return multi[p]; }); }
+    function updateMultiBar() {
+        if (!root) return;
+        var list = multiEntries();
+        els.multibar.hidden = !list.length;
+        if (!list.length) { els.multibar.innerHTML = ''; return; }
+        var canDelete = list.every(isDeletable);
+        els.multibar.innerHTML = '<span class="hy-multi-n">' + list.length + ' selected</span><span class="shell-spacer"></span>' +
+            (canDelete ? '<button type="button" class="l-btn sm danger" data-multi="delete">' + L.icon('trash', 14) + 'Delete</button>' : '') +
+            '<button type="button" class="l-btn sm ghost" data-multi="clear">' + L.icon('close', 14) + 'Clear</button>';
+    }
+
+    /* ---- Compare tray ---- */
+    function toggleCompare(entry) {
+        var key = keyOf(entry);
+        var i = -1;
+        compareTray.forEach(function (t, k) { if (t.key === key) i = k; });
+        if (i !== -1) compareTray.splice(i, 1);
+        else compareTray.push({ key: key, entry: entry });
+        updateTray();
+        updateTreeHighlight();
+    }
+    function updateTray() {
+        if (!root) return;
+        els.tray.hidden = !compareTray.length || viewMode !== 'viewer';
+        if (!compareTray.length) { els.tray.innerHTML = ''; return; }
+        var selKey = selected ? keyOf(selected) : null;
+        els.tray.innerHTML = '<div class="hy-tray-head"><span class="l-label">Compare (' + compareTray.length + ')</span><span class="shell-spacer"></span>' +
+            '<button type="button" class="l-btn sm ghost" data-tray-clear>' + L.icon('close', 14) + 'Clear</button></div>' +
+            '<div class="hy-tray-items">' + compareTray.map(function (t) {
+                var e = t.entry;
+                return '<div class="hy-tray-item' + (t.key === selKey ? ' is-active' : '') + '" data-tray="' + esc(t.key) + '" title="' + esc(e.name) + '" role="button" tabindex="0">' +
+                    '<span class="hy-tile-thumb" data-fallback="model"><img alt="" loading="lazy" src="' + esc(fileUrl(e.path + '.png', rootOf(e))) + '" onerror="this.replaceWith(document.createTextNode(\'\'))"></span>' +
+                    '<span class="hy-tray-name">' + esc(baseName(e.name)) + '</span>' +
+                    '<button type="button" class="hy-tray-x" data-tray-remove="' + esc(t.key) + '" aria-label="Remove from compare">' + L.icon('close', 12) + '</button>' +
+                '</div>';
+            }).join('') + '</div>';
+    }
+
+    /* ============================================================
+       CENTER — viewer / grid
+       ============================================================ */
+    function setViewMode(mode) {
+        if (mode !== 'viewer' && mode !== 'grid') return;
+        viewMode = mode;
+        savePrefs();
+        updateCenter();
+    }
+
+    function updateCrumbs() {
+        var html;
+        if (collection) {
+            html = '<span class="hy-crumb is-current">' + esc(collection.label) + '</span>';
+        } else {
+            var path = viewMode === 'grid' ? gridDir : (selected ? selected.path : gridDir);
+            var parts = (path || '').split('/').filter(Boolean);
+            html = '<button type="button" class="hy-crumb" data-crumb="">' + esc(ROOT_SHORT[navRoot]) + '</button>';
+            parts.forEach(function (p, i) {
+                var sub = parts.slice(0, i + 1).join('/');
+                var last = i === parts.length - 1;
+                html += '<span class="hy-crumb-sep">/</span>' + (last
+                    ? '<span class="hy-crumb is-current">' + esc(p) + '</span>'
+                    : '<button type="button" class="hy-crumb" data-crumb="' + esc(sub) + '">' + esc(p) + '</button>');
+            });
+        }
+        els.crumbs.innerHTML = html;
+    }
+
+    function updateCenter() {
+        if (!root) return;
+        var vb = els.view.querySelectorAll('[data-view]');
+        for (var i = 0; i < vb.length; i++) vb[i].setAttribute('aria-pressed', String(vb[i].getAttribute('data-view') === viewMode));
+        updateCrumbs();
+        if (viewMode === 'grid') {
+            els.stage.hidden = true;
+            els.grid.hidden = false;
+            els.foot.textContent = 'Click to select · Double-click a folder to open it, a model to view it · Ctrl-click to multi-select';
+            stopLoop();
+            renderGrid();
+            return;
+        }
+        els.grid.hidden = true;
+        els.stage.hidden = false;
+        els.foot.textContent = 'Drag to rotate · Scroll to zoom · Shift+drag to pan · Shift+click a model to add it to Compare';
+        updateTray();
+
+        var e = selected;
+        if (e && e.type === 'file' && isPreviewable(e.ext)) { showModel(e); return; }
+        hideModel();
+        if (!e) {
+            setOverlay('<div class="l-empty">' + L.icon('cube', 40) + '<h3>Select a model to preview</h3><p>Pick a .glb or .gltf file in the folder tree, or switch to Grid to browse thumbnails.</p>' +
+                '<button type="button" class="l-btn sm" data-ov="grid">' + L.icon('grid', 14) + 'Open grid</button></div>');
+        } else if (e.type === 'file' && isImage(e.ext)) {
+            setOverlay('<img class="hy-image" alt="' + esc(e.name) + '" src="' + esc(entryUrl(e)) + '">', 'is-image');
+        } else if (e.type === 'dir') {
+            var entries = treeCache[e.path];
+            var n = countModels(entries);
+            setOverlay('<div class="l-empty">' + L.icon('folder', 40) + '<h3>' + esc(e.name) + '</h3><p>' +
+                (entries === undefined ? 'Loading…' : entries.length + ' item' + (entries.length === 1 ? '' : 's') + (n ? ' · ' + n + ' model' + (n === 1 ? '' : 's') : '')) + '</p>' +
+                '<button type="button" class="l-btn sm" data-ov="grid">' + L.icon('grid', 14) + 'Show as grid</button></div>');
+        } else {
+            setOverlay('<div class="l-empty">' + fileIcon(e, 40) + '<h3>' + esc(e.name) + '</h3><p>' + esc((e.ext || '').toUpperCase().replace('.', '')) + ' · ' + L.fmt.bytes(e.size) +
+                (isModel(e.ext) ? ' · only GLB/GLTF can be previewed here' : '') + '</p></div>');
+        }
+    }
+
+    function setOverlay(html, cls) {
+        els.overlay.className = 'hy-overlay' + (cls ? ' ' + cls : '');
+        els.overlay.innerHTML = html || '';
+        els.overlay.hidden = !html;
+    }
+
+    /* ---- Grid ---- */
+    function gridItems() {
+        if (collection) return { items: filteredCollection(), loading: collectionLoading };
+        var entries = treeCache[gridDir];
+        if (entries === undefined) {
+            loadDirectory(gridDir).then(function () { if (viewMode === 'grid') renderGrid(); refreshTree(); });
+            return { items: [], loading: true };
+        }
+        var items = sortEntries(entries).filter(function (e) { return passesFilters(e) && !isModelPreview(e, entries); });
+        return { items: items, loading: false, error: dirErrors[gridDir] };
+    }
+
+    function renderGrid() {
+        if (!root || viewMode !== 'grid') return;
+        updateCrumbs();
+        var r = gridItems();
+        if (r.loading) {
+            var sk = '';
+            for (var i = 0; i < 12; i++) sk += '<div class="hy-tile is-skel"><span class="l-skeleton hy-tile-thumb"></span><span class="l-skeleton" style="height:12px;width:70%"></span></div>';
+            els.grid.innerHTML = '<div class="hy-grid-inner">' + sk + '</div>';
+            return;
+        }
+        if (r.error) { els.grid.innerHTML = '<div class="l-empty"><h3>Folder unavailable</h3><p>' + esc(r.error) + '</p></div>'; return; }
+        if (!r.items.length) {
+            els.grid.innerHTML = '<div class="l-empty">' + L.icon('grid', 36) + '<h3>Nothing to show</h3><p>' +
+                (search || typeFilter !== 'all' || favOnly ? 'No files match the current filters.' : 'This folder is empty.') + '</p></div>';
+            return;
+        }
+        var selKey = selected ? keyOf(selected) : null;
+        var up = !collection && gridDir ? '<button type="button" class="hy-tile is-up" data-up title="Up one folder"><span class="hy-tile-thumb"><span class="hy-tile-ico">' + L.icon('folder', 28) + '</span></span><span class="hy-tile-name">..</span><span class="hy-tile-meta">Up</span></button>' : '';
+        els.grid.innerHTML = '<div class="hy-grid-inner">' + up + r.items.map(function (e) {
+            var key = keyOf(e);
+            var cls = 'hy-tile ' + kindClass(e) + (key === selKey ? ' is-selected' : '') + (!collection && multi[e.path] ? ' is-multi' : '');
+            var thumb;
+            if (e.type === 'dir') {
+                var n = treeCache[e.path] ? countModels(treeCache[e.path]) : null;
+                thumb = '<span class="hy-tile-thumb"><span class="hy-tile-ico">' + L.icon('folder', 32) + '</span>' + (n ? '<span class="hy-tile-badge">' + n + '</span>' : '') + '</span>';
+            } else if (isImage(e.ext)) {
+                thumb = '<span class="hy-tile-thumb" data-fallback="image"><img alt="" loading="lazy" src="' + esc(entryUrl(e)) + '"></span>';
+            } else if (isModel(e.ext)) {
+                var pv = collection ? e.path + '.png' : previewPathFor(e);
+                thumb = '<span class="hy-tile-thumb" data-fallback="model">' + (pv ? '<img alt="" loading="lazy" src="' + esc(fileUrl(pv, rootOf(e))) + '">' : '<span class="hy-tile-ico">' + L.icon('cube', 32) + '</span>') + '</span>';
+            } else {
+                thumb = '<span class="hy-tile-thumb"><span class="hy-tile-ico">' + fileIcon(e, 28) + '</span></span>';
+            }
+            var f = isModel(e.ext) ? flagsOf(e) : {};
+            var meta = e.type === 'dir' ? 'Folder' : ((e.ext || '').replace('.', '').toUpperCase() + (e.size !== null && e.size !== undefined ? ' · ' + L.fmt.bytes(e.size) : ''));
+            if (collection) meta = (ROOT_SHORT[e.root] || e.root) + ' · ' + meta;
+            return '<button type="button" class="' + cls + '" data-key="' + esc(key) + '" data-path="' + esc(e.path) + '" title="' + esc(e.path) + '">' + thumb +
+                '<span class="hy-tile-name">' + (f.starred ? '<span class="hy-tile-star">★</span>' : '') + esc(e.name) + '</span>' +
+                '<span class="hy-tile-meta">' + esc(meta) + '</span></button>';
+        }).join('') + '</div>';
+    }
+
+    function gridEntryFrom(tile) {
+        var key = tile.getAttribute('data-key');
+        if (collection) return collectionItems.filter(function (x) { return x.key === key; })[0] || null;
+        return findEntry(tile.getAttribute('data-path'));
+    }
+    function onGridClick(e) {
+        var tile = e.target.closest('.hy-tile');
+        if (!tile || tile.classList.contains('is-skel')) return;
+        if (tile.hasAttribute('data-up')) { openFolder(parentOf(gridDir)); return; }
+        var entry = gridEntryFrom(tile);
+        if (!entry) return;
+        if (!collection && (e.ctrlKey || e.metaKey)) { multiClick(entry.path, entry, e); return; }
+        if (!collection && e.shiftKey && entry.type === 'file' && isPreviewable(entry.ext)) { toggleCompare(entry); renderGrid(); return; }
+        if (Object.keys(multi).length) { multi = {}; updateMultiBar(); }
+        selected = entry;
+        updateTreeHighlight(); updateToolbar(); updateDetail();
+        var tiles = els.grid.querySelectorAll('.hy-tile');
+        for (var i = 0; i < tiles.length; i++) tiles[i].classList.toggle('is-selected', tiles[i] === tile);
+    }
+    function onGridDblClick(e) {
+        var tile = e.target.closest('.hy-tile');
+        if (!tile || tile.hasAttribute('data-up') || tile.classList.contains('is-skel')) return;
+        var entry = gridEntryFrom(tile);
+        if (!entry) return;
+        if (entry.type === 'dir') openFolder(entry.path);
+        else { selected = entry; setViewMode('viewer'); updateDetail(); }
+    }
+    function openFolder(path) {
+        // Expand the folder (and its parents) in the tree and show it in the grid
+        var parts = path.split('/').filter(Boolean);
+        parts.forEach(function (_, i) { expanded[parts.slice(0, i + 1).join('/')] = true; });
+        gridDir = path;
+        selected = path ? findEntry(path) : null;
+        loadDirectory(path).then(function () {
+            refreshTree(); updateToolbar(); updateDetail(); renderGrid();
+            scrollToPath(path);
+        });
+        renderGrid();
+    }
+
+    /* ============================================================
+       THREE.JS VIEWER — one renderer for the tab's lifetime
+       ============================================================ */
+    function parseColor(v) {
+        v = String(v || '').trim();
+        var m;
+        if ((m = /^#([0-9a-f]{3})$/i.exec(v))) return { r: parseInt(m[1][0] + m[1][0], 16), g: parseInt(m[1][1] + m[1][1], 16), b: parseInt(m[1][2] + m[1][2], 16), a: 1 };
+        if ((m = /^#([0-9a-f]{6})$/i.exec(v))) return { r: parseInt(m[1].slice(0, 2), 16), g: parseInt(m[1].slice(2, 4), 16), b: parseInt(m[1].slice(4, 6), 16), a: 1 };
+        if ((m = /^rgba?\(([^)]+)\)$/i.exec(v))) {
+            var p = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
+            return { r: p[0] || 0, g: p[1] || 0, b: p[2] || 0, a: p.length > 3 ? p[3] : 1 };
+        }
+        return null;
+    }
+    function tokenHex(name, over, fallback) {
+        var c = parseColor(L.theme.token(name)) || parseColor(fallback) || { r: 128, g: 128, b: 128, a: 1 };
+        var bg = over || { r: 255, g: 255, b: 255 };
+        var r = Math.round(c.r * c.a + bg.r * (1 - c.a));
+        var g = Math.round(c.g * c.a + bg.g * (1 - c.a));
+        var b = Math.round(c.b * c.a + bg.b * (1 - c.a));
+        return { int: (r << 16) | (g << 8) | b, rgb: { r: r, g: g, b: b } };
+    }
+    function sceneColors() {
+        var bg = tokenHex('--panel-3', null, '#e5e7eb');
+        return {
+            bg: bg.int,
+            center: tokenHex('--faint', bg.rgb, '#8a9199').int,
+            line: tokenHex('--line-strong', bg.rgb, '#c0c4c9').int
+        };
+    }
+    function applyThemeToScene() {
+        if (!three.scene || !three.T) return;
+        var T = three.T, c = sceneColors();
+        three.scene.background = new T.Color(c.bg);
+        if (three.grid) {
+            three.scene.remove(three.grid);
+            three.grid.geometry.dispose();
+            three.grid.material.dispose();
+        }
+        three.grid = new T.GridHelper(10, 20, c.center, c.line);
+        three.grid.visible = viewOpts.showGrid;
+        three.scene.add(three.grid);
+        updateCompareTheme();
+    }
+
+    function ensureRenderer(T) {
+        if (three.renderer) return true;
+        three.T = T;
+        var w = els.host.clientWidth || 640, h = els.host.clientHeight || 480;
+        var renderer;
+        try {
+            renderer = new T.WebGLRenderer({ antialias: true });
+        } catch (err) {
+            return false;
+        }
+        renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+        renderer.setSize(w, h);
+        renderer.outputEncoding = T.sRGBEncoding;
+        renderer.toneMapping = T.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.5;
+        els.host.appendChild(renderer.domElement);
+        three.renderer = renderer;
+        three.scene = new T.Scene();
+        three.camera = new T.PerspectiveCamera(45, w / h, 0.01, 1000);
+        three.camera.position.set(0, 1.5, 3);
+        three.controls = new T.OrbitControls(three.camera, renderer.domElement);
+        three.controls.enableDamping = true;
+        three.controls.dampingFactor = 0.08;
+        three.controls.target.set(0, 0.5, 0);
+        three.controls.autoRotate = viewOpts.autoRotate;
+        three.controls.autoRotateSpeed = 2.0;
+        three.scene.add(new T.AmbientLight(0xffffff, 0.9));
+        var d1 = new T.DirectionalLight(0xffffff, 1.4); d1.position.set(3, 5, 4); three.scene.add(d1);
+        var d2 = new T.DirectionalLight(0xc8c8ff, 0.5); d2.position.set(-3, 2, -4); three.scene.add(d2);
+        applyThemeToScene();
+        three.ro = new ResizeObserver(resizeRenderer);
+        three.ro.observe(els.host);
+        renderer.domElement.addEventListener('webglcontextlost', function (ev) {
+            ev.preventDefault();
+            stopLoop();
+            setOverlay('<div class="l-empty"><h3>3D view was reset by the graphics driver</h3><button type="button" class="l-btn sm" data-ov="retry">' + L.icon('refresh', 14) + 'Reload model</button></div>');
+        });
+        renderer.domElement.addEventListener('webglcontextrestored', function () { three.url = null; updateCenter(); });
+        return true;
+    }
+
+    function resizeRenderer() {
+        if (!three.renderer || !els.host) return;
+        var w = els.host.clientWidth, h = els.host.clientHeight;
+        if (w < 2 || h < 2) return;
+        three.camera.aspect = w / h;
+        three.camera.updateProjectionMatrix();
+        three.renderer.setSize(w, h);
+        if (!three.raf && three.model) three.renderer.render(three.scene, three.camera);
+    }
+
+    function startLoop() {
+        if (three.raf || !visible || viewMode !== 'viewer' || !three.renderer) return;
+        var tick = function () {
+            three.raf = requestAnimationFrame(tick);
+            three.controls.update();
+            three.renderer.render(three.scene, three.camera);
+        };
+        three.raf = requestAnimationFrame(tick);
+    }
+    function stopLoop() {
+        if (three.raf) cancelAnimationFrame(three.raf);
+        three.raf = null;
+    }
+
+    function disposeObject(obj) {
+        if (!obj) return;
+        var seen = [];
+        function dm(m) {
+            if (!m || seen.indexOf(m) !== -1) return;
+            seen.push(m);
+            for (var k in m) { var v = m[k]; if (v && v.isTexture) v.dispose(); }
+            m.dispose();
+        }
+        obj.traverse(function (o) {
+            if (!o.isMesh) return;
+            if (o.geometry) o.geometry.dispose();
+            [o.material, o.userData._origMaterial, o.userData._clayMaterial, o.userData._untexturedMaterial].forEach(function (m) {
+                if (Array.isArray(m)) m.forEach(dm); else dm(m);
+            });
+        });
+    }
+
+    function hideModel() {
+        els.host.hidden = true;
+        stopLoop();
+    }
+
+    function showModel(entry) {
+        var url = entryUrl(entry);
+        els.host.hidden = false;
+        if (three.url === url && three.renderer) {
+            if (three.model) setOverlay('');
+            startLoop();
+            return;
+        }
+        rememberCamera();
+        three.url = url;
+        three.entryKey = keyOf(entry);
+        three.texturedUrl = url;
+        var variant = untexturedVariantOf(entry);
+        three.untexturedUrl = variant ? fileUrl(variant, rootOf(entry)) : null;
+        var target = viewOpts.showTextures ? url : (three.untexturedUrl || url);
+        three.stats = null;
+        loadingOverlay(entry.name, null);
+        L.loadThree().then(function (T) {
+            if (three.url !== url) return;
+            if (!ensureRenderer(T)) {
+                setOverlay('<div class="l-empty"><h3>WebGL is not available</h3><p>The 3D viewer needs WebGL. Try reloading the window.</p></div>');
+                return;
+            }
+            resizeRenderer();
+            loadModel(target, entry.name, false);
+            startLoop();
+        }).catch(function (err) {
+            if (three.url !== url) return;
+            three.url = null;
+            setOverlay('<div class="l-empty"><h3>Could not load the 3D viewer</h3><p>' + esc(err.message) + ' — check the internet connection (three.js loads from a CDN).</p>' +
+                '<button type="button" class="l-btn sm" data-ov="retry">' + L.icon('refresh', 14) + 'Try again</button></div>');
+        });
+    }
+
+    function loadingOverlay(name, pct) {
+        setOverlay('<div class="hy-loading"><span class="l-skeleton hy-loading-bar"></span><div class="hy-loading-text">Loading ' + esc(name) +
+            (pct !== null && pct !== undefined ? ' — ' + pct + '%' : '…') + '</div></div>', 'is-loading');
+    }
+
+    function loadModel(url, name, keepCamera) {
+        var T = three.T;
+        var token = ++three.token;
+        if (three.model) {
+            three.scene.remove(three.model);
+            disposeObject(three.model);
+            three.model = null;
+        }
+        var loader = new T.GLTFLoader();
+        var lastPct = -1;
+        loader.load(url, function (gltf) {
+            if (token !== three.token) { disposeObject(gltf.scene); return; }
+            var model = gltf.scene;
+            three.model = model;
+            three.activeUrl = url;
+            three.scene.add(model);
+            model.traverse(function (o) { if (o.isMesh && o.material) o.userData._origMaterial = o.material; });
+            if (!keepCamera) fitCamera(model, three.texturedUrl);
+            three.stats = computeStats(model);
+            applyViewOptions();
+            setOverlay('');
+            updateDetail();
+        }, function (xhr) {
+            if (token !== three.token || !xhr.lengthComputable) return;
+            var pct = Math.round((xhr.loaded / xhr.total) * 100);
+            if (pct !== lastPct && pct % 5 === 0) { lastPct = pct; loadingOverlay(name, pct); }
+        }, function (err) {
+            if (token !== three.token) return;
+            three.url = null;
+            setOverlay('<div class="l-empty"><h3>Could not load ' + esc(name) + '</h3><p>' + esc((err && err.message) || String(err)) + '</p>' +
+                '<button type="button" class="l-btn sm" data-ov="retry">' + L.icon('refresh', 14) + 'Try again</button></div>');
+        });
+    }
+
+    function fitCamera(model, memKey) {
+        var T = three.T;
+        var saved = cameraMemory[memKey];
+        if (saved) {
+            three.camera.position.set(saved.pos.x, saved.pos.y, saved.pos.z);
+            three.controls.target.set(saved.target.x, saved.target.y, saved.target.z);
+        } else {
+            var box = new T.Box3().setFromObject(model);
+            var center = box.getCenter(new T.Vector3());
+            var size = box.getSize(new T.Vector3());
+            var dist = Math.max(size.x, size.y, size.z) * 3.0 || 3;
+            three.camera.position.set(center.x + dist * 0.25, center.y + dist * 0.3, center.z + dist * 0.85);
+            three.controls.target.copy(center);
+        }
+        three.controls.update();
+    }
+
+    function rememberCamera() {
+        if (!three.camera || !three.texturedUrl || !three.model) return;
+        cameraMemory[three.texturedUrl] = {
+            pos: { x: three.camera.position.x, y: three.camera.position.y, z: three.camera.position.z },
+            target: { x: three.controls.target.x, y: three.controls.target.y, z: three.controls.target.z }
+        };
+    }
+
+    function computeStats(model) {
+        var s = { triangles: 0, vertices: 0, meshes: 0 };
+        model.traverse(function (o) {
+            if (!o.isMesh || !o.geometry) return;
+            s.meshes++;
+            var g = o.geometry, pos = g.attributes.position;
+            s.triangles += g.index ? g.index.count / 3 : (pos ? pos.count / 3 : 0);
+            if (pos) s.vertices += pos.count;
+        });
+        return s;
+    }
+
+    function applyViewOptions() {
+        if (three.controls) three.controls.autoRotate = viewOpts.autoRotate;
+        if (three.grid) three.grid.visible = viewOpts.showGrid;
+        if (!three.model) return;
+        var T = three.T;
+        // A real untextured variant file beats stripping maps
+        if (three.untexturedUrl) {
+            var want = viewOpts.showTextures ? three.texturedUrl : three.untexturedUrl;
+            if (want !== three.activeUrl) {
+                var label = want === three.texturedUrl ? 'textured model' : 'untextured variant';
+                loadingOverlay(label, null);
+                loadModel(want, label, true);
+                return;
+            }
+        }
+        three.model.traverse(function (o) {
+            if (!o.isMesh) return;
+            var ud = o.userData;
+            if (!ud._origMaterial) ud._origMaterial = o.material;
+            if (viewOpts.matcap) {
+                if (!ud._clayMaterial) ud._clayMaterial = new T.MeshStandardMaterial({ color: 0xb0a090, roughness: 0.7, metalness: 0.1 });
+                o.material = ud._clayMaterial;
+            } else if (!viewOpts.showTextures && !three.untexturedUrl) {
+                if (!ud._untexturedMaterial) {
+                    var orig = Array.isArray(ud._origMaterial) ? ud._origMaterial[0] : ud._origMaterial;
+                    var m = orig.clone();
+                    m.map = null; m.normalMap = null; m.roughnessMap = null; m.metalnessMap = null; m.aoMap = null; m.emissiveMap = null;
+                    m.needsUpdate = true;
+                    ud._untexturedMaterial = m;
+                }
+                o.material = ud._untexturedMaterial;
+            } else {
+                o.material = ud._origMaterial;
+            }
+            (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { m.wireframe = viewOpts.wireframe; });
+        });
+    }
+
+    /* ---- Concept art vs model comparison (Lumina.modal) ---- */
+    var cmp = null;
+    function updateCompareTheme() {
+        if (cmp && cmp.scene && three.T) cmp.scene.background = new three.T.Color(sceneColors().bg);
+    }
+    function openComparison(conceptSrc, entry, label) {
+        var body = document.createElement('div');
+        body.className = 'hy-cmp';
+        body.innerHTML =
+            '<div class="hy-cmp-panel"><span class="hy-cmp-label">2D concept</span><img alt="Concept art" src="' + esc(conceptSrc) + '"></div>' +
+            '<div class="hy-cmp-panel hy-cmp-3d"><span class="hy-cmp-label">3D model</span><span class="hy-cmp-hint">Drag to rotate · Scroll to zoom</span></div>';
+        var state = { raf: null, renderer: null, controls: null, scene: null, model: null, ro: null };
+        cmp = state;
+        L.modal({
+            title: 'Compare — ' + label,
+            body: body,
+            wide: true,
+            onClose: function () {
+                if (state.raf) cancelAnimationFrame(state.raf);
+                if (state.ro) state.ro.disconnect();
+                if (state.controls) state.controls.dispose();
+                if (state.model) disposeObject(state.model);
+                if (state.renderer) {
+                    state.renderer.dispose();
+                    state.renderer.forceContextLoss();
+                    if (state.renderer.domElement.parentNode) state.renderer.domElement.parentNode.removeChild(state.renderer.domElement);
+                }
+                state.closed = true;
+                if (cmp === state) cmp = null;
+            }
+        });
+        var host = body.querySelector('.hy-cmp-3d');
+        L.loadThree().then(function (T) {
+            if (state.closed) return;
+            requestAnimationFrame(function () {
+                if (state.closed) return;
+                var w = host.clientWidth || 400, h = host.clientHeight || 400;
+                var renderer = new T.WebGLRenderer({ antialias: true });
+                renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+                renderer.setSize(w, h);
+                renderer.outputEncoding = T.sRGBEncoding;
+                renderer.toneMapping = T.ACESFilmicToneMapping;
+                renderer.toneMappingExposure = 1.5;
+                host.appendChild(renderer.domElement);
+                state.renderer = renderer;
+                var scene = state.scene = new T.Scene();
+                scene.background = new T.Color(sceneColors().bg);
+                var camera = new T.PerspectiveCamera(45, w / h, 0.01, 1000);
+                camera.position.set(0, 1.5, 3);
+                var controls = state.controls = new T.OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.08;
+                scene.add(new T.AmbientLight(0xffffff, 0.9));
+                var d1 = new T.DirectionalLight(0xffffff, 1.4); d1.position.set(3, 5, 4); scene.add(d1);
+                var d2 = new T.DirectionalLight(0xc8c8ff, 0.5); d2.position.set(-3, 2, -4); scene.add(d2);
+                state.ro = new ResizeObserver(function () {
+                    var nw = host.clientWidth, nh = host.clientHeight;
+                    if (nw > 1 && nh > 1) { camera.aspect = nw / nh; camera.updateProjectionMatrix(); renderer.setSize(nw, nh); }
+                });
+                state.ro.observe(host);
+                new T.GLTFLoader().load(entryUrl(entry), function (gltf) {
+                    if (state.closed) { disposeObject(gltf.scene); return; }
+                    state.model = gltf.scene;
+                    scene.add(gltf.scene);
+                    var box = new T.Box3().setFromObject(gltf.scene);
+                    var c = box.getCenter(new T.Vector3()), s = box.getSize(new T.Vector3());
+                    var m = Math.max(s.x, s.y, s.z) || 1;
+                    camera.position.set(c.x, c.y + m * 0.3, c.z + m * 1.8);
+                    controls.target.copy(c);
+                    controls.update();
+                }, undefined, function () {
+                    host.insertAdjacentHTML('beforeend', '<div class="hy-cmp-err">Could not load the model</div>');
+                });
+                (function tick() {
+                    if (state.closed) return;
+                    state.raf = requestAnimationFrame(tick);
+                    controls.update();
+                    renderer.render(scene, camera);
+                })();
+            });
+        }).catch(function (err) {
+            host.insertAdjacentHTML('beforeend', '<div class="hy-cmp-err">3D viewer unavailable: ' + esc(err.message) + '</div>');
+        });
+    }
+
+    /* ============================================================
+       DETAIL PANE — .l-card sections, delegated events
+       ============================================================ */
+    function section(title, body, extraCls) {
+        return '<section class="l-card hy-sec' + (extraCls ? ' ' + extraCls : '') + '"><div class="hy-sec-head"><h3 class="l-label">' + esc(title) + '</h3></div><div class="hy-sec-body">' + body + '</div></section>';
+    }
+    function drow(label, value, raw) {
+        return '<div class="hy-row"><span>' + esc(label) + '</span><b>' + (raw ? value : esc(value)) + '</b></div>';
+    }
+    function gameSelect(attr, placeholder, exclude) {
+        return '<select class="l-select hy-game-sel" ' + attr + '><option value="">' + esc(placeholder) + '</option>' +
+            gamesList.filter(function (g) { return !exclude || exclude.indexOf(g.id) === -1; })
+                .map(function (g) { return '<option value="' + esc(g.id) + '">' + esc(g.name) + '</option>'; }).join('') + '</select>';
+    }
+    function genButton(label, enabled, action) {
+        var btn = '<button type="button" class="l-btn hy-gen-btn"' + (enabled ? ' data-act="' + action + '"' : ' disabled aria-disabled="true"') + '>' + L.icon('nodes', 16) + esc(label) + '</button>';
+        return enabled ? btn : '<span class="hy-gen-wrap" title="' + esc(GEN_HINT) + '">' + btn + '</span><p class="hy-hint">' + esc(GEN_HINT) + '</p>';
     }
 
     function updateDetail() {
-        if (!detailEl) return;
-        detailEl.innerHTML = renderDetailHTML();
-        bindDetailEvents();
+        if (!root) return;
+        var st = els.detail.scrollTop;
+        els.detail.innerHTML = renderDetail();
+        els.detail.scrollTop = st;
     }
 
-    /* ============================================================
-       RENDER — Toolbar
-       ============================================================ */
-    function renderToolbarHTML() {
-        var html = '<div class="hy-toolbar">';
-        html += '<span class="hy-toolbar-title">3D Asset Browser</span>';
-        html += '<div class="hy-toolbar-sep"></div>';
-
-        // Utility buttons
-        html += '<button class="hy-toolbar-btn" id="hy-btn-rebuild" title="Rescan all model directories">';
-        html += '\u21BB Rebuild Index</button>';
-        html += '<button class="hy-toolbar-btn" id="hy-btn-toggle-tree" title="Toggle folder panel">';
-        html += '<span style="font-size:14px;">&#9776;</span></button>';
-        html += '<button class="hy-toolbar-btn primary" id="hy-btn-refresh" title="Refresh folder tree">';
-        html += '\u21BB Refresh</button>';
-        html += '<div class="hy-toolbar-sep"></div>';
-
-        // Shortcut buttons
-        var devActive = selectedFilePath && selectedFilePath.indexOf(DEV_PATH) === 0;
-        var prodActive = selectedFilePath && selectedFilePath.indexOf(PROD_PATH) === 0;
-        html += '<button class="hy-shortcut' + (devActive ? ' active' : '') + '" id="hy-btn-dev" title="Navigate to assets/models/hunyuan/dev">';
-        html += '\uD83D\uDCC2 Dev</button>';
-        html += '<button class="hy-shortcut' + (prodActive ? ' active' : '') + '" id="hy-btn-prod" title="Navigate to assets/models/hunyuan/prod">';
-        html += '\uD83D\uDCC2 Prod</button>';
-        var outputActive = !collection && currentNavRoot === 'comfyui';
-        html += '<button class="hy-shortcut' + (outputActive ? ' active' : '') + '" id="hy-btn-output" title="Navigate to ComfyUI-Hunyuan output">';
-        html += '\uD83D\uDCE4 Output</button>';
-        html += '<div class="hy-toolbar-sep"></div>';
-
-        // 2D Art shortcuts
-        var charSheetActive = currentNavRoot === 'development' && selectedFilePath && selectedFilePath.indexOf(CHARACTER_SHEET_PATH) === 0;
-        html += '<button class="hy-shortcut' + (charSheetActive ? ' active' : '') + '" id="hy-btn-charsheet" title="Navigate to Character Sheet (Z:\\Development\\Character Sheet)">';
-        html += '\uD83C\uDFA8 Character Art</button>';
-        var conceptsActive = selectedFilePath && selectedFilePath.indexOf(CONCEPTS_UNAPPROVED_PATH) === 0;
-        html += '<button class="hy-shortcut' + (conceptsActive ? ' active' : '') + '" id="hy-btn-concepts" title="Navigate to pipeline concept art (pending review)">';
-        html += '\uD83D\uDDBC Unapproved</button>';
-        var prerenderActive = selectedFilePath && selectedFilePath.indexOf(CONCEPTS_APPROVED_PATH) === 0;
-        html += '<button class="hy-shortcut' + (prerenderActive ? ' active' : '') + '" id="hy-btn-prerender" title="Navigate to curated concept art (ready for 3D)">';
-        html += '\u2705 Approved</button>';
-        html += '<div class="hy-toolbar-sep"></div>';
-
-        // Highlights — starred models from every folder and game
-        var hlActive = collection && collection.type === 'highlights';
-        html += '<button class="hy-shortcut hy-shortcut-gold' + (hlActive ? ' active' : '') + '" id="hy-btn-highlights" title="Starred models from every game and folder">';
-        html += '\u2605 Highlights' + (collectionCounts.__starred ? ' <span class="hy-shortcut-count">' + collectionCounts.__starred + '</span>' : '') + '</button>';
-
-        // Games dropdown — filter models by game tag
-        var gameActive = collection && collection.type !== 'highlights';
-        html += '<div class="hy-dropdown">';
-        html += '<button class="hy-dropdown-btn' + (gameActive ? ' active' : '') + '" id="hy-game-dropdown-btn">';
-        html += '\uD83C\uDFAE ' + (gameActive ? escapeHtml(collection.label) : 'Games') + ' \u25BE</button>';
-        html += '<div class="hy-dropdown-menu" id="hy-game-menu">';
-        if (collection) {
-            html += '<div class="hy-dropdown-item" data-collection="exit">';
-            html += '<span class="hy-dropdown-item-icon">\uD83D\uDCC1</span><span class="hy-dropdown-item-name">Back to folders</span></div>';
-            html += '<div class="hy-dropdown-divider"></div>';
+    function renderDetail() {
+        var list = multiEntries();
+        if (list.length) return renderMultiDetail(list);
+        var e = selected;
+        if (!e) {
+            return section('Details', '<div class="l-empty hy-detail-empty"><p>Select a file or folder to see its details, view options and actions.</p></div>');
         }
-        html += '<div class="hy-dropdown-item" data-collection="untagged">';
-        html += '<span class="hy-dropdown-item-icon">\u25CC</span><span class="hy-dropdown-item-name">Untagged models</span>';
-        html += '<span class="hy-dropdown-item-hint">' + (collectionCounts.__untagged || 0) + '</span></div>';
-        html += '<div class="hy-dropdown-divider"></div>';
-        if (gamesList.length > 0) {
-            // Games with tagged models first, then the rest alphabetically
-            var sortedGames = gamesList.slice().sort(function(a, b) {
-                var ca = collectionCounts[a.id] || 0, cb = collectionCounts[b.id] || 0;
-                if ((ca > 0) !== (cb > 0)) return ca > 0 ? -1 : 1;
-                return a.name.localeCompare(b.name);
-            });
-            for (var i = 0; i < sortedGames.length; i++) {
-                var g = sortedGames[i];
-                var gc = collectionCounts[g.id] || 0;
-                var isActiveGame = gameActive && collection.id === g.id;
-                html += '<div class="hy-dropdown-item' + (isActiveGame ? ' active' : '') + (gc ? '' : ' dim') + '" data-collection="game" data-game-id="' + escapeHtml(g.id) + '" data-game-name="' + escapeHtml(g.name) + '">';
-                html += '<span class="hy-dropdown-item-icon">' + (g.icon || '\uD83C\uDFAE') + '</span>';
-                html += '<span class="hy-dropdown-item-name">' + escapeHtml(g.name) + '</span>';
-                html += '<span class="hy-dropdown-item-hint">' + (gc || '') + '</span>';
-                html += '</div>';
-            }
-        } else {
-            html += '<div class="hy-dropdown-item" style="color:#6a6450; cursor:default;">Loading games\u2026</div>';
-        }
-        html += '</div></div>';
-
-        html += '<div class="hy-toolbar-spacer"></div>';
-        html += '<input type="text" class="hy-toolbar-search" id="hy-tree-search" placeholder="Filter tree\u2026" value="' + escapeHtml(treeSearchQuery) + '">';
-        html += '</div>';
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — Tree Header (with root selector)
-       ============================================================ */
-    function renderTreeHeaderHTML() {
-        var rootLabel = (NAV_ROOTS[savedNavRoot || currentNavRoot] || NAV_ROOTS['project']).label;
         var html = '';
-        if (collection) {
-            html += '<span style="display:flex; align-items:center; gap:6px; color:#f0c850;">';
-            html += (collection.type === 'highlights' ? '\u2605 ' : '\uD83C\uDFAE ') + escapeHtml(collection.label.toUpperCase());
-            html += ' <span class="hy-tree-badge">' + (collectionLoading ? '\u2026' : collectionItems.length) + '</span>';
-            html += '<span class="hy-collection-exit" id="hy-collection-exit" title="Back to folders">\u2715</span>';
-            html += '</span>';
-        } else {
-            html += '<span style="display:flex; align-items:center; gap:6px;">';
-            html += '\uD83D\uDCC1 ' + escapeHtml(rootLabel.toUpperCase());
-            html += '<span class="hy-tree-header-arrow">\u25BE</span>';
-            html += '</span>';
-        }
-        html += '<div class="hy-tree-sort">';
-        html += '<button class="hy-tree-sort-btn' + (treeSortMode === 'name' ? ' active' : '') + '" data-sort="name" title="Sort by name">Name</button>';
-        html += '<button class="hy-tree-sort-btn' + (treeSortMode === 'date' ? ' active' : '') + '" data-sort="date" title="Sort by last updated">Date</button>';
-        html += '<button class="hy-tree-sort-btn' + (showFavoritesOnly ? ' active' : '') + '" id="hy-fav-filter" title="Show favorites only" style="color:' + (showFavoritesOnly ? '#d4af37' : '#6a6450') + '">\u2605</button>';
-        html += '</div>';
-        html += '<div class="hy-dropdown-menu" id="hy-root-menu">';
+        var isFile = e.type === 'file';
+        var model = isFile && isModel(e.ext);
+        var fl = model ? flagsOf(e) : {};
 
-        var roots = Object.keys(NAV_ROOTS);
-        for (var i = 0; i < roots.length; i++) {
-            var key = roots[i];
-            var r = NAV_ROOTS[key];
-            var active = key === currentNavRoot ? ' active' : '';
-            html += '<div class="hy-dropdown-item' + active + '" data-root="' + escapeHtml(key) + '">';
-            html += '<span class="hy-dropdown-item-icon">\uD83D\uDCC1</span>';
-            html += '<span class="hy-dropdown-item-name">' + escapeHtml(r.label) + '</span>';
-            if (key === currentNavRoot) {
-                html += '<span class="hy-dropdown-item-hint">\u2713</span>';
-            }
-            html += '</div>';
-        }
-        // Quick nav items
-        html += '<div class="hy-dropdown-divider"></div>';
-        html += '<div class="hy-dropdown-item" data-nav="shared_assets">';
-        html += '<span class="hy-dropdown-item-icon">\uD83D\uDCE6</span>';
-        html += '<span class="hy-dropdown-item-name">Shared Assets</span>';
-        html += '</div>';
-
-        html += '</div>';
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — Folder Tree (Left Pane Scroll Content)
-       ============================================================ */
-    function countModelsInDir(entries) {
-        if (!entries) return 0;
-        var count = 0;
-        for (var i = 0; i < entries.length; i++) {
-            if (entries[i].type === 'file' && isModel(entries[i].ext) && !isUntexturedVariant(entries[i].name)) count++;
-        }
-        return count;
-    }
-
-    function sortTreeEntries(entries) {
-        var sorted = entries.slice();
-        sorted.sort(function(a, b) {
-            // Dirs always before files
-            if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
-            if (treeSortMode === 'date') {
-                // Most recent first
-                var ma = a.mtime || '';
-                var mb = b.mtime || '';
-                if (ma !== mb) return ma > mb ? -1 : 1;
-            }
-            return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-        });
-        return sorted;
-    }
-
-    function renderTreeNodes(dirPath, depth) {
-        var entries = treeCache[dirPath];
-        if (!entries) {
-            if (loadingDirs[dirPath]) {
-                return '<div class="hy-tree-loading" style="padding-left:' + (depth * 16 + 28) + 'px">Loading\u2026</div>';
-            }
-            return '';
-        }
-
-        var html = '';
-        var query = treeSearchQuery.toLowerCase();
-        var sorted = sortTreeEntries(entries);
-
-        for (var i = 0; i < sorted.length; i++) {
-            var e = sorted[i];
-
-            // Hide untextured variant files (shown via Show Textures toggle instead)
-            if (e.type === 'file' && isUntexturedVariant(e.name)) continue;
-
-            // Filter by search
-            if (query && e.name.toLowerCase().indexOf(query) === -1 && e.type === 'file') continue;
-
-            // Filter by type
-            if (treeTypeFilter !== 'all' && e.type === 'file') {
-                if (e.ext !== treeTypeFilter) continue;
-            }
-
-            // Filter favorites only
-            if (showFavoritesOnly && e.type === 'file') {
-                var fl = getFlags(e.path);
-                if (!fl.starred) continue;
-            }
-
-            var indent = depth * 16;
-            var isExp = expandedDirs[e.path];
-            var isSel = e.path === selectedFilePath;
-            var isMulti = !!selectedPaths[e.path];
-
-            if (e.type === 'dir') {
-                var arrow = isExp ? '\u25BE' : '\u25B8';
-                var childModelCount = treeCache[e.path] ? countModelsInDir(treeCache[e.path]) : 0;
-                html += '<div class="hy-tree-node' + (isSel ? ' selected' : '') + (isMulti ? ' multi-selected' : '') + '" data-dir="' + escapeHtml(e.path) + '" style="padding-left:' + indent + 'px">';
-                html += '<span class="hy-tree-arrow">' + arrow + '</span>';
-                html += '<span class="hy-tree-icon">' + (isExp ? '\uD83D\uDCC2' : '\uD83D\uDCC1') + '</span>';
-                html += '<span class="hy-tree-name">' + escapeHtml(e.name) + '</span>';
-                if (childModelCount > 0) {
-                    html += '<span class="hy-tree-badge">' + childModelCount + '</span>';
-                }
-                html += '</div>';
-
-                if (isExp) {
-                    html += renderTreeNodes(e.path, depth + 1);
-                }
-            } else {
-                var cls = 'hy-tree-node';
-                if (isSel) cls += ' selected';
-                if (isMulti) cls += ' multi-selected';
-                if (isModel(e.ext)) cls += ' model-file';
-                if (isImage(e.ext)) cls += ' image-file';
-                // Mark items in compare tray
-                for (var ci = 0; ci < compareTray.length; ci++) {
-                    if (compareTray[ci].path === e.path) { cls += ' in-compare'; break; }
-                }
-
-                html += '<div class="' + cls + '" data-file="' + escapeHtml(e.path) + '" style="padding-left:' + (indent + 16) + 'px">';
-                html += '<span class="hy-tree-icon">' + getFileIcon(e) + '</span>';
-                html += '<span class="hy-tree-name">' + escapeHtml(e.name) + '</span>';
-                var isStarred = getFlags(e.path).starred;
-                html += '<span class="hy-tree-star' + (isStarred ? ' active' : '') + '" data-star-key="' + escapeHtml(flagKey(e.path)) + '" title="Toggle favorite">\u2605</span>';
-                html += getFlagIndicator(flagKey(e.path));
-                html += '<span class="hy-tree-meta">';
-                if (e.size != null) {
-                    html += '<span class="hy-tree-size">' + formatSize(e.size) + '</span>';
-                }
-                if (e.mtime) {
-                    html += '<span class="hy-tree-date">' + formatDateShort(e.mtime) + '</span>';
-                }
-                html += '</span>';
-                html += '</div>';
-            }
-        }
-
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — 3D Viewer (Center Pane Content)
-       ============================================================ */
-    function renderViewerHTML() {
-        var html = '<div class="hy-viewer-surface" id="hy-viewer-surface">';
-
-        if (!selectedEntry) {
-            html += '<div class="hy-viewer-empty">';
-            html += '<div class="hy-viewer-empty-icon">';
-            html += '<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">';
-            html += '<path d="M32 8L56 20V44L32 56L8 44V20L32 8Z" stroke="#909090" stroke-width="1.5" fill="none" stroke-linejoin="round"/>';
-            html += '<path d="M32 8L32 56" stroke="#909090" stroke-width="1" stroke-dasharray="3 3"/>';
-            html += '<path d="M8 20L32 32L56 20" stroke="#909090" stroke-width="1" stroke-dasharray="3 3"/>';
-            html += '</svg>';
-            html += '</div>';
-            html += '<div class="hy-viewer-empty-text">Select a file to preview</div>';
-            html += '<div class="hy-viewer-empty-sub">Click any .glb or .gltf model in the tree</div>';
-            html += '</div>';
-        } else if (selectedEntry.type === 'file' && isPreviewable(selectedEntry.ext)) {
-            html += '<div id="hy-three-container" style="width:100%;height:100%;"></div>';
-            html += '<div class="hy-viewer-loading" id="hy-viewer-loading">';
-            html += '<div class="hy-viewer-loading-text">Loading 3D model\u2026</div>';
-            html += '<div class="hy-viewer-loading-sub">' + escapeHtml(selectedEntry.name) + '</div>';
-            html += '</div>';
-        } else if (selectedEntry.type === 'file' && isImage(selectedEntry.ext)) {
-            html += '<img class="hy-viewer-image" src="' + buildFileUrl(selectedEntry.path) + '" alt="' + escapeHtml(selectedEntry.name) + '">';
-        } else if (selectedEntry.type === 'dir') {
-            var dirEntries = treeCache[selectedEntry.path] || [];
-            var modelCount = countModelsInDir(dirEntries);
-            html += '<div class="hy-viewer-empty">';
-            html += '<div class="hy-viewer-empty-icon">\uD83D\uDCC2</div>';
-            html += '<div class="hy-viewer-empty-text">' + escapeHtml(selectedEntry.name) + '</div>';
-            html += '<div class="hy-viewer-empty-sub">' + dirEntries.length + ' items' + (modelCount > 0 ? ' \u00B7 ' + modelCount + ' models' : '') + '</div>';
-            html += '</div>';
-        } else {
-            html += '<div class="hy-viewer-empty">';
-            html += '<div class="hy-viewer-empty-icon">' + getFileIcon(selectedEntry) + '</div>';
-            html += '<div class="hy-viewer-empty-text">' + escapeHtml(selectedEntry.name) + '</div>';
-            html += '<div class="hy-viewer-empty-sub">' + (selectedEntry.ext || '').toUpperCase() + ' \u00B7 ' + formatSize(selectedEntry.size) + '</div>';
-            html += '</div>';
-        }
-
-        html += '</div>';
-        html += '<div class="hy-viewer-controls">Drag to rotate \u00B7 Scroll to zoom \u00B7 Shift+drag to pan \u00B7 Shift+click file to compare</div>';
-        return html;
-    }
-
-    /* ============================================================
-       RENDER — Detail Panel (Right Pane Content)
-       ============================================================ */
-    function renderMultiSelectDetailHTML() {
-        var paths = Object.keys(selectedPaths);
-        var files = paths.filter(function(p) { var e = selectedPaths[p]; return e && e.type === 'file'; });
-        var dirs = paths.filter(function(p) { var e = selectedPaths[p]; return e && e.type === 'dir'; });
-        var totalSize = 0;
-        files.forEach(function(p) { var e = selectedPaths[p]; if (e && e.size) totalSize += e.size; });
-        var canDelete = paths.every(function(p) { return isDeletablePath(p); });
-
-        var html = '<div class="hy-detail-content">';
-        html += '<div class="hy-detail-title" style="color:#00d4ff;">' + paths.length + ' Items Selected</div>';
-        html += '<div class="hy-detail-subtitle">' + files.length + ' file(s), ' + dirs.length + ' folder(s)</div>';
-
-        html += '<div class="hy-detail-section">';
-        html += '<div class="hy-detail-section-title">Selection Info</div>';
-        html += '<div class="hy-detail-row"><span class="hy-detail-label">Total Size</span><span class="hy-detail-value">' + formatSize(totalSize) + '</span></div>';
-        html += '</div>';
-
-        html += '<div class="hy-detail-section">';
-        html += '<div class="hy-detail-section-title">Selected Items</div>';
-        for (var i = 0; i < paths.length && i < 15; i++) {
-            var name = paths[i].split('/').pop();
-            var icon = selectedPaths[paths[i]] && selectedPaths[paths[i]].type === 'dir' ? '\uD83D\uDCC1' : '\uD83D\uDCCE';
-            html += '<div style="font-size:11px;padding:2px 0;color:#e0dcd0;">' + icon + ' ' + escapeHtml(name) + '</div>';
-        }
-        if (paths.length > 15) {
-            html += '<div style="font-size:11px;padding:2px 0;color:#6a6450;">... and ' + (paths.length - 15) + ' more</div>';
-        }
-        html += '</div>';
-
-        var modelCount = selectedModelKeys().length;
-        if (modelCount > 0) {
-            html += '<hr class="hy-detail-divider">';
-            html += '<div class="hy-detail-section">';
-            html += '<div class="hy-detail-section-title">Tag ' + modelCount + ' Model(s)</div>';
-            html += renderGameSelect('hy-multi-add-game', '+ Add all to game\u2026');
-            html += renderGameSelect('hy-multi-remove-game', '\u2212 Remove all from game\u2026');
-            html += '<div class="hy-flag-row" style="margin-top:6px;">';
-            html += '<button class="hy-flag-btn starred-btn" data-action="multi-star"><span class="hy-flag-icon">\u2605</span> Star all</button>';
-            html += '<button class="hy-flag-btn" data-action="multi-unstar">\u2606 Unstar all</button>';
-            html += '</div>';
-            html += '</div>';
-        }
-
-        html += '<hr class="hy-detail-divider">';
-        html += '<div class="hy-detail-section">';
-        if (canDelete) {
-            html += '<button class="hy-action-btn delete-btn" data-action="delete-selected"><span class="hy-action-btn-icon">\uD83D\uDDD1</span>Delete ' + paths.length + ' Item(s)</button>';
-        } else {
-            html += '<div style="font-size:11px;color:#6a6450;padding:4px 0;">Delete is only available for items within assets/</div>';
-        }
-        html += '<button class="hy-action-btn" data-action="clear-selection"><span class="hy-action-btn-icon">\u2715</span>Clear Selection</button>';
-        html += '</div>';
-        html += '</div>';
-        return html;
-    }
-
-    function selectedModelKeys() {
-        return Object.keys(selectedPaths).filter(function(p) {
-            var e = selectedPaths[p];
-            return e && e.type === 'file' && isModel(e.ext);
-        }).map(flagKey);
-    }
-
-    function getRelatedFiles(entry) {
-        if (!entry || entry.type !== 'file') return [];
-        // Get the base name (without extension) and find siblings with same prefix
-        var parts = entry.path.split('/');
-        var dirPath = parts.length > 1 ? parts.slice(0, -1).join('/') : '';
-        var siblings = treeCache[dirPath] || [];
-        var baseName = entry.name.replace(/\.[^.]+$/, ''); // strip extension
-
-        var related = [];
-        for (var i = 0; i < siblings.length; i++) {
-            var s = siblings[i];
-            if (s.path === entry.path) continue; // skip self
-            if (s.type === 'dir') continue;
-            var sibBase = s.name.replace(/\.[^.]+$/, '');
-            // Match: same base name, or sibling starts with base name (e.g., bandit_metallic.jpg for bandit.glb)
-            if (sibBase === baseName || sibBase.indexOf(baseName + '_') === 0 || sibBase.indexOf(baseName + '.') === 0) {
-                // Skip untextured variants — handled by Show Textures toggle
-                if (isUntexturedVariant(s.name)) continue;
-                related.push(s);
-            }
-        }
-        return related;
-    }
-
-    function renderDetailHTML() {
-        var multiCount = getMultiSelectCount();
-        if (multiCount > 0) {
-            return renderMultiSelectDetailHTML();
-        }
-        if (!selectedEntry) {
-            return '<div class="hy-detail-empty">Select a file or folder<br>to view details</div>';
-        }
-
-        var e = selectedEntry;
-        var isStarred = getFlags(e.path).starred;
-        var html = '<div class="hy-detail-content' + (isStarred ? ' starred' : '') + '">';
-
-        /* Title */
-        html += '<div class="hy-detail-title">' + escapeHtml(e.name) + '</div>';
-        html += '<div class="hy-detail-subtitle">' + escapeHtml(e.path) + '</div>';
-
-        /* File info */
-        html += '<div class="hy-detail-section">';
-        html += '<div class="hy-detail-section-title">File Info</div>';
-
-        if (e.type === 'file') {
-            html += '<div class="hy-detail-row"><span class="hy-detail-label">Type</span><span class="hy-detail-value">' + escapeHtml((e.ext || '').toUpperCase().replace('.', '')) + '</span></div>';
-            html += '<div class="hy-detail-row"><span class="hy-detail-label">Size</span><span class="hy-detail-value">' + formatSize(e.size) + '</span></div>';
-            if (e.mtime) {
-                html += '<div class="hy-detail-row"><span class="hy-detail-label">Modified</span><span class="hy-detail-value">' + formatDate(e.mtime) + '</span></div>';
-            }
-            html += '<div class="hy-detail-row"><span class="hy-detail-label">3D Model</span><span class="hy-detail-value">' + (isModel(e.ext) ? '<span style="color:#22c55e">Yes</span>' : 'No') + '</span></div>';
-            html += '<div class="hy-detail-row"><span class="hy-detail-label">Previewable</span><span class="hy-detail-value">' + (isPreviewable(e.ext) ? '<span style="color:#22c55e">Yes</span>' : '<span style="color:#6a6450">No</span>') + '</span></div>';
-
-            // Geometry stats — shown when model is loaded
-            if (isPreviewable(e.ext) && modelStats) {
-                html += '</div>';
-                html += '<div class="hy-detail-section">';
-                html += '<div class="hy-detail-section-title">Geometry</div>';
-                html += '<div class="hy-detail-row"><span class="hy-detail-label">Triangles</span><span class="hy-detail-value">' + formatNumber(modelStats.triangles) + '</span></div>';
-                html += '<div class="hy-detail-row"><span class="hy-detail-label">Vertices</span><span class="hy-detail-value">' + formatNumber(modelStats.vertices) + '</span></div>';
-                html += '<div class="hy-detail-row"><span class="hy-detail-label">Meshes</span><span class="hy-detail-value">' + formatNumber(modelStats.meshes) + '</span></div>';
+        // Info
+        var info = '<div class="hy-name">' + esc(e.name) + '</div><div class="hy-path">' + esc((ROOT_SHORT[rootOf(e)] || '') + ' / ' + e.path) + '</div>';
+        if (isFile) {
+            info += drow('Type', (e.ext || '').replace('.', '').toUpperCase() || '—') + drow('Size', L.fmt.bytes(e.size)) + (e.mtime ? drow('Modified', L.fmt.dateTime(e.mtime)) : '');
+            if (isPreviewable(e.ext) && three.stats && three.entryKey === keyOf(e)) {
+                info += drow('Triangles', fmtNum(three.stats.triangles)) + drow('Vertices', fmtNum(three.stats.vertices)) + drow('Meshes', fmtNum(three.stats.meshes));
             }
         } else {
-            var dirEntries = treeCache[e.path] || [];
-            html += '<div class="hy-detail-row"><span class="hy-detail-label">Type</span><span class="hy-detail-value">Directory</span></div>';
-            html += '<div class="hy-detail-row"><span class="hy-detail-label">Items</span><span class="hy-detail-value">' + dirEntries.length + '</span></div>';
-            html += '<div class="hy-detail-row"><span class="hy-detail-label">Models</span><span class="hy-detail-value">' + countModelsInDir(dirEntries) + '</span></div>';
+            var de = treeCache[e.path];
+            info += drow('Type', 'Folder') + drow('Items', de === undefined ? '…' : String(de.length)) + drow('Models', de === undefined ? '…' : String(countModels(de)));
         }
-        html += '</div>';
-
-        /* Path */
-        html += '<div class="hy-detail-section">';
-        html += '<div class="hy-detail-section-title">Path</div>';
-        html += '<div class="hy-detail-path">' + escapeHtml(e.path) + '</div>';
-        html += '</div>';
-
-        /* Concept Art — show the original 2D art used to generate this 3D model */
-        if (e.type === 'file' && isModel(e.ext)) {
-            var conceptBase = e.name.replace(/\.[^.]+$/, '').replace(/_1$/, '').replace(/_\d{5}_?$/, '');
-            var conceptUrl = '/api/pipeline/concepts/find-art?name=' + encodeURIComponent(conceptBase);
-            html += '<hr class="hy-detail-divider">';
-            html += '<div class="hy-detail-section">';
-            html += '<div class="hy-detail-section-title">Concept Art</div>';
-            html += '<div class="hy-concept-art-wrapper" title="Click for full size">';
-            html += '<img class="hy-concept-art-img" src="' + conceptUrl + '" alt="' + escapeHtml(conceptBase) + '" data-concept-name="' + escapeHtml(conceptBase) + '" onerror="this.parentNode.innerHTML=\'<div class=hy-concept-art-none>No concept art found for ' + escapeHtml(conceptBase) + '</div>\'" />';
-            html += '</div>';
-            html += '</div>';
-        }
-
-        /* Related Files — show sibling files with same base name */
-        if (e.type === 'file') {
-            var related = getRelatedFiles(e);
-            if (related.length > 0) {
-                html += '<hr class="hy-detail-divider">';
-                html += '<div class="hy-detail-section">';
-                html += '<div class="hy-detail-section-title">Related Files (' + related.length + ')</div>';
-                var totalRelatedSize = 0;
-                for (var ri = 0; ri < related.length; ri++) {
-                    var rf = related[ri];
-                    if (rf.size) totalRelatedSize += rf.size;
-                    var rfIcon = getFileIcon(rf);
-                    var rfColor = isModel(rf.ext) ? '#00d4ff' : isImage(rf.ext) ? '#a78bfa' : '#e0dcd0';
-                    html += '<div class="hy-related-item" data-related-path="' + escapeHtml(rf.path) + '" title="' + escapeHtml(rf.path) + '">';
-                    html += '<span class="hy-related-item-icon">' + rfIcon + '</span>';
-                    html += '<span class="hy-related-item-name" style="color:' + rfColor + ';">' + escapeHtml(rf.name) + '</span>';
-                    html += '<span class="hy-related-item-size">' + formatSize(rf.size) + '</span>';
-                    html += '</div>';
-                }
-                html += '<div class="hy-detail-row" style="margin-top:6px;"><span class="hy-detail-label">Total Related</span><span class="hy-detail-value">' + formatSize(totalRelatedSize) + '</span></div>';
-                html += '</div>';
-            }
-        }
-
-        /* View Options — only for previewable 3D models */
-        if (e.type === 'file' && isPreviewable(e.ext)) {
-            html += '<hr class="hy-detail-divider">';
-            html += '<div class="hy-detail-section">';
-            html += '<div class="hy-detail-section-title">View Options</div>';
-            html += '<div class="hy-view-opts">';
-            html += renderViewToggle('showTextures', 'Show Textures', 'Display embedded textures & materials');
-            html += renderViewToggle('wireframe', 'Wireframe', 'Overlay wireframe on model');
-            html += renderViewToggle('showGrid', 'Show Grid', 'Toggle ground grid');
-            html += renderViewToggle('autoRotate', 'Auto-Rotate', 'Slowly spin the model');
-            html += renderViewToggle('matcap', 'Clay / Matcap', 'Override with neutral clay material');
-            html += '</div>';
-            html += '</div>';
-        }
-
-        /* Flags — model files only */
-        if (e.type === 'file' && isModel(e.ext)) {
-            var fl = getFlags(e.path);
-            html += '<hr class="hy-detail-divider">';
-            html += '<div class="hy-detail-section">';
-            html += '<div class="hy-detail-section-title">Flags</div>';
-            html += '<div class="hy-flag-row">';
-            html += '<button class="hy-flag-btn polish-btn' + (fl.polish ? ' active' : '') + '" data-action="flag-polish"><span class="hy-flag-icon">+</span> Needs Polish</button>';
-            html += '<button class="hy-flag-btn starred-btn' + (fl.starred ? ' active' : '') + '" data-action="flag-starred"><span class="hy-flag-icon">\u2605</span> Starred</button>';
-            html += '</div>';
-
-            /* Games — own tags (removable) + tags inherited from the concept art */
-            var ownGames = fl.games || [];
-            var ct = getConceptTagsFor(e.name);
-            var inheritedGames = ((ct && ct.games) || []).filter(function(g) { return ownGames.indexOf(g) === -1; });
-            html += '<div class="hy-detail-section-title" style="margin-top:12px;">Games</div>';
-            html += '<div class="hy-game-tags">';
-            for (var og = 0; og < ownGames.length; og++) {
-                html += '<span class="hy-game-tag">' + escapeHtml(gameLabel(ownGames[og])) +
-                    '<span class="hy-game-tag-x" data-remove-game="' + escapeHtml(ownGames[og]) + '" title="Remove tag">\u2715</span></span>';
-            }
-            for (var ig = 0; ig < inheritedGames.length; ig++) {
-                html += '<span class="hy-game-tag inherited" title="Tagged on the concept art">' + escapeHtml(gameLabel(inheritedGames[ig])) + ' \u00B7 concept</span>';
-            }
-            if (!ownGames.length && !inheritedGames.length) html += '<span class="hy-game-tag-empty">Not tagged \u2014 library only</span>';
-            html += '</div>';
-            html += renderGameSelect('hy-add-game', '+ Add to game\u2026', ownGames.concat(inheritedGames));
-            html += '</div>';
-        }
-
-        html += '<hr class="hy-detail-divider">';
-
-        /* Actions */
-        html += '<div class="hy-detail-section">';
-        html += '<div class="hy-detail-section-title">Actions</div>';
-        html += '<div class="hy-actions">';
-
-        /* Reveal in Explorer */
-        html += '<button class="hy-action-btn" data-action="reveal"><span class="hy-action-btn-icon">\uD83D\uDCC2</span>Reveal in Explorer</button>';
-
-        /* Copy path */
-        html += '<button class="hy-action-btn" data-action="copy-path"><span class="hy-action-btn-icon">\uD83D\uDCCE</span>Copy Path</button>';
-
-        /* Model-specific actions */
-        if (e.type === 'file' && isModel(e.ext)) {
-            html += '<hr class="hy-detail-divider">';
-            html += '<button class="hy-action-btn approve-btn" data-action="approve"><span class="hy-action-btn-icon">\u2705</span>Approve to Shared Assets</button>';
-        }
-
-        /* Directory-specific actions */
-        if (e.type === 'dir') {
-            html += '<hr class="hy-detail-divider">';
-            var dirModels = treeCache[e.path] ? treeCache[e.path].filter(function(x) { return x.type === 'file' && isModel(x.ext); }) : [];
-            if (dirModels.length > 0) {
-                html += '<button class="hy-action-btn approve-btn" data-action="approve-all"><span class="hy-action-btn-icon">\u2705</span>Approve All Models (' + dirModels.length + ')</button>';
-            }
-            html += '<button class="hy-action-btn generate-btn" data-action="generate-folder"><span class="hy-action-btn-icon">\u2728</span>Generate Models (Folder)</button>';
-        }
-
-        /* Generate single */
-        if (e.type === 'file') {
-            html += '<button class="hy-action-btn generate-btn" data-action="generate-single"><span class="hy-action-btn-icon">\u2728</span>Generate Model</button>';
-        }
-
-        /* Delete — only for items within assets/ */
-        if (isDeletablePath(e.path)) {
-            html += '<hr class="hy-detail-divider">';
-            html += '<button class="hy-action-btn delete-btn" data-action="delete"><span class="hy-action-btn-icon">\uD83D\uDDD1</span>Delete' + (e.type === 'dir' ? ' Folder' : '') + '</button>';
-        }
-
-        html += '</div>';
-        html += '</div>';
-        html += '</div>';
-
-        return html;
-    }
-
-    /* ============================================================
-       EVENT BINDING — split by pane for targeted updates
-       ============================================================ */
-    function bindToolbarEvents() {
-        var rebuildBtn = document.getElementById('hy-btn-rebuild');
-        if (rebuildBtn) rebuildBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            rebuildIndex();
-        });
-
-        // Toggle folder tree panel
-        var toggleTreeBtn = document.getElementById('hy-btn-toggle-tree');
-        if (toggleTreeBtn) toggleTreeBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            var pane = document.getElementById('hy-tree-pane');
-            var resizer = document.getElementById('hy-resizer');
-            if (pane) {
-                pane.classList.toggle('collapsed');
-                if (resizer) resizer.style.display = pane.classList.contains('collapsed') ? 'none' : '';
-            }
-        });
-
-        var refreshBtn = document.getElementById('hy-btn-refresh');
-        if (refreshBtn) refreshBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            if (collection) {
-                fetchFlags().then(refreshCollection);
-                return;
-            }
-            // Preserve expandedDirs so open folders stay open after refresh
-            var savedExpanded = Object.keys(expandedDirs).filter(function(k) { return expandedDirs[k]; });
-            treeCache = {};
-            loadingDirs = {};
-            // Reload root, then re-expand all previously open directories
-            loadDirectory('').then(function() {
-                if (savedExpanded.length === 0) { updateTree(); return; }
-                // Sort by depth so parents load before children
-                savedExpanded.sort(function(a, b) { return a.split('/').length - b.split('/').length; });
-                var chain = Promise.resolve();
-                savedExpanded.forEach(function(dir) {
-                    chain = chain.then(function() {
-                        expandedDirs[dir] = true;
-                        return loadDirectory(dir);
-                    });
-                });
-                chain.then(function() { updateTree(); });
-            });
-        });
-
-        // Dev shortcut
-        var devBtn = document.getElementById('hy-btn-dev');
-        if (devBtn) devBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            navigateToPath(DEV_PATH, 'project');
-        });
-
-        // Prod shortcut
-        var prodBtn = document.getElementById('hy-btn-prod');
-        if (prodBtn) prodBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            navigateToPath(PROD_PATH, 'project');
-        });
-
-        // Output shortcut (ComfyUI) — auto-filter to GLB + sort by date
-        var outputBtn = document.getElementById('hy-btn-output');
-        if (outputBtn) outputBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            treeTypeFilter = '.glb';
-            treeSortMode = 'date';
-            updateFilterBar();
-            navigateToPath(COMFYUI_OUTPUT_PATH, 'comfyui');
-        });
-
-        // Character Sheet shortcut (Z:\Development\Character Sheet)
-        var charSheetBtn = document.getElementById('hy-btn-charsheet');
-        if (charSheetBtn) charSheetBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            navigateToPath(CHARACTER_SHEET_PATH, 'development');
-        });
-
-        // Concepts output shortcut (pipeline/concepts/output)
-        var conceptsBtn = document.getElementById('hy-btn-concepts');
-        if (conceptsBtn) conceptsBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            navigateToPath(CONCEPTS_UNAPPROVED_PATH, 'project');
-        });
-
-        // Pre-render shortcut (pipeline/concepts/pre-render)
-        var prerenderBtn = document.getElementById('hy-btn-prerender');
-        if (prerenderBtn) prerenderBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            navigateToPath(CONCEPTS_APPROVED_PATH, 'project');
-        });
-
-        // Game shortcuts dropdown toggle
-        var gameDropBtn = document.getElementById('hy-game-dropdown-btn');
-        var gameMenu = document.getElementById('hy-game-menu');
-        if (gameDropBtn && gameMenu) {
-            gameDropBtn.addEventListener('click', function(ev) {
-                ev.stopPropagation();
-                toggleDropdown(gameMenu);
-            });
-        }
-
-        // Game dropdown items — open a game collection, untagged list, or go back to folders
-        if (gameMenu) {
-            var gameItems = gameMenu.querySelectorAll('[data-collection]');
-            for (var i = 0; i < gameItems.length; i++) {
-                (function(item) {
-                    item.addEventListener('click', function(ev) {
-                        ev.stopPropagation();
-                        var kind = this.getAttribute('data-collection');
-                        closeAllDropdowns();
-                        if (kind === 'exit') exitCollection();
-                        else if (kind === 'untagged') openCollection('untagged', null, 'Untagged');
-                        else openCollection('game', this.getAttribute('data-game-id'), this.getAttribute('data-game-name'));
-                    });
-                })(gameItems[i]);
-            }
-        }
-
-        var highlightsBtn = document.getElementById('hy-btn-highlights');
-        if (highlightsBtn) highlightsBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            if (collection && collection.type === 'highlights') exitCollection();
-            else openCollection('highlights', null, 'Highlights');
-        });
-
-        // Search
-        var searchEl = document.getElementById('hy-tree-search');
-        if (searchEl) {
-            searchEl.addEventListener('input', function() {
-                treeSearchQuery = this.value;
-                updateTree();
-                // Re-focus search after tree update
-                var newSearch = document.getElementById('hy-tree-search');
-                if (newSearch) {
-                    newSearch.focus();
-                    newSearch.setSelectionRange(newSearch.value.length, newSearch.value.length);
-                }
-            });
-        }
-    }
-
-    function bindTreeHeaderEvents() {
-        if (!treeHeaderEl) return;
-
-        var rootMenu = document.getElementById('hy-root-menu');
-        treeHeaderEl.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            if (ev.target.closest('#hy-collection-exit')) {
-                exitCollection();
-                return;
-            }
-            /* Favorites filter toggle */
-            if (ev.target.id === 'hy-fav-filter' || ev.target.closest('#hy-fav-filter')) {
-                showFavoritesOnly = !showFavoritesOnly;
-                updateTree();
-                /* Re-render header to update button state */
-                if (treeHeaderEl) treeHeaderEl.innerHTML = renderTreeHeaderHTML();
-                bindTreeHeaderEvents();
-                return;
-            }
-            var sortBtn = ev.target.closest('.hy-tree-sort-btn');
-            if (sortBtn) {
-                var mode = sortBtn.getAttribute('data-sort');
-                if (mode && mode !== treeSortMode) {
-                    treeSortMode = mode;
-                    updateTree();
-                }
-                return;
-            }
-            if (rootMenu) toggleDropdown(rootMenu);
-        });
-
-        if (rootMenu) {
-            // Root selection items
-            var rootItems = rootMenu.querySelectorAll('[data-root]');
-            for (var i = 0; i < rootItems.length; i++) {
-                (function(item) {
-                    item.addEventListener('click', function(ev) {
-                        ev.stopPropagation();
-                        var root = this.getAttribute('data-root');
-                        closeAllDropdowns();
-                        switchRoot(root);
-                    });
-                })(rootItems[i]);
-            }
-
-            // Navigation items
-            var navItems = rootMenu.querySelectorAll('[data-nav]');
-            for (var j = 0; j < navItems.length; j++) {
-                (function(item) {
-                    item.addEventListener('click', function(ev) {
-                        ev.stopPropagation();
-                        var nav = this.getAttribute('data-nav');
-                        closeAllDropdowns();
-                        navigateToPath(nav, 'project');
-                    });
-                })(navItems[j]);
-            }
-        }
-    }
-
-    function bindTreeEvents() {
-        if (!treeScrollEl) return;
-
-        /* Directory clicks — toggle expand/collapse + select (with multi-select) */
-        var dirNodes = treeScrollEl.querySelectorAll('[data-dir]');
-        for (var i = 0; i < dirNodes.length; i++) {
-            (function(node) {
-                node.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    var dirPath = this.getAttribute('data-dir');
-                    var entry = findEntryByPath(dirPath);
-                    if (ev.ctrlKey || ev.metaKey || ev.shiftKey) {
-                        handleMultiSelectClick(dirPath, entry, ev);
-                        return;
-                    }
-                    // Normal click — clear multi-select
-                    if (getMultiSelectCount() > 0) {
-                        selectedPaths = {};
-                        updateMultiBar();
-                    }
-                    lastClickedPath = dirPath;
-                    onDirClick(dirPath);
-                });
-            })(dirNodes[i]);
-        }
-
-        /* File clicks — select only (with multi-select / compare tray) */
-        var fileNodes = treeScrollEl.querySelectorAll('[data-file]');
-        for (var j = 0; j < fileNodes.length; j++) {
-            (function(node) {
-                node.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    var filePath = this.getAttribute('data-file');
-                    var entry = findEntryByPath(filePath);
-                    // Shift+click on previewable models → add to compare tray
-                    if (ev.shiftKey && entry && entry.type === 'file' && isPreviewable(entry.ext)) {
-                        toggleCompareTray(filePath, entry);
-                        return;
-                    }
-                    if (ev.ctrlKey || ev.metaKey || ev.shiftKey) {
-                        handleMultiSelectClick(filePath, entry, ev);
-                        return;
-                    }
-                    // Normal click — clear multi-select
-                    if (getMultiSelectCount() > 0) {
-                        selectedPaths = {};
-                        updateMultiBar();
-                    }
-                    lastClickedPath = filePath;
-                    onFileClick(filePath);
-                });
-            })(fileNodes[j]);
-        }
-
-        /* Collection rows (game / highlights view) */
-        var collectionNodes = treeScrollEl.querySelectorAll('[data-ckey]');
-        for (var ck = 0; ck < collectionNodes.length; ck++) {
-            (function(node) {
-                node.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    onCollectionItemClick(this.getAttribute('data-ckey'));
-                });
-            })(collectionNodes[ck]);
-        }
-
-        /* Inline star toggle on file items */
-        var starBtns = treeScrollEl.querySelectorAll('.hy-tree-star');
-        for (var si = 0; si < starBtns.length; si++) {
-            (function(star) {
-                star.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    var starKey = this.getAttribute('data-star-key');
-                    if (starKey) {
-                        toggleFlagKey(starKey, 'starred');
-                        updateTree();
-                        if (selectedEntry && starKey === flagKey(selectedEntry.path)) updateDetail();
-                    }
-                });
-            })(starBtns[si]);
-        }
-    }
-
-    function bindDetailEvents() {
-        if (!detailEl) return;
-
-        /* Action buttons (includes flag buttons) */
-        var actionBtns = detailEl.querySelectorAll('.hy-action-btn, .hy-flag-btn');
-        for (var b = 0; b < actionBtns.length; b++) {
-            (function(btn) {
-                btn.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    var action = this.getAttribute('data-action');
-                    if (!selectedEntry && getMultiSelectCount() === 0) return;
-
-                    if (action === 'reveal') {
-                        revealInExplorer(selectedEntry.path);
-                    } else if (action === 'copy-path') {
-                        if (navigator.clipboard) {
-                            navigator.clipboard.writeText(selectedEntry.path).then(function() {
-                                showToast('Path copied', 'success');
-                            }).catch(function() {});
-                        }
-                    } else if (action === 'approve') {
-                        approveAsset(selectedEntry.path);
-                    } else if (action === 'approve-all') {
-                        approveAllInDir(selectedEntry.path);
-                    } else if (action === 'generate-folder') {
-                        showToast('Generation queued for: ' + selectedEntry.name, 'info');
-                    } else if (action === 'generate-single') {
-                        showToast('Generation queued for: ' + selectedEntry.name, 'info');
-                    } else if (action === 'flag-polish') {
-                        toggleFlag(selectedEntry.path, 'polish');
-                        updateDetail();
-                        updateTree();
-                    } else if (action === 'flag-starred') {
-                        toggleFlag(selectedEntry.path, 'starred');
-                        updateDetail();
-                        updateTree();
-                    } else if (action === 'multi-star' || action === 'multi-unstar') {
-                        updateFlags(selectedModelKeys(), { starred: action === 'multi-star' });
-                        updateTree();
-                    } else if (action === 'delete') {
-                        confirmDelete([selectedEntry.path]);
-                    } else if (action === 'delete-selected') {
-                        confirmDelete(Object.keys(selectedPaths));
-                    } else if (action === 'clear-selection') {
-                        clearMultiSelect();
-                    }
-                });
-            })(actionBtns[b]);
-        }
-
-        /* Game tagging — single model */
-        var addGameSel = detailEl.querySelector('#hy-add-game');
-        if (addGameSel) addGameSel.addEventListener('change', function() {
-            if (!this.value || !selectedEntry) return;
-            updateFlags([flagKey(selectedEntry.path)], { addGames: [this.value] }).then(updateDetail);
-            updateDetail();
-        });
-        var removeGameBtns = detailEl.querySelectorAll('[data-remove-game]');
-        for (var rg = 0; rg < removeGameBtns.length; rg++) {
-            (function(btn) {
-                btn.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    if (!selectedEntry) return;
-                    updateFlags([flagKey(selectedEntry.path)], { removeGames: [this.getAttribute('data-remove-game')] }).then(updateDetail);
-                    updateDetail();
-                });
-            })(removeGameBtns[rg]);
-        }
-
-        /* Game tagging — multi-select (bulk) */
-        var multiAdd = detailEl.querySelector('#hy-multi-add-game');
-        if (multiAdd) multiAdd.addEventListener('change', function() {
-            if (!this.value) return;
-            var keys = selectedModelKeys();
-            var label = gameLabel(this.value);
-            updateFlags(keys, { addGames: [this.value] }).then(function() {
-                showToast('Tagged ' + keys.length + ' model(s) \u2192 ' + label, 'success');
-                updateTree();
-            });
-            this.value = '';
-        });
-        var multiRemove = detailEl.querySelector('#hy-multi-remove-game');
-        if (multiRemove) multiRemove.addEventListener('change', function() {
-            if (!this.value) return;
-            var keys = selectedModelKeys();
-            var label = gameLabel(this.value);
-            updateFlags(keys, { removeGames: [this.value] }).then(function() {
-                showToast('Removed ' + label + ' from ' + keys.length + ' model(s)', 'success');
-            });
-            this.value = '';
-        });
-
-        /* View option checkboxes — apply WITHOUT re-render to preserve Three.js */
-        var viewCheckboxes = detailEl.querySelectorAll('[data-viewopt]');
-        for (var v = 0; v < viewCheckboxes.length; v++) {
-            (function(cb) {
-                cb.addEventListener('change', function() {
-                    var key = this.getAttribute('data-viewopt');
-                    viewOpts[key] = this.checked;
-                    applyViewOptions();
-                });
-            })(viewCheckboxes[v]);
-        }
-
-        /* Related file clicks — navigate to that file */
-        var relatedItems = detailEl.querySelectorAll('[data-related-path]');
-        for (var r = 0; r < relatedItems.length; r++) {
-            (function(item) {
-                item.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    var filePath = this.getAttribute('data-related-path');
-                    if (filePath) onFileClick(filePath);
-                });
-            })(relatedItems[r]);
-        }
-
-        /* Concept art click → open side-by-side comparison */
-        var conceptArt = detailEl.querySelector('.hy-concept-art-wrapper');
-        if (conceptArt) {
-            conceptArt.addEventListener('click', function(ev) {
-                ev.stopPropagation();
-                var img = conceptArt.querySelector('.hy-concept-art-img');
-                if (!img || !img.naturalWidth) return;
-                var conceptName = img.getAttribute('data-concept-name') || '';
-                var modelUrl = selectedEntry ? buildFileUrl(selectedEntry.path) : null;
-                openComparisonModal(img.src, modelUrl, conceptName);
-            });
-        }
-    }
-
-    /** Side-by-side 2D concept art + interactive 3D model comparison modal */
-    function openComparisonModal(conceptSrc, modelUrl, label) {
-        var overlay = document.createElement('div');
-        overlay.className = 'hy-compare-overlay';
-        overlay.innerHTML =
-            '<div class="hy-compare-header">' +
-                '<div class="hy-compare-title">' + (label || 'Comparison') + '</div>' +
-                '<button class="hy-compare-close">ESC to Close</button>' +
-            '</div>' +
-            '<div class="hy-compare-body">' +
-                '<div class="hy-compare-panel">' +
-                    '<div class="hy-compare-panel-label">2D Concept</div>' +
-                    '<img src="' + conceptSrc + '" alt="Concept Art" />' +
-                '</div>' +
-                '<div class="hy-compare-panel" id="hy-compare-3d">' +
-                    '<div class="hy-compare-panel-label">3D Model</div>' +
-                    '<div class="hy-compare-hint">Drag to rotate &middot; Scroll to zoom</div>' +
-                '</div>' +
+        if (model) {
+            info += '<div class="hy-flags">' +
+                '<button type="button" class="l-btn sm hy-flag' + (fl.starred ? ' is-on' : '') + '" data-act="star" aria-pressed="' + !!fl.starred + '">★ ' + (fl.starred ? 'Starred' : 'Star') + '</button>' +
+                '<button type="button" class="l-btn sm hy-flag is-polish' + (fl.polish ? ' is-on' : '') + '" data-act="polish" aria-pressed="' + !!fl.polish + '">+ Needs polish</button>' +
             '</div>';
+        }
+        html += section('Info', info, fl.starred ? 'is-starred' : '');
 
-        document.body.appendChild(overlay);
+        // View options
+        if (isFile && isPreviewable(e.ext)) {
+            html += section('View options',
+                viewCheck('showTextures', 'Show textures', three.untexturedUrl && three.entryKey === keyOf(e) ? 'Swaps to the untextured file' : 'Embedded textures & materials') +
+                viewCheck('wireframe', 'Wireframe', 'Show mesh edges') +
+                viewCheck('showGrid', 'Grid', 'Ground grid') +
+                viewCheck('autoRotate', 'Auto-rotate', 'Turntable') +
+                viewCheck('matcap', 'Clay', 'Neutral material for form'));
+        }
 
-        // Close handlers
-        var closeModal = function() {
-            if (cmpAnimId) cancelAnimationFrame(cmpAnimId);
-            if (cmpRenderer) { cmpRenderer.dispose(); cmpRenderer = null; }
-            if (cmpControls) { cmpControls.dispose(); cmpControls = null; }
-            overlay.remove();
-        };
-        overlay.querySelector('.hy-compare-close').addEventListener('click', closeModal);
-        overlay.addEventListener('click', function(e) {
-            if (e.target === overlay) closeModal();
-        });
-        var onKey = function(e) {
-            if (e.key === 'Escape') { closeModal(); document.removeEventListener('keydown', onKey); }
-        };
-        document.addEventListener('keydown', onKey);
+        // Games
+        if (model) {
+            var own = fl.games || [];
+            var ct = conceptTagsFor(e.name);
+            var inherited = ((ct && ct.games) || []).filter(function (g) { return own.indexOf(g) === -1; });
+            var tags = own.map(function (g) {
+                return '<span class="l-chip hy-tag">' + esc(gameLabel(g)) + '<button type="button" class="hy-tag-x" data-remove-game="' + esc(g) + '" aria-label="Remove ' + esc(gameLabel(g)) + '">' + L.icon('close', 12) + '</button></span>';
+            }).concat(inherited.map(function (g) {
+                return '<span class="l-chip hy-tag is-inherited" title="Tagged on the concept art">' + esc(gameLabel(g)) + ' · concept</span>';
+            })).join('');
+            html += section('Games', '<div class="hy-tags">' + (tags || '<span class="hy-hint">Not tagged — library only</span>') + '</div>' +
+                gameSelect('data-add-game', '+ Add to game…', own.concat(inherited)));
+        }
 
-        // Build 3D viewer in the right panel
-        if (!modelUrl || typeof window.THREE === 'undefined') return;
-        var container = document.getElementById('hy-compare-3d');
-        if (!container) return;
-        var cmpScene, cmpCamera, cmpRenderer, cmpControls, cmpAnimId;
+        // Concept art
+        if (model) {
+            var cb = baseName(e.name).replace(/_1$/, '').replace(/_\d{5}_?$/, '');
+            html += section('Concept art', '<button type="button" class="hy-concept" data-act="compare" data-concept="' + esc(cb) + '" title="Compare with the 3D model">' +
+                '<img alt="Concept art for ' + esc(cb) + '" src="/api/pipeline/concepts/find-art?name=' + encodeURIComponent(cb) + '" onerror="this.parentNode.outerHTML=\'<p class=&quot;hy-hint&quot;>No concept art found for this model.</p>\'"></button>' +
+                '<p class="hy-hint">Click to compare side by side.</p>');
+        }
 
-        // Wait a frame for layout
-        requestAnimationFrame(function() {
-            var T = window.THREE;
-            var w = container.clientWidth;
-            var h = container.clientHeight;
-            if (w < 10 || h < 10) return;
+        // Related files
+        var rel = relatedFiles(e);
+        if (rel.length) {
+            html += section('Related files (' + rel.length + ')', rel.map(function (r) {
+                return '<button type="button" class="hy-rel ' + kindClass(r) + '" data-related="' + esc(r.path) + '" title="' + esc(r.path) + '">' +
+                    '<span class="hy-node-ico">' + fileIcon(r, 16) + '</span><span class="hy-rel-name">' + esc(r.name) + '</span><span class="hy-rel-size">' + L.fmt.bytes(r.size) + '</span></button>';
+            }).join(''));
+        }
 
-            cmpScene = new T.Scene();
-            cmpScene.background = new T.Color(0x2a2a3a);
-            cmpCamera = new T.PerspectiveCamera(45, w / h, 0.01, 1000);
-            cmpCamera.position.set(0, 1.5, 3);
-            cmpRenderer = new T.WebGLRenderer({ antialias: true });
-            cmpRenderer.setSize(w, h);
-            cmpRenderer.setPixelRatio(window.devicePixelRatio);
-            if (cmpRenderer.outputColorSpace !== undefined) cmpRenderer.outputColorSpace = T.SRGBColorSpace;
-            else cmpRenderer.outputEncoding = T.sRGBEncoding;
-            cmpRenderer.toneMapping = T.ACESFilmicToneMapping;
-            cmpRenderer.toneMappingExposure = 1.5;
-            container.appendChild(cmpRenderer.domElement);
-
-            cmpControls = new T.OrbitControls(cmpCamera, cmpRenderer.domElement);
-            cmpControls.enableDamping = true;
-            cmpControls.dampingFactor = 0.08;
-            cmpControls.target.set(0, 0.5, 0);
-
-            cmpScene.add(new T.AmbientLight(0xffffff, 0.9));
-            var d1 = new T.DirectionalLight(0xffffff, 1.4); d1.position.set(3, 5, 4); cmpScene.add(d1);
-            var d2 = new T.DirectionalLight(0xc8c8ff, 0.5); d2.position.set(-3, 2, -4); cmpScene.add(d2);
-            var grid = new T.GridHelper(10, 20, 0x4a4a5a, 0x3a3a4a); cmpScene.add(grid);
-
-            var loader = new T.GLTFLoader();
-            loader.load(modelUrl, function(gltf) {
-                var model = gltf.scene;
-                cmpScene.add(model);
-                var box = new T.Box3().setFromObject(model);
-                var center = box.getCenter(new T.Vector3());
-                var size = box.getSize(new T.Vector3());
-                var maxDim = Math.max(size.x, size.y, size.z);
-                var dist = maxDim * 1.8;
-                cmpCamera.position.set(center.x, center.y + maxDim * 0.3, center.z + dist);
-                cmpControls.target.copy(center);
-                cmpControls.update();
-            });
-
-            function animate() {
-                cmpAnimId = requestAnimationFrame(animate);
-                cmpControls.update();
-                cmpRenderer.render(cmpScene, cmpCamera);
-            }
-            animate();
-        });
+        // Actions
+        var acts = '<button type="button" class="l-btn" data-act="reveal">' + L.icon('folder', 16) + 'Reveal in Explorer</button>' +
+            '<button type="button" class="l-btn ghost" data-act="copy">' + L.icon('code', 16) + 'Copy path</button>';
+        if (model) {
+            acts += rootOf(e) === 'project'
+                ? '<button type="button" class="l-btn" data-act="approve">' + L.icon('check', 16) + 'Approve to shared assets</button>'
+                : '<span title="Approval copies from the Lumina project folder only"><button type="button" class="l-btn" disabled>' + L.icon('check', 16) + 'Approve to shared assets</button></span>';
+        }
+        if (e.type === 'dir') {
+            acts += '<button type="button" class="l-btn" data-act="grid">' + L.icon('grid', 16) + 'Show as grid</button>';
+            var dirModels = (treeCache[e.path] || []).filter(function (x) { return x.type === 'file' && isModel(x.ext) && !isUntexturedVariant(x.name); });
+            if (dirModels.length && rootOf(e) === 'project') acts += '<button type="button" class="l-btn" data-act="approve-all">' + L.icon('check', 16) + 'Approve all models (' + dirModels.length + ')</button>';
+            var imgs = approvedImagesIn(e);
+            acts += genButton(imgs.length ? 'Generate models (' + imgs.length + ')' : 'Generate models', imgs.length > 0, 'gen-folder');
+        } else {
+            acts += genButton('Generate 3D model', isApprovedConcept(e), 'gen-file');
+        }
+        if (isDeletable(e)) acts += '<button type="button" class="l-btn danger" data-act="delete">' + L.icon('trash', 16) + 'Delete' + (e.type === 'dir' ? ' folder' : '') + '</button>';
+        html += section('Actions', '<div class="hy-actions">' + acts + '</div>');
+        return html;
     }
 
-    /* ============================================================
-       THREE.JS VIEWER
-       ============================================================ */
-    function initThreeViewer(entry) {
-        var modelUrl = buildFileUrl(entry.path);
-        if (modelUrl === currentModelUrl) return;
-        currentModelUrl = modelUrl;
+    function viewCheck(key, label, hint) {
+        return '<label class="l-check hy-opt"><input type="checkbox" data-viewopt="' + key + '"' + (viewOpts[key] ? ' checked' : '') + '>' +
+            '<span class="hy-opt-text"><span>' + esc(label) + '</span><small>' + esc(hint) + '</small></span></label>';
+    }
 
-        // Track textured/untextured variant paths
-        texturedModelUrl = modelUrl;
-        var variantPath = getUntexturedVariantPath(entry);
-        untexturedVariantUrl = variantPath ? buildFileUrl(variantPath) : null;
-        activeModelUrl = viewOpts.showTextures ? texturedModelUrl : (untexturedVariantUrl || texturedModelUrl);
+    function renderMultiDetail(list) {
+        var files = list.filter(function (x) { return x.type === 'file'; });
+        var total = files.reduce(function (s, x) { return s + (x.size || 0); }, 0);
+        var models = selectedModelKeys();
+        var concepts = list.filter(isApprovedConcept);
+        var html = section(list.length + ' items selected',
+            drow('Files', String(files.length)) + drow('Folders', String(list.length - files.length)) + drow('Total size', L.fmt.bytes(total)) +
+            '<ul class="hy-multi-list">' + list.slice(0, 12).map(function (x) { return '<li>' + esc(x.name) + '</li>'; }).join('') +
+            (list.length > 12 ? '<li class="hy-hint">… and ' + (list.length - 12) + ' more</li>' : '') + '</ul>');
+        if (models.length) {
+            html += section('Tag ' + models.length + ' model' + (models.length === 1 ? '' : 's'),
+                gameSelect('data-multi-add', '+ Add all to game…') + gameSelect('data-multi-remove', '− Remove all from game…') +
+                '<div class="hy-flags"><button type="button" class="l-btn sm" data-act="multi-star">★ Star all</button><button type="button" class="l-btn sm ghost" data-act="multi-unstar">☆ Unstar all</button></div>');
+        }
+        var acts = genButton(concepts.length ? 'Generate models (' + concepts.length + ')' : 'Generate models', concepts.length > 0 && concepts.length === list.length, 'gen-multi');
+        if (list.every(isDeletable)) acts += '<button type="button" class="l-btn danger" data-act="delete-multi">' + L.icon('trash', 16) + 'Delete ' + list.length + ' item(s)</button>';
+        acts += '<button type="button" class="l-btn ghost" data-act="clear-multi">' + L.icon('close', 16) + 'Clear selection</button>';
+        return html + section('Actions', '<div class="hy-actions">' + acts + '</div>');
+    }
+    function selectedModelKeys() {
+        return multiEntries().filter(function (x) { return x.type === 'file' && isModel(x.ext); }).map(keyOf);
+    }
 
-        disposeThree();
-
-        var container = document.getElementById('hy-three-container');
-        if (!container) return;
-
-        if (typeof window.THREE === 'undefined') {
-            loadThreeJS(function() { buildScene(container, activeModelUrl); });
-        } else {
-            buildScene(container, activeModelUrl);
+    function onDetailClick(ev) {
+        var rm = ev.target.closest('[data-remove-game]');
+        if (rm && selected) { updateFlags([keyOf(selected)], { removeGames: [rm.getAttribute('data-remove-game')] }); return; }
+        var rel = ev.target.closest('[data-related]');
+        if (rel) { selectEntry(findEntry(rel.getAttribute('data-related'))); return; }
+        var b = ev.target.closest('[data-act]');
+        if (!b || b.disabled) return;
+        var act = b.getAttribute('data-act');
+        var e = selected;
+        switch (act) {
+            case 'star': if (e) toggleFlag(keyOf(e), 'starred'); break;
+            case 'polish': if (e) toggleFlag(keyOf(e), 'polish'); break;
+            case 'reveal': if (e) L.busy(b, reveal({ root: rootOf(e), path: e.path })); break;
+            case 'copy':
+                if (e) copyText(e.path).then(function () { L.toast('Path copied', 'ok'); }, function () { L.toast('Could not copy', 'bad'); });
+                break;
+            case 'approve': if (e) L.busy(b, approve(e.path).then(function (d) { if (d) L.toast('Approved → ' + d.destination, 'ok'); })); break;
+            case 'approve-all': if (e) approveAll(e, b); break;
+            case 'grid': setViewMode('grid'); break;
+            case 'compare': {
+                var img = b.querySelector('img');
+                if (img && img.naturalWidth && e) openComparison(img.src, e, b.getAttribute('data-concept') || e.name);
+                break;
+            }
+            case 'gen-file': if (e) openGenerate([e.name]); break;
+            case 'gen-folder': if (e) openGenerate(approvedImagesIn(e).map(function (x) { return x.name; })); break;
+            case 'gen-multi': openGenerate(multiEntries().filter(isApprovedConcept).map(function (x) { return x.name; })); break;
+            case 'delete': if (e) confirmDelete([e]); break;
+            case 'delete-multi': confirmDelete(multiEntries()); break;
+            case 'clear-multi': clearMulti(); break;
+            case 'multi-star': updateFlags(selectedModelKeys(), { starred: true }); break;
+            case 'multi-unstar': updateFlags(selectedModelKeys(), { starred: false }); break;
         }
     }
 
-    function loadThreeJS(callback) {
-        var base = 'https://cdn.jsdelivr.net/npm/three@0.137.0/';
-        var script1 = document.createElement('script');
-        script1.src = base + 'build/three.min.js';
-        script1.onload = function() {
-            var script2 = document.createElement('script');
-            script2.src = base + 'examples/js/controls/OrbitControls.js';
-            script2.onload = function() {
-                var script3 = document.createElement('script');
-                script3.src = base + 'examples/js/loaders/GLTFLoader.js';
-                script3.onload = callback;
-                document.head.appendChild(script3);
-            };
-            document.head.appendChild(script2);
-        };
-        document.head.appendChild(script1);
-    }
-
-    function buildScene(container, modelUrl) {
-        var THREE = window.THREE;
-        var w = container.clientWidth;
-        var h = container.clientHeight;
-
-        threeScene = new THREE.Scene();
-        threeScene.background = new THREE.Color(0x2a2a3a);
-
-        threeCamera = new THREE.PerspectiveCamera(45, w / h, 0.01, 1000);
-        threeCamera.position.set(0, 1.5, 3);
-
-        threeRenderer = new THREE.WebGLRenderer({ antialias: true });
-        threeRenderer.setSize(w, h);
-        threeRenderer.setPixelRatio(window.devicePixelRatio);
-        if (threeRenderer.outputColorSpace !== undefined) {
-            threeRenderer.outputColorSpace = THREE.SRGBColorSpace;
-        } else {
-            threeRenderer.outputEncoding = THREE.sRGBEncoding;
-        }
-        threeRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-        threeRenderer.toneMappingExposure = 1.5;
-        container.appendChild(threeRenderer.domElement);
-
-        threeControls = new THREE.OrbitControls(threeCamera, threeRenderer.domElement);
-        threeControls.enableDamping = true;
-        threeControls.dampingFactor = 0.08;
-        threeControls.target.set(0, 0.5, 0);
-
-        // Lighting — brighter to match Blender-style viewport
-        threeScene.add(new THREE.AmbientLight(0xffffff, 0.9));
-        var dir1 = new THREE.DirectionalLight(0xffffff, 1.4);
-        dir1.position.set(3, 5, 4);
-        threeScene.add(dir1);
-        var dir2 = new THREE.DirectionalLight(0xc8c8ff, 0.5);
-        dir2.position.set(-3, 2, -4);
-        threeScene.add(dir2);
-
-        // Grid — lighter lines on mid-grey background
-        gridHelper = new THREE.GridHelper(10, 20, 0x4a4a5a, 0x3a3a4a);
-        gridHelper.visible = viewOpts.showGrid;
-        threeScene.add(gridHelper);
-
-        // Auto-rotate
-        threeControls.autoRotate = viewOpts.autoRotate;
-        threeControls.autoRotateSpeed = 2.0;
-
-        // Load model
-        var loader = new THREE.GLTFLoader();
-        loader.load(modelUrl, function(gltf) {
-            loadedModel = gltf.scene;
-            threeScene.add(loadedModel);
-
-            loadedModel.traverse(function(obj) {
-                if (obj.isMesh && obj.material) {
-                    obj.userData._origMaterial = obj.material;
-                }
-            });
-
-            var box = new THREE.Box3().setFromObject(loadedModel);
-            var center = box.getCenter(new THREE.Vector3());
-            var size = box.getSize(new THREE.Vector3());
-            var maxDim = Math.max(size.x, size.y, size.z);
-
-            // Check for saved camera position
-            var saved = cameraMemory[modelUrl];
-            if (saved) {
-                threeCamera.position.set(saved.pos.x, saved.pos.y, saved.pos.z);
-                threeControls.target.set(saved.target.x, saved.target.y, saved.target.z);
-            } else {
-                // Front-left view (camera on right), zoomed out
-                var dist = maxDim * 3.0;
-                threeCamera.position.set(
-                    center.x + dist * 0.25,     // offset right (view front-left)
-                    center.y + dist * 0.3,     // slightly above
-                    center.z + dist * 0.85     // in front
-                );
-                threeControls.target.copy(center);
-            }
-            threeControls.update();
-
+    function onDetailChange(ev) {
+        var t = ev.target;
+        if (t.hasAttribute('data-viewopt')) {
+            viewOpts[t.getAttribute('data-viewopt')] = t.checked;
+            savePrefs();
             applyViewOptions();
-
-            // Compute geometry stats
-            var stats = { triangles: 0, vertices: 0, meshes: 0 };
-            loadedModel.traverse(function(obj) {
-                if (obj.isMesh && obj.geometry) {
-                    stats.meshes++;
-                    var geo = obj.geometry;
-                    if (geo.index) {
-                        stats.triangles += geo.index.count / 3;
-                    } else if (geo.attributes.position) {
-                        stats.triangles += geo.attributes.position.count / 3;
-                    }
-                    if (geo.attributes.position) {
-                        stats.vertices += geo.attributes.position.count;
-                    }
-                }
-            });
-            modelStats = stats;
-            updateDetail();
-
-            var loading = document.getElementById('hy-viewer-loading');
-            if (loading) loading.style.display = 'none';
-        }, undefined, function(err) {
-            console.error('[HunyuanTab] Model load error:', err);
-            var loading = document.getElementById('hy-viewer-loading');
-            if (loading) {
-                loading.querySelector('.hy-viewer-loading-text').textContent = 'Failed to load model';
-                loading.querySelector('.hy-viewer-loading-sub').textContent = String(err);
-            }
-        });
-
-        function animate() {
-            threeAnimId = requestAnimationFrame(animate);
-            threeControls.update();
-            threeRenderer.render(threeScene, threeCamera);
-        }
-        animate();
-
-        var resizeObs = new ResizeObserver(function() {
-            var nw = container.clientWidth;
-            var nh = container.clientHeight;
-            if (nw > 0 && nh > 0 && threeRenderer) {
-                threeCamera.aspect = nw / nh;
-                threeCamera.updateProjectionMatrix();
-                threeRenderer.setSize(nw, nh);
-            }
-        });
-        resizeObs.observe(container);
-    }
-
-    function disposeThree() {
-        // Save camera position for this model before disposing
-        if (currentModelUrl && threeCamera && threeControls) {
-            cameraMemory[currentModelUrl] = {
-                pos: { x: threeCamera.position.x, y: threeCamera.position.y, z: threeCamera.position.z },
-                target: { x: threeControls.target.x, y: threeControls.target.y, z: threeControls.target.z }
-            };
-        }
-        if (threeAnimId) { cancelAnimationFrame(threeAnimId); threeAnimId = null; }
-        if (threeRenderer) {
-            threeRenderer.dispose();
-            var canvas = threeRenderer.domElement;
-            if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
-            threeRenderer = null;
-        }
-        if (threeScene) {
-            threeScene.traverse(function(obj) {
-                if (obj.geometry) obj.geometry.dispose();
-                if (obj.material) {
-                    if (Array.isArray(obj.material)) {
-                        obj.material.forEach(function(m) { m.dispose(); });
-                    } else {
-                        obj.material.dispose();
-                    }
-                }
-            });
-            threeScene = null;
-        }
-        threeCamera = null;
-        threeControls = null;
-        currentModelUrl = null;
-        loadedModel = null;
-        modelStats = null;
-        gridHelper = null;
-    }
-
-    /* ============================================================
-       COMPARE TRAY — Shift+click to add models for comparison
-       ============================================================ */
-    function toggleCompareTray(filePath, entry) {
-        var idx = -1;
-        for (var i = 0; i < compareTray.length; i++) {
-            if (compareTray[i].path === filePath) { idx = i; break; }
-        }
-        if (idx !== -1) {
-            compareTray.splice(idx, 1);
-        } else {
-            compareTray.push({ path: filePath, name: entry.name, entry: entry });
-        }
-        updateCompareTrayUI();
-        updateTreeHighlight();
-    }
-
-    function clearCompareTray() {
-        compareTray = [];
-        updateCompareTrayUI();
-        updateTreeHighlight();
-    }
-
-    function updateCompareTrayUI() {
-        var existing = document.getElementById('hy-compare-tray');
-        if (compareTray.length === 0) {
-            if (existing) existing.remove();
             return;
         }
-
-        if (!existing) {
-            existing = document.createElement('div');
-            existing.id = 'hy-compare-tray';
-            existing.className = 'hy-compare-tray';
-            var viewerPane = document.getElementById('hy-viewer-el');
-            if (viewerPane) viewerPane.appendChild(existing);
+        if (!t.value) return;
+        var g = t.value, label = gameLabel(g);
+        if (t.hasAttribute('data-add-game') && selected) updateFlags([keyOf(selected)], { addGames: [g] });
+        else if (t.hasAttribute('data-multi-add')) {
+            var keys = selectedModelKeys();
+            updateFlags(keys, { addGames: [g] }).then(function () { L.toast('Tagged ' + keys.length + ' model(s) → ' + label, 'ok'); });
+        } else if (t.hasAttribute('data-multi-remove')) {
+            var k2 = selectedModelKeys();
+            updateFlags(k2, { removeGames: [g] }).then(function () { L.toast('Removed ' + label + ' from ' + k2.length + ' model(s)', 'ok'); });
         }
+        t.value = '';
+    }
 
-        var html = '<div class="hy-compare-header">';
-        html += '<span class="hy-compare-label">Compare (' + compareTray.length + ')</span>';
-        html += '<button class="hy-compare-clear" id="hy-compare-clear-btn">\u2715 Clear</button>';
-        html += '</div>';
-        html += '<div class="hy-compare-items">';
-        for (var i = 0; i < compareTray.length; i++) {
-            var item = compareTray[i];
-            var thumbUrl = buildFileUrl(item.path + '.png');
-            var isActive = selectedFilePath === item.path;
-            html += '<div class="hy-compare-item' + (isActive ? ' active' : '') + '" data-compare-path="' + escapeHtml(item.path) + '" title="' + escapeHtml(item.name) + '">';
-            html += '<img class="hy-compare-thumb" src="' + thumbUrl + '" onerror="this.style.display=\'none\';this.nextSibling.style.display=\'flex\'">';
-            html += '<div class="hy-compare-fallback" style="display:none">\uD83D\uDDBC</div>';
-            html += '<div class="hy-compare-name">' + escapeHtml(item.name.replace(/\.[^.]+$/, '')) + '</div>';
-            html += '<button class="hy-compare-remove" data-compare-remove="' + escapeHtml(item.path) + '">\u2715</button>';
-            html += '</div>';
-        }
-        html += '</div>';
-        existing.innerHTML = html;
+    /* ---- Approve / delete ---- */
+    function approve(path) {
+        return L.api('/api/assets/approve', { method: 'POST', body: { sourcePath: path, targetDir: 'shared_assets/3d' }, errorPrefix: 'Approve failed' })
+            .catch(function () { return null; });
+    }
+    function approveAll(dirEntry, btn) {
+        var models = (treeCache[dirEntry.path] || []).filter(function (x) { return x.type === 'file' && isModel(x.ext) && !isUntexturedVariant(x.name); });
+        if (!models.length) { L.toast('No models to approve', 'warn'); return; }
+        L.confirm('Copy ' + models.length + ' model(s) from ' + dirEntry.name + ' to shared_assets/3d?', { okLabel: 'Approve all' }).then(function (ok) {
+            if (!ok) return;
+            L.busy(btn, Promise.all(models.map(function (m) { return approve(m.path); })).then(function (res) {
+                var good = res.filter(Boolean).length;
+                L.toast('Approved ' + good + '/' + models.length + ' models', good === models.length ? 'ok' : 'warn');
+            }));
+        });
+    }
+    function confirmDelete(entries) {
+        if (!entries.length) return;
+        var body = '<p style="margin:0 0 10px">' + (entries.length === 1 ? 'Delete this ' + (entries[0].type === 'dir' ? 'folder' : 'file') : 'Delete these ' + entries.length + ' items') + '? This cannot be undone.</p>' +
+            '<ul class="hy-del-list">' + entries.slice(0, 20).map(function (x) { return '<li>' + esc(x.path) + '</li>'; }).join('') +
+            (entries.length > 20 ? '<li>… and ' + (entries.length - 20) + ' more</li>' : '') + '</ul>';
+        L.modal({
+            title: entries.length === 1 ? 'Delete ' + entries[0].name : 'Delete ' + entries.length + ' items',
+            body: body,
+            actions: [
+                { label: 'Cancel', kind: 'ghost' },
+                { label: 'Delete', kind: 'danger', onClick: function () { executeDelete(entries); } }
+            ]
+        });
+    }
+    function executeDelete(entries) {
+        var rootKey = rootOf(entries[0]);
+        var paths = entries.map(function (x) { return x.path; });
+        L.api('/api/assets/delete', { method: 'POST', body: { paths: paths, root: rootKey }, errorPrefix: 'Delete failed' }).then(function (d) {
+            if (d.deleted) L.toast('Deleted ' + d.deleted + ' item(s)', 'ok');
+            if (d.errors) L.toast(d.errors + ' item(s) could not be deleted', 'bad');
+            paths.forEach(function (p) { delete multi[p]; if (selected && selected.path === p) selected = null; });
+            var parents = {};
+            paths.forEach(function (p) { parents[parentOf(p)] = true; });
+            var chain = Promise.resolve();
+            Object.keys(parents).forEach(function (dir) { chain = chain.then(function () { delete treeCache[dir]; return loadDirectory(dir); }); });
+            return chain.then(function () { afterNav(); if (collection) refreshCollection(); });
+        }).catch(function () {});
+    }
 
-        // Bind events
-        var clearBtn = document.getElementById('hy-compare-clear-btn');
-        if (clearBtn) clearBtn.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            clearCompareTray();
+    /* ============================================================
+       GENERATION — POST /api/pipeline/generate (ComfyUI) + queue
+       ============================================================ */
+    function openGenerate(files) {
+        files = (files || []).filter(Boolean);
+        if (!files.length) { L.toast(GEN_HINT, 'warn'); return; }
+        var body = document.createElement('div');
+        body.className = 'hy-gen';
+        body.innerHTML = '<div class="l-skeleton" style="height:44px;margin-bottom:8px"></div><div class="l-skeleton" style="height:44px;width:80%"></div><p class="hy-hint">Resolving model names…</p>';
+        var assignments = null;
+        var m = L.modal({
+            title: 'Generate ' + files.length + ' 3D model' + (files.length === 1 ? '' : 's'),
+            body: body,
+            wide: files.length > 3,
+            actions: [
+                { label: 'Cancel', kind: 'ghost' },
+                { label: 'Queue in ComfyUI', kind: 'primary', close: false, onClick: function () { submit(); return false; } }
+            ]
+        });
+        var submitBtn = m.el.querySelector('.l-modal-foot .primary');
+        submitBtn.disabled = true;
+
+        Promise.all([
+            L.api('/api/pipeline/generate/resolve-names', { method: 'POST', body: { files: files }, errorPrefix: 'Could not resolve model names' }),
+            facePresets ? Promise.resolve({ presets: facePresets }) : L.api('/api/pipeline/generate/presets', { silent: true }).catch(function () { return { presets: DEFAULT_FACE_PRESETS }; })
+        ]).then(function (res) {
+            assignments = res[0].assignments || [];
+            facePresets = res[1].presets || DEFAULT_FACE_PRESETS;
+            var npc = facePresets.npc || 20000, player = facePresets.player || 85000;
+            body.innerHTML =
+                '<p class="hy-hint" style="margin-top:0">Each approved concept image is uploaded to ComfyUI and queued with the Hunyuan character workflow. The image then moves to pipeline/concepts/generated.</p>' +
+                '<div class="l-table-wrap hy-gen-table"><table class="l-table"><thead><tr><th>Concept</th><th>Model name</th></tr></thead><tbody>' +
+                assignments.map(function (a, i) {
+                    return '<tr><td><span class="hy-gen-concept"><img alt="" src="' + esc(fileUrl(PATHS.approved + '/' + a.file, 'project')) + '"><span>' + esc(a.file) + '</span></span></td>' +
+                        '<td><input class="l-input hy-gen-name" data-i="' + i + '" value="' + esc(a.modelName) + '" aria-label="Model name for ' + esc(a.file) + '" spellcheck="false"></td></tr>';
+                }).join('') + '</tbody></table></div>' +
+                '<div class="hy-gen-opts"><label class="l-field">Face count<select class="l-select hy-gen-preset">' +
+                    '<option value="' + npc + '">NPC — ' + npc.toLocaleString() + ' faces</option>' +
+                    '<option value="' + player + '">Player character — ' + player.toLocaleString() + ' faces</option>' +
+                    '<option value="custom">Custom…</option></select></label>' +
+                '<label class="l-field hy-gen-custom" hidden>Custom faces<input type="number" class="l-input" min="1000" max="200000" step="1000" value="' + npc + '"></label></div>';
+            var preset = body.querySelector('.hy-gen-preset');
+            preset.addEventListener('change', function () { body.querySelector('.hy-gen-custom').hidden = preset.value !== 'custom'; });
+            submitBtn.disabled = !assignments.length;
+        }).catch(function (err) {
+            body.innerHTML = '<div class="l-empty"><h3>Could not prepare generation</h3><p>' + esc(err.message) + '</p></div>';
         });
 
-        var items = existing.querySelectorAll('[data-compare-path]');
-        for (var j = 0; j < items.length; j++) {
-            (function(el) {
-                el.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    if (ev.target.closest('[data-compare-remove]')) return;
-                    var path = this.getAttribute('data-compare-path');
-                    onFileClick(path);
-                    updateCompareTrayUI();
-                });
-            })(items[j]);
+        function submit() {
+            if (!assignments || !assignments.length) return;
+            var preset = body.querySelector('.hy-gen-preset').value;
+            var faceCount = preset === 'custom' ? parseInt(body.querySelector('.hy-gen-custom input').value, 10) || 20000 : parseInt(preset, 10);
+            var jobs = assignments.map(function (a, i) {
+                var input = body.querySelector('.hy-gen-name[data-i="' + i + '"]');
+                return { modelName: ((input && input.value) || a.modelName).trim(), faceCount: faceCount, imageFile: a.file };
+            });
+            if (jobs.some(function (j) { return !/^[A-Za-z0-9_\-]+$/.test(j.modelName); })) {
+                L.toast('Model names may only contain letters, numbers, - and _', 'warn');
+                return;
+            }
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Queuing…';
+            runJobs(jobs).then(function (r) {
+                m.close();
+                if (r.ok) L.toast(r.ok + ' model' + (r.ok === 1 ? '' : 's') + ' queued in ComfyUI', 'ok');
+                if (r.failed) L.toast(r.failed + ' job(s) failed: ' + r.lastError, 'bad');
+                if (r.ok) {
+                    // The concept images moved to pipeline/concepts/generated
+                    delete treeCache[PATHS.approved];
+                    if (navRoot === 'project') loadDirectory(PATHS.approved).then(function () { refreshTree(); updateDetail(); if (viewMode === 'grid') renderGrid(); });
+                    queue.pending += r.ok;
+                    queue.offline = false;
+                    renderQueue();
+                    startQueuePoll(true);
+                }
+            });
         }
+    }
 
-        var removeBtns = existing.querySelectorAll('[data-compare-remove]');
-        for (var k = 0; k < removeBtns.length; k++) {
-            (function(btn) {
-                btn.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    var path = this.getAttribute('data-compare-remove');
-                    var entry = findEntryByPath(path);
-                    if (entry) toggleCompareTray(path, entry);
+    function runJobs(jobs) {
+        var res = { ok: 0, failed: 0, lastError: '' };
+        return jobs.reduce(function (chain, job) {
+            return chain.then(function () {
+                return L.api('/api/pipeline/generate', { method: 'POST', body: job, silent: true })
+                    .then(function () { res.ok++; })
+                    .catch(function (err) { res.failed++; res.lastError = job.imageFile + ' — ' + err.message; });
+            });
+        }, Promise.resolve()).then(function () { return res; });
+    }
+
+    function startQueuePoll(immediate) {
+        if (stopQueuePoll) stopQueuePoll();
+        stopQueuePoll = L.poll(hostTab, function () { checkQueue(false); }, 4000, { immediate: !!immediate });
+    }
+    function checkQueue(manual) {
+        return L.api('/api/pipeline/generate/queue', { silent: true }).then(function (d) {
+            var running = (d.queue_running || []).length, pending = (d.queue_pending || []).length;
+            var hadJobs = queue.running + queue.pending > 0;
+            queue = { running: running, pending: pending, offline: false, checked: true };
+            renderQueue();
+            if (running + pending === 0) {
+                if (stopQueuePoll) { stopQueuePoll(); stopQueuePoll = null; }
+                if (hadJobs) L.toast('ComfyUI queue finished — new models land in ComfyUI output', 'ok', {
+                    action: { label: 'Open output', onClick: function () { var l = LOCATIONS.filter(function (x) { return x.id === 'output'; })[0]; navigateTo(l.path, l.root, { filter: l.filter, sort: l.sort }); } }
                 });
-            })(removeBtns[k]);
+            } else if (!stopQueuePoll) {
+                startQueuePoll(false);
+            }
+        }).catch(function () {
+            queue = { running: 0, pending: 0, offline: true, checked: true };
+            renderQueue(manual);
+            if (stopQueuePoll) { stopQueuePoll(); stopQueuePoll = null; }
+            if (manual) L.toast('ComfyUI is not reachable', 'warn');
+        });
+    }
+    function renderQueue(showOffline) {
+        if (!els.queue) return;
+        var n = queue.running + queue.pending;
+        if (n) {
+            els.queue.hidden = false;
+            els.queue.className = 'l-pill accent hy-queue';
+            els.queue.innerHTML = '<span class="l-dot accent hy-pulse"></span>Generating · ' + queue.running + ' running' + (queue.pending ? ' · ' + queue.pending + ' queued' : '');
+            els.queue.title = 'ComfyUI queue — click to refresh';
+        } else if (queue.offline && showOffline) {
+            els.queue.hidden = false;
+            els.queue.className = 'l-pill warn hy-queue';
+            els.queue.innerHTML = '<span class="l-dot warn"></span>ComfyUI offline';
+            els.queue.title = 'Click to check again';
+        } else {
+            els.queue.hidden = true;
         }
     }
 
     /* ============================================================
-       INIT — Build skeleton once, then targeted updates
+       KEYBOARD + GAMEPAD
        ============================================================ */
-    function init() {
-        rootEl = document.getElementById(ROOT_ID);
-        if (!rootEl) return;
-
-        injectStyles();
-
-        // Build the stable skeleton — pane containers persist across updates
-        rootEl.innerHTML =
-            '<div id="hunyuan-browser">' +
-                '<div id="hy-toolbar-container"></div>' +
-                '<div class="hy-panes">' +
-                    '<div class="hy-tree-pane" id="hy-tree-pane">' +
-                        '<div class="hy-tree-header" id="hy-tree-header-el"></div>' +
-                        '<div class="hy-filter-bar" id="hy-filter-bar"></div>' +
-                        '<div class="hy-tree-scroll" id="hy-tree-scroll"></div>' +
-                    '</div>' +
-                    '<div class="hy-resizer" id="hy-resizer"></div>' +
-                    '<div class="hy-viewer" id="hy-viewer-el"></div>' +
-                    '<div class="hy-detail" id="hy-detail-el"></div>' +
-                '</div>' +
-            '</div>';
-
-        // Cache stable DOM references
-        toolbarEl = document.getElementById('hy-toolbar-container');
-        treeHeaderEl = document.getElementById('hy-tree-header-el');
-        treeScrollEl = document.getElementById('hy-tree-scroll');
-        viewerEl = document.getElementById('hy-viewer-el');
-        detailEl = document.getElementById('hy-detail-el');
-
-        skeletonBuilt = true;
-
-        // --- Resizer drag logic ---
-        var treePaneEl = document.getElementById('hy-tree-pane');
-        var resizerEl = document.getElementById('hy-resizer');
-        if (resizerEl && treePaneEl) {
-            var dragging = false;
-            var startX = 0;
-            var startW = 0;
-            resizerEl.addEventListener('mousedown', function(e) {
-                e.preventDefault();
-                dragging = true;
-                startX = e.clientX;
-                startW = treePaneEl.offsetWidth;
-                resizerEl.classList.add('dragging');
-                // Disable transition during drag
-                treePaneEl.style.transition = 'none';
-                document.body.style.cursor = 'col-resize';
-                document.body.style.userSelect = 'none';
-            });
-            document.addEventListener('mousemove', function(e) {
-                if (!dragging) return;
-                var newW = startW + (e.clientX - startX);
-                if (newW < 150) newW = 150;
-                if (newW > 600) newW = 600;
-                treePaneEl.style.width = newW + 'px';
-            });
-            document.addEventListener('mouseup', function() {
-                if (!dragging) return;
-                dragging = false;
-                resizerEl.classList.remove('dragging');
-                treePaneEl.style.transition = '';
-                document.body.style.cursor = '';
-                document.body.style.userSelect = '';
-            });
+    function moveSelection(dir) {
+        if (viewMode === 'grid') {
+            var tiles = Array.prototype.slice.call(els.grid.querySelectorAll('.hy-tile:not(.is-skel):not(.is-up)'));
+            if (!tiles.length) return;
+            var cur = tiles.findIndex(function (t) { return t.classList.contains('is-selected'); });
+            var next = tiles[Math.max(0, Math.min(tiles.length - 1, cur === -1 ? 0 : cur + dir))];
+            next.click();
+            next.scrollIntoView({ block: 'nearest' });
+            return;
         }
-
-        // Load game list for shortcuts dropdown, then disk-stored flags + per-game counts
-        loadGames();
-        loadModelFlags().then(function() {
-            updateTree();
-            loadCollectionCounts();
-        });
-
-        // Initial toolbar render
-        updateToolbar();
-        updateTreeHeader();
-        updateFilterBar();
-        updateViewer();
-        updateDetail();
-
-        // Load root directory, then auto-expand assets/models/hunyuan
-        loadDirectory('').then(function() {
-            expandedDirs['assets'] = true;
-            return loadDirectory('assets');
-        }).then(function() {
-            expandedDirs['assets/models'] = true;
-            return loadDirectory('assets/models');
-        }).then(function() {
-            expandedDirs['assets/models/hunyuan'] = true;
-            return loadDirectory('assets/models/hunyuan');
-        }).then(function() {
-            updateTree();
-        }).catch(function() {
-            updateTree();
-        });
-
-        // Close all dropdowns when clicking outside
-        document.addEventListener('click', function(ev) {
-            if (!ev.target.closest('.hy-dropdown') && !ev.target.closest('.hy-tree-header')) {
-                closeAllDropdowns();
-            }
-        });
+        var nodes = Array.prototype.slice.call(els.treeScroll.querySelectorAll('.hy-node[data-path], .hy-node[data-ckey]'));
+        if (!nodes.length) return;
+        var i = nodes.findIndex(function (n) { return n.classList.contains('is-selected'); });
+        var n2 = nodes[Math.max(0, Math.min(nodes.length - 1, i === -1 ? 0 : i + dir))];
+        var ck = n2.getAttribute('data-ckey');
+        if (ck) selectEntry(collectionItems.filter(function (x) { return x.key === ck; })[0]);
+        else selectEntry(findEntry(n2.getAttribute('data-path')));
+        n2 = els.treeScroll.querySelector('.hy-node.is-selected');
+        if (n2) n2.scrollIntoView({ block: 'nearest' });
+    }
+    function activate() {
+        if (!selected) return;
+        if (selected.type === 'dir') {
+            if (viewMode === 'grid') openFolder(selected.path); else toggleDir(selected.path);
+        } else if (viewMode === 'grid') setViewMode('viewer');
+    }
+    function isShown() { return visible && root && root.offsetParent !== null; }
+    function onKey(e) {
+        if (!isShown()) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.target && e.target.closest && e.target.closest('canvas')) return;
+        if (e.key === 'ArrowDown') { e.preventDefault(); moveSelection(1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); moveSelection(-1); }
+        else if (e.key === 'Enter' && !(e.target && e.target.closest && e.target.closest('button'))) { e.preventDefault(); activate(); }
+        else if (e.key === 'g' || e.key === 'G') setViewMode(viewMode === 'grid' ? 'viewer' : 'grid');
+    }
+    function onPad(e) {
+        if (!e.detail || (e.detail.tab !== 'hunyuan' && e.detail.tab !== 'pipeline') || !isShown()) return;
+        var b = e.detail.button;
+        if (b === 'down' || b === 'right') moveSelection(1);
+        else if (b === 'up' || b === 'left') moveSelection(-1);
+        else if (b === 'A') activate();
+        else if (b === 'X') setViewMode(viewMode === 'grid' ? 'viewer' : 'grid');
     }
 
-    return { init: init };
+    /* ============================================================
+       LIFECYCLE
+       ============================================================ */
+    function init(container) {
+        if (root) return;
+        loadPrefs();
+        buildSkeleton(container || document.getElementById('mode-hunyuan'));
+        afterNav();
+        loadGames();
+        loadModelFlags().then(function () { refreshTree(); updateDetail(); loadCollectionCounts(); });
+        // Open assets/models/hunyuan on first load
+        loadDirectory('')
+            .then(function () { expanded.assets = true; return loadDirectory('assets'); })
+            .then(function () { expanded['assets/models'] = true; return loadDirectory('assets/models'); })
+            .then(function () { expanded[PATHS.hunyuan] = true; return loadDirectory(PATHS.hunyuan); })
+            .then(function () { refreshTree(); if (viewMode === 'grid') renderGrid(); })
+            .catch(function () { refreshTree(); });
+    }
+
+    function onShow() {
+        if (!root) return;
+        visible = true;
+        hostTab = L.tabs.current() || 'hunyuan';
+        resizeRenderer();
+        if (viewMode === 'viewer' && selected && selected.type === 'file' && isPreviewable(selected.ext)) startLoop();
+        // Resume queue polling where we are now shown (Hunyuan tab or Pipeline → Generated)
+        if (stopQueuePoll) { stopQueuePoll(); stopQueuePoll = null; }
+        if (!queue.checked || queue.running + queue.pending > 0) checkQueue(false);
+    }
+
+    function onHide() {
+        visible = false;
+        rememberCamera();
+        stopLoop();
+        if (stopQueuePoll) { stopQueuePoll(); stopQueuePoll = null; }
+        L.closeMenu && L.closeMenu();
+    }
+
+    function refresh() { return root ? refreshAll() : Promise.resolve(); }
+
+    return { init: init, onShow: onShow, onHide: onHide, refresh: refresh };
 })();
