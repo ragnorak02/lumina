@@ -1,7 +1,16 @@
 /**
- * mobile-server.js — HTTP + SSE server for mobile phone access to Claude Count.
- * Runs on port 7700, separate from the main Lumina server (3001).
+ * mobile-server.js — HTTP + SSE server for the LUMINA phone companion.
+ * Listens on 0.0.0.0:7700 (LAN), separate from the main Lumina server, which
+ * stays on 127.0.0.1:$LUMINA_PORT (default 3001) and is reached via proxy.
  * Zero npm dependencies — raw http module + SSE (no WebSocket, no Express).
+ *
+ * Security model:
+ *  - Static UI files are served only from mobile/ (path-contained, extension
+ *    whitelist) plus a fixed set of named brand files. No auth for those.
+ *  - Every /api/* route requires the 6-digit access token (Bearer header or
+ *    ?token=). Repeated failures from one address are locked out briefly.
+ *  - /api/file is limited to image types so a proxied file can never run
+ *    script in this origin (where the token lives).
  */
 
 const http = require('node:http');
@@ -10,6 +19,36 @@ const path = require('node:path');
 const os = require('node:os');
 const url = require('node:url');
 
+const ROOT_DIR = path.resolve(__dirname, '..');
+const MOBILE_DIR = path.join(ROOT_DIR, 'mobile');
+
+const STATIC_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
+};
+
+// Fixed files from outside mobile/ (exact paths only — never user-controlled).
+const NAMED_FILES = {
+  '/lumina-crystal.ico': { file: path.join(ROOT_DIR, 'lumina-crystal.ico'), type: 'image/x-icon' },
+  '/logo.png': { file: path.join(ROOT_DIR, 'brand', 'lumina-logo-128.png'), type: 'image/png' },
+  '/fonts/inter.woff2': { file: path.join(ROOT_DIR, 'css', 'fonts', 'inter-latin-wght-normal.woff2'), type: 'font/woff2' },
+};
+
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+const MAX_BODY = 64 * 1024;
+const AUTH_WINDOW_MS = 5 * 60 * 1000;
+const AUTH_MAX_FAILS = 10;
+
+const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; " +
+  "connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+function mainPort() { return Number(process.env.LUMINA_PORT) || 3001; }
+
 class MobileServer {
   constructor(claudeMonitor, taskManager, tokenStore, inputInjector) {
     this._monitor = claudeMonitor;
@@ -17,47 +56,83 @@ class MobileServer {
     this._tokenStore = tokenStore;
     this._injector = inputInjector;
     this._server = null;
-    this._sseClients = new Set();
+    this._sseClients = new Map(); // res -> token used to connect
     this._eventCleanups = [];
     this._port = 7700;
+    this._listening = false;
+    this._lastError = null;
+    this._heartbeat = null;
+    this._authFails = new Map(); // ip -> { count, first }
   }
 
   start(port = 7700) {
     if (this._server) return;
     this._port = port;
+    this._lastError = null;
+    this._listening = false;
 
-    this._server = http.createServer((req, res) => this._handleRequest(req, res));
-    this._server.listen(port, '0.0.0.0', () => {
-      console.log(`[MobileServer] Listening on 0.0.0.0:${port}`);
+    const server = http.createServer((req, res) => {
+      try { this._handleRequest(req, res); }
+      catch (err) {
+        console.error('[MobileServer] Request error:', err.message);
+        if (!res.headersSent) this._json(res, 500, { error: 'Internal error' });
+        else res.end();
+      }
     });
-    this._server.on('error', (err) => {
+    this._server = server;
+
+    server.on('error', (err) => {
       console.error('[MobileServer] Error:', err.message);
+      if (this._server !== server || this._listening) return;
+      // Never got the port: report it and fall back to "stopped".
+      this._lastError = err.code === 'EADDRINUSE'
+        ? `Port ${port} is already in use (another Lumina may already run the phone companion)`
+        : err.message;
+      this._server = null;
+      this._cleanupEvents();
+    });
+    server.listen(port, '0.0.0.0', () => {
+      if (this._server !== server) return;
+      this._listening = true;
+      console.log(`[MobileServer] Listening on 0.0.0.0:${port}`);
     });
 
     this._subscribeEvents();
+    this._heartbeat = setInterval(() => this._sseHeartbeat(), 25000);
+    if (this._heartbeat.unref) this._heartbeat.unref();
   }
 
   stop() {
-    for (const cleanup of this._eventCleanups) cleanup();
-    this._eventCleanups = [];
-    for (const client of this._sseClients) {
+    this._cleanupEvents();
+    this._lastError = null;
+    for (const client of this._sseClients.keys()) {
       try { client.end(); } catch {}
     }
     this._sseClients.clear();
     if (this._server) {
-      this._server.close();
+      const server = this._server;
       this._server = null;
+      this._listening = false;
+      try { server.close(); } catch {}
     }
     console.log('[MobileServer] Stopped');
   }
 
   getStatus() {
     return {
-      running: !!this._server,
+      running: !!this._server && this._listening,
+      starting: !!this._server && !this._listening,
       port: this._port,
       lanUrl: this._getLanUrl(),
       connectedClients: this._sseClients.size,
+      error: this._lastError,
     };
+  }
+
+  _cleanupEvents() {
+    for (const cleanup of this._eventCleanups) cleanup();
+    this._eventCleanups = [];
+    if (this._heartbeat) { clearInterval(this._heartbeat); this._heartbeat = null; }
   }
 
   _getLanUrl() {
@@ -72,108 +147,168 @@ class MobileServer {
     return `http://localhost:${this._port}`;
   }
 
+  /* ---------------- Routing ---------------- */
+
   _handleRequest(req, res) {
     const parsed = url.parse(req.url, true);
-    const pathname = parsed.pathname;
+    const pathname = parsed.pathname || '/';
     const method = req.method;
 
-    // CORS for mobile browsers
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    if (method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer'); // the token can be in the page URL
 
-    // Static files (no auth needed for the mobile UI itself)
-    if (pathname === '/' || pathname === '/index.html') {
-      return this._serveFile(res, path.join(__dirname, '..', 'mobile', 'index.html'), 'text/html');
-    }
-    if (pathname === '/mobile.css') {
-      return this._serveFile(res, path.join(__dirname, '..', 'mobile', 'mobile.css'), 'text/css');
-    }
-    if (pathname === '/mobile.js') {
-      return this._serveFile(res, path.join(__dirname, '..', 'mobile', 'mobile.js'), 'application/javascript');
-    }
-    if (pathname === '/lumina-crystal.ico') {
-      return this._serveFile(res, path.join(__dirname, '..', 'lumina-crystal.ico'), 'image/x-icon');
-    }
-
-    // Proxy file requests to main server (for thumbnails, previews)
-    if (pathname === '/api/file') {
-      const filePath = parsed.query.path;
-      if (!filePath) { this._json(res, 400, { error: 'path required' }); return; }
-      this._proxyFile('/api/file?path=' + encodeURIComponent(filePath), res);
-      return;
-    }
-
-    // All /api routes require auth
     if (pathname.startsWith('/api/')) {
-      const authHeader = req.headers.authorization || '';
-      const tokenFromHeader = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-      const tokenFromQuery = parsed.query.token || '';
-      const token = tokenFromHeader || tokenFromQuery;
-
+      if (method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+      const ip = req.socket.remoteAddress || '?';
+      if (this._isLockedOut(ip)) {
+        return this._json(res, 429, { error: 'Too many wrong PINs — try again in a few minutes' });
+      }
+      const token = this._requestToken(req, parsed.query);
       if (!this._tokenStore.validate(token)) {
+        this._recordAuthFail(ip);
         return this._json(res, 401, { error: 'Unauthorized' });
       }
-
-      return this._handleApi(req, res, pathname, method, parsed.query);
+      this._authFails.delete(ip);
+      return this._handleApi(req, res, pathname, method, parsed.query, token);
     }
 
-    this._json(res, 404, { error: 'Not found' });
+    if (method !== 'GET' && method !== 'HEAD') {
+      res.writeHead(405, { 'Content-Type': 'text/plain' });
+      res.end('Method not allowed');
+      return;
+    }
+    return this._serveStatic(res, pathname);
   }
 
-  _proxyGet(mainPath, res, transform) {
-    const opts = { hostname: '127.0.0.1', port: Number(process.env.LUMINA_PORT) || 3001, path: mainPath, method: 'GET', timeout: 5000 };
+  _requestToken(req, query) {
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ')) return authHeader.slice(7).trim();
+    return typeof query.token === 'string' ? query.token : '';
+  }
+
+  _isLockedOut(ip) {
+    const entry = this._authFails.get(ip);
+    if (!entry) return false;
+    if (Date.now() - entry.first > AUTH_WINDOW_MS) { this._authFails.delete(ip); return false; }
+    return entry.count >= AUTH_MAX_FAILS;
+  }
+
+  _recordAuthFail(ip) {
+    const now = Date.now();
+    const entry = this._authFails.get(ip);
+    if (!entry || now - entry.first > AUTH_WINDOW_MS) this._authFails.set(ip, { count: 1, first: now });
+    else entry.count++;
+    if (this._authFails.size > 1000) this._authFails.clear(); // bound memory
+  }
+
+  /* ---------------- Static files ---------------- */
+
+  _serveStatic(res, pathname) {
+    const named = NAMED_FILES[pathname];
+    if (named) return this._sendFile(res, named.file, named.type, 'public, max-age=86400');
+
+    let rel;
+    try { rel = decodeURIComponent(pathname); } catch { return this._notFound(res); }
+    if (rel === '/' || rel === '') rel = '/index.html';
+    if (rel.includes('\0')) return this._notFound(res);
+
+    const full = path.resolve(MOBILE_DIR, '.' + rel);
+    if (!full.startsWith(MOBILE_DIR + path.sep)) return this._notFound(res);
+    const type = STATIC_TYPES[path.extname(full).toLowerCase()];
+    if (!type) return this._notFound(res);
+
+    const headers = type.startsWith('text/html') ? { 'Content-Security-Policy': CSP } : {};
+    return this._sendFile(res, full, type, 'no-cache', headers);
+  }
+
+  _sendFile(res, filePath, contentType, cacheControl, extraHeaders) {
+    fs.promises.stat(filePath)
+      .then((st) => {
+        if (!st.isFile()) throw new Error('not a file');
+        return fs.promises.readFile(filePath);
+      })
+      .then((buf) => {
+        res.writeHead(200, Object.assign({
+          'Content-Type': contentType,
+          'Content-Length': buf.length,
+          'Cache-Control': cacheControl,
+        }, extraHeaders || {}));
+        res.end(buf);
+      })
+      .catch(() => this._notFound(res));
+  }
+
+  _notFound(res) {
+    if (res.headersSent) { res.end(); return; }
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('Not found');
+  }
+
+  /* ---------------- Proxy to main server (127.0.0.1 only) ---------------- */
+
+  _proxyJson(method, mainPath, res, transform, body) {
+    const payload = body !== undefined ? JSON.stringify(body) : (method === 'POST' ? '{}' : null);
+    const headers = {};
+    if (payload !== null) {
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = Buffer.byteLength(payload);
+    }
+    const opts = { hostname: '127.0.0.1', port: mainPort(), path: mainPath, method, headers, timeout: 8000 };
     const proxyReq = http.request(opts, (proxyRes) => {
-      let body = '';
-      proxyRes.on('data', c => body += c);
+      let raw = '';
+      proxyRes.setEncoding('utf8');
+      proxyRes.on('data', c => { raw += c; });
       proxyRes.on('end', () => {
-        try {
-          let data = JSON.parse(body);
-          if (transform) data = transform(data);
-          this._json(res, 200, data);
-        } catch { this._json(res, 502, { error: 'Invalid response from main server' }); }
+        let data;
+        try { data = JSON.parse(raw); }
+        catch { return this._json(res, 502, { error: 'Invalid response from Lumina' }); }
+        const ok = proxyRes.statusCode >= 200 && proxyRes.statusCode < 300;
+        if (ok && transform) {
+          try { data = transform(data); }
+          catch (err) { return this._json(res, 502, { error: 'Could not read Lumina response: ' + err.message }); }
+        }
+        this._json(res, proxyRes.statusCode, data);
       });
     });
-    proxyReq.on('error', () => this._json(res, 502, { error: 'Main server unreachable' }));
-    proxyReq.on('timeout', () => { proxyReq.destroy(); this._json(res, 504, { error: 'Main server timeout' }); });
-    proxyReq.end();
+    proxyReq.on('error', () => { if (!res.headersSent) this._json(res, 502, { error: 'Lumina is not reachable' }); });
+    proxyReq.on('timeout', () => { proxyReq.destroy(); if (!res.headersSent) this._json(res, 504, { error: 'Lumina did not answer in time' }); });
+    proxyReq.end(payload === null ? undefined : payload);
   }
 
-  _proxyFile(mainPath, res) {
-    const opts = { hostname: '127.0.0.1', port: Number(process.env.LUMINA_PORT) || 3001, path: mainPath, method: 'GET', timeout: 10000 };
+  _proxyImage(mainPath, res) {
+    const opts = { hostname: '127.0.0.1', port: mainPort(), path: mainPath, method: 'GET', timeout: 10000 };
     const proxyReq = http.request(opts, (proxyRes) => {
-      res.writeHead(proxyRes.statusCode, {
-        'Content-Type': proxyRes.headers['content-type'] || 'application/octet-stream',
-        'Cache-Control': 'public, max-age=300',
-      });
+      const type = String(proxyRes.headers['content-type'] || '');
+      if (proxyRes.statusCode !== 200 || !type.startsWith('image/') || type.includes('svg')) {
+        proxyRes.resume();
+        return this._json(res, proxyRes.statusCode === 200 ? 415 : proxyRes.statusCode, { error: 'Not an image' });
+      }
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, max-age=300' });
       proxyRes.pipe(res);
     });
-    proxyReq.on('error', () => { res.writeHead(502); res.end(); });
-    proxyReq.on('timeout', () => { proxyReq.destroy(); res.writeHead(504); res.end(); });
+    proxyReq.on('error', () => { if (!res.headersSent) { res.writeHead(502); res.end(); } });
+    proxyReq.on('timeout', () => { proxyReq.destroy(); if (!res.headersSent) { res.writeHead(504); res.end(); } });
     proxyReq.end();
   }
 
-  _proxyPost(mainPath, res) {
-    const opts = { hostname: '127.0.0.1', port: Number(process.env.LUMINA_PORT) || 3001, path: mainPath, method: 'POST', timeout: 5000 };
-    const proxyReq = http.request(opts, (proxyRes) => {
-      let body = '';
-      proxyRes.on('data', c => body += c);
-      proxyRes.on('end', () => {
-        try { this._json(res, proxyRes.statusCode, JSON.parse(body)); }
-        catch { this._json(res, 502, { error: 'Invalid response from main server' }); }
-      });
-    });
-    proxyReq.on('error', () => this._json(res, 502, { error: 'Main server unreachable' }));
-    proxyReq.on('timeout', () => { proxyReq.destroy(); this._json(res, 504, { error: 'Main server timeout' }); });
-    proxyReq.end();
-  }
+  /* ---------------- API ---------------- */
 
-  _handleApi(req, res, pathname, method, query) {
-    // GET /api/games — Proxy to main server with slim transform
+  _handleApi(req, res, pathname, method, query, token) {
+    // GET /api/file?path= — asset preview images only (proxied; main server does path containment)
+    if (pathname === '/api/file' && method === 'GET') {
+      const filePath = typeof query.path === 'string' ? query.path : '';
+      if (!filePath) return this._json(res, 400, { error: 'path required' });
+      if (!IMAGE_EXTS.has(path.extname(filePath).toLowerCase())) {
+        return this._json(res, 415, { error: 'Only image previews are available on the phone' });
+      }
+      // Asset previewPaths are relative to the Lumina project root (browse root "project").
+      return this._proxyImage('/api/browse-file?root=project&path=' + encodeURIComponent(filePath), res);
+    }
+
+    // GET /api/games — slim projection of the main server's list
     if (pathname === '/api/games' && method === 'GET') {
-      return this._proxyGet('/api/games', res, (games) => {
-        if (!Array.isArray(games)) return games;
+      return this._proxyJson('GET', '/api/games', res, (games) => {
+        if (!Array.isArray(games)) throw new Error('expected a list');
         return games.map(g => ({
           id: g.id, name: g.name, folder: g.folder,
           engine: g.engine, engineType: g.engineType, phase: g.phase,
@@ -188,94 +323,81 @@ class MobileServer {
       });
     }
 
-    // POST /api/games/:id/launch-claude — Proxy to main server
+    // POST /api/games/:id/launch-claude
     const launchMatch = pathname.match(/^\/api\/games\/([a-z0-9_-]+)\/launch-claude$/i);
     if (launchMatch && method === 'POST') {
-      return this._proxyPost('/api/claude/' + launchMatch[1], res);
+      return this._proxyJson('POST', '/api/claude/' + encodeURIComponent(launchMatch[1]), res);
     }
 
-    // GET /api/pipeline/stats — Proxy to main server
     if (pathname === '/api/pipeline/stats' && method === 'GET') {
-      return this._proxyGet('/api/pipeline/stats', res);
+      return this._proxyJson('GET', '/api/pipeline/stats', res);
     }
-
-    // GET /api/pipeline — Proxy to main server
     if (pathname === '/api/pipeline' && method === 'GET') {
-      const qs = query.stage ? '?stage=' + encodeURIComponent(query.stage) : '';
-      return this._proxyGet('/api/pipeline' + qs, res);
+      const stage = typeof query.stage === 'string' ? query.stage : '';
+      return this._proxyJson('GET', '/api/pipeline' + (stage ? '?stage=' + encodeURIComponent(stage) : ''), res);
     }
-
-    // GET /api/assets/3d — Proxy to main server
     if (pathname === '/api/assets/3d' && method === 'GET') {
-      return this._proxyGet('/api/assets/3d', res);
+      return this._proxyJson('GET', '/api/assets/3d', res);
     }
-
-    // GET /api/assets — Proxy to main server (catalog)
     if (pathname === '/api/assets' && method === 'GET') {
-      return this._proxyGet('/api/assets', res);
+      return this._proxyJson('GET', '/api/assets', res);
     }
 
-    // GET /api/agents
     if (pathname === '/api/agents' && method === 'GET') {
       return this._json(res, 200, this._monitor.getAgents());
     }
 
-    // GET /api/agents/:pid/logs
     const logsMatch = pathname.match(/^\/api\/agents\/(\d+)\/logs$/);
     if (logsMatch && method === 'GET') {
-      const pid = parseInt(logsMatch[1], 10);
-      return this._json(res, 200, this._monitor.getAgentLogs(pid));
+      return this._json(res, 200, this._monitor.getAgentLogs(parseInt(logsMatch[1], 10)));
     }
 
-    // POST /api/agents/:pid/input
+    // POST /api/agents/:pid/input — type text into that agent's terminal
     const inputMatch = pathname.match(/^\/api\/agents\/(\d+)\/input$/);
     if (inputMatch && method === 'POST') {
       const pid = parseInt(inputMatch[1], 10);
-      return this._readBody(req, async (body) => {
+      return this._readBody(req, res, async (body) => {
         const text = body.text;
         if (!text || typeof text !== 'string' || !text.trim()) {
           return this._json(res, 400, { ok: false, error: 'Text is required' });
         }
-        // Resolve console PID: Claude Code runs as child of terminal
         const agent = this._monitor.getAgentByPid(pid);
-        const consolePid = agent ? (agent.parentPid || pid) : pid;
+        if (!agent) return this._json(res, 404, { ok: false, error: 'Agent not found' });
+        const consolePid = agent.parentPid || pid; // Claude Code runs as a child of the terminal
         console.log(`[MobileInput] Injecting into PID ${consolePid} (agent PID ${pid})`);
-        const result = await this._injector.sendInputToProcess(consolePid, text.trim());
-        if (!result.ok) console.log(`[MobileInput] Failed: ${result.error}`);
-        this._json(res, result.ok ? 200 : 500, result);
+        try {
+          const result = await this._injector.sendInputToProcess(consolePid, text.trim().slice(0, 4000));
+          if (!result.ok) console.log(`[MobileInput] Failed: ${result.error}`);
+          this._json(res, result.ok ? 200 : 500, result);
+        } catch (err) {
+          this._json(res, 500, { ok: false, error: err.message });
+        }
       });
     }
 
-    // GET /api/tasks
+    // Tasks — TaskManager returns { ok, task?, error? }
     if (pathname === '/api/tasks' && method === 'GET') {
       return this._json(res, 200, this._taskManager.getAll());
     }
-
-    // POST /api/tasks — Create task
     if (pathname === '/api/tasks' && method === 'POST') {
-      return this._readBody(req, (body) => {
-        const task = this._taskManager.create(body);
-        this._json(res, 201, task);
+      return this._readBody(req, res, (body) => {
+        const result = this._taskManager.create(body);
+        this._json(res, result && result.ok ? 201 : 400, result);
       });
     }
-
-    // PUT /api/tasks/:id — Update task
-    const taskUpdateMatch = pathname.match(/^\/api\/tasks\/([a-z0-9-]+)$/i);
-    if (taskUpdateMatch && method === 'PUT') {
-      return this._readBody(req, (body) => {
-        const task = this._taskManager.update(taskUpdateMatch[1], body);
-        this._json(res, task ? 200 : 404, task || { error: 'Not found' });
+    const taskMatch = pathname.match(/^\/api\/tasks\/([a-f0-9-]+)$/i);
+    if (taskMatch && method === 'PUT') {
+      return this._readBody(req, res, (body) => {
+        const result = this._taskManager.update(taskMatch[1], body);
+        this._json(res, result && result.ok ? 200 : 404, result || { ok: false, error: 'Task not found' });
       });
     }
-
-    // DELETE /api/tasks/:id — Delete task
-    const taskDeleteMatch = pathname.match(/^\/api\/tasks\/([a-z0-9-]+)$/i);
-    if (taskDeleteMatch && method === 'DELETE') {
-      const ok = this._taskManager.delete(taskDeleteMatch[1]);
-      return this._json(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'Not found' });
+    if (taskMatch && method === 'DELETE') {
+      const result = this._taskManager.delete(taskMatch[1]);
+      return this._json(res, result && result.ok ? 200 : 404, result || { ok: false, error: 'Task not found' });
     }
 
-    // GET /api/events (SSE)
+    // GET /api/events — SSE stream of agent updates
     if (pathname === '/api/events' && method === 'GET') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -283,7 +405,7 @@ class MobileServer {
         Connection: 'keep-alive',
       });
       res.write(`data: ${JSON.stringify({ type: 'connected', agents: this._monitor.getAgents() })}\n\n`);
-      this._sseClients.add(res);
+      this._sseClients.set(res, token);
       req.on('close', () => this._sseClients.delete(res));
       return;
     }
@@ -294,7 +416,7 @@ class MobileServer {
   _subscribeEvents() {
     const onUpdate = (data) => {
       const msg = `event: agents-updated\ndata: ${JSON.stringify(data)}\n\n`;
-      for (const client of this._sseClients) {
+      for (const client of this._sseClients.keys()) {
         try { client.write(msg); } catch {}
       }
     };
@@ -302,28 +424,42 @@ class MobileServer {
     this._eventCleanups.push(() => this._monitor.removeListener('agents-updated', onUpdate));
   }
 
-  _json(res, status, data) {
-    res.writeHead(status, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(data));
-  }
-
-  _serveFile(res, filePath, contentType) {
-    try {
-      const content = fs.readFileSync(filePath, 'utf-8');
-      res.writeHead(200, { 'Content-Type': contentType });
-      res.end(content);
-    } catch {
-      res.writeHead(404, { 'Content-Type': 'text/plain' });
-      res.end('File not found');
+  // Keep streams alive, and drop phones whose token was regenerated.
+  _sseHeartbeat() {
+    for (const [client, token] of this._sseClients) {
+      if (!this._tokenStore.validate(token)) {
+        try { client.end(); } catch {}
+        this._sseClients.delete(client);
+        continue;
+      }
+      try { client.write(': ping\n\n'); } catch {}
     }
   }
 
-  _readBody(req, callback) {
+  _json(res, status, data) {
+    if (res.headersSent) { res.end(); return; }
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(data));
+  }
+
+  _readBody(req, res, callback) {
     let body = '';
-    req.on('data', (chunk) => { body += chunk; });
+    let tooBig = false;
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      if (tooBig) return;
+      body += chunk;
+      if (body.length > MAX_BODY) { tooBig = true; this._json(res, 413, { error: 'Request too large' }); req.destroy(); }
+    });
     req.on('end', () => {
-      try { callback(JSON.parse(body)); }
-      catch { callback({}); }
+      if (tooBig) return;
+      let parsed;
+      try { parsed = body ? JSON.parse(body) : {}; }
+      catch { return this._json(res, 400, { error: 'Invalid JSON' }); }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return this._json(res, 400, { error: 'Expected a JSON object' });
+      }
+      new Promise((resolve) => resolve(callback(parsed))).catch((err) => this._json(res, 500, { error: err.message }));
     });
   }
 }

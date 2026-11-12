@@ -2,60 +2,90 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#eef1f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <title>LUMINA — Mobile Companion</title>
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="referrer" content="no-referrer">
+  <title>Lumina Companion</title>
   <link rel="stylesheet" href="/mobile.css">
   <link rel="icon" href="/lumina-crystal.ico" type="image/x-icon">
+  <link rel="apple-touch-icon" href="/logo.png">
+  <!-- Loaded in <head> so the saved theme applies before first paint; the UI waits for DOMContentLoaded. -->
+  <script src="/mobile.js"></script>
 </head>
 <body>
   <header id="header">
-    <div class="header-brand">
-      <span class="header-icon">&#9670;</span>
-      <span class="header-title">LUMINA</span>
+    <div class="brand">
+      <img src="/logo.png" alt="" width="32" height="32">
+      <div class="brand-text">
+        <span class="wordmark">LUMINA</span>
+        <span class="brand-sub" id="header-subtitle">Games</span>
+      </div>
     </div>
-    <div class="header-subtitle" id="header-subtitle">Studio</div>
+    <div class="header-actions">
+      <span id="conn" class="pill" role="status" aria-live="polite"><span class="dot"></span><span class="conn-label">Connecting</span></span>
+      <button type="button" class="icon-btn" id="btn-refresh" aria-label="Refresh"></button>
+      <button type="button" class="icon-btn" id="btn-theme" aria-label="Toggle dark mode"></button>
+    </div>
   </header>
 
-  <div id="status-bar">
-    <div class="stat"><span class="stat-value" id="stat-1">0</span><span class="stat-label" id="stat-1-label">Active</span></div>
-    <div class="stat"><span class="stat-value" id="stat-2">0</span><span class="stat-label" id="stat-2-label">Tokens</span></div>
-    <div class="stat"><span class="stat-value" id="stat-3">0</span><span class="stat-label" id="stat-3-label">Attention</span></div>
+  <!-- PIN gate (shown when there is no token or it was rejected) -->
+  <section id="gate" class="gate" hidden>
+    <div class="card gate-card">
+      <img src="/logo.png" alt="" width="64" height="64">
+      <h1>Connect to Lumina</h1>
+      <p id="gate-msg">Enter the 6-digit access PIN shown in Lumina → Mobile, or scan its QR code.</p>
+      <form id="gate-form" autocomplete="off">
+        <label class="sr" for="gate-pin">Access PIN</label>
+        <input id="gate-pin" class="input pin-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="••••••" autocomplete="one-time-code" required>
+        <button type="submit" class="btn primary block">Connect</button>
+      </form>
+    </div>
+  </section>
+
+  <div id="app" hidden>
+    <div id="stats" class="stats">
+      <div class="stat"><b id="stat-1" class="num">–</b><span id="stat-1-label">—</span></div>
+      <div class="stat"><b id="stat-2" class="num">–</b><span id="stat-2-label">—</span></div>
+      <div class="stat"><b id="stat-3" class="num">–</b><span id="stat-3-label">—</span></div>
+    </div>
+
+    <main id="content">
+      <section id="games-view" class="view" data-view="games"></section>
+      <section id="agents-view" class="view" data-view="agents" hidden></section>
+      <section id="tasks-view" class="view" data-view="tasks" hidden></section>
+      <section id="pipeline-view" class="view" data-view="pipeline" hidden></section>
+      <section id="assets-view" class="view" data-view="assets" hidden></section>
+    </main>
+
+    <nav id="tabs" aria-label="Sections">
+      <button type="button" class="tab" data-tab="games" aria-current="page"><span class="tab-ico" data-icon="gamepad"></span><span>Games</span></button>
+      <button type="button" class="tab" data-tab="agents"><span class="tab-ico" data-icon="claude"></span><span>Agents</span><span class="tab-badge" id="agents-badge" hidden></span></button>
+      <button type="button" class="tab" data-tab="tasks"><span class="tab-ico" data-icon="board"></span><span>Tasks</span></button>
+      <button type="button" class="tab" data-tab="pipeline"><span class="tab-ico" data-icon="pipeline"></span><span>Pipeline</span></button>
+      <button type="button" class="tab" data-tab="assets"><span class="tab-ico" data-icon="cube"></span><span>Assets</span></button>
+    </nav>
   </div>
 
-  <div id="tabs">
-    <button class="tab active" data-tab="games">Games</button>
-    <button class="tab" data-tab="agents">Agents</button>
-    <button class="tab" data-tab="tasks">Tasks</button>
-    <button class="tab" data-tab="pipeline">Pipeline</button>
-    <button class="tab" data-tab="assets">Assets</button>
-  </div>
-
-  <main id="content">
-    <div id="games-view" class="view active"></div>
-    <div id="agents-view" class="view"></div>
-    <div id="tasks-view" class="view"></div>
-    <div id="pipeline-view" class="view"></div>
-    <div id="assets-view" class="view"></div>
-  </main>
-
-  <!-- Input modal -->
-  <div id="input-modal" class="modal hidden">
-    <div class="modal-content">
-      <div class="modal-header">
-        <span id="modal-title">Send Input</span>
-        <button id="modal-close" class="modal-close-btn">&times;</button>
+  <!-- Input sheet -->
+  <div id="sheet" class="sheet-overlay" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-head">
+        <h2 id="sheet-title">Send input</h2>
+        <button type="button" class="icon-btn" id="sheet-close" aria-label="Close"></button>
       </div>
-      <div id="modal-question" class="modal-question"></div>
-      <div id="modal-options" class="modal-options"></div>
-      <textarea id="modal-input" rows="3" placeholder="Type your response..."></textarea>
-      <button id="modal-send" class="btn btn-primary">Send</button>
+      <p id="sheet-question" class="sheet-question" hidden></p>
+      <div id="sheet-options" class="sheet-options" hidden></div>
+      <label class="sr" for="sheet-input">Message</label>
+      <textarea id="sheet-input" class="input textarea" rows="3" placeholder="Type your response…"></textarea>
+      <button type="button" id="sheet-send" class="btn claude block"><span data-icon="claude"></span>Send to Claude</button>
     </div>
   </div>
 
-  <div id="connection-status" class="connected">Connected</div>
-
-  <script src="/mobile.js"></script>
+  <div id="toasts" aria-live="polite"></div>
 </body>
 </html>
