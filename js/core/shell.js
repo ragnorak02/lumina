@@ -171,7 +171,7 @@
     var b = document.getElementById('btn-theme');
     if (!b) return;
     var dark = L.theme.get() === 'dark';
-    b.innerHTML = L.icon(dark ? 'sun' : 'moon', 18);
+    b.innerHTML = L.icon(dark ? 'sun' : 'moon', 26);
     b.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
     b.title = b.getAttribute('aria-label');
   }
