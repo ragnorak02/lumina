@@ -19,11 +19,18 @@ const TaskManager = require('./scripts/task-manager.js');
 const TokenStore = require('./scripts/token-store.js');
 const MobileServer = require('./scripts/mobile-server.js');
 const { sendInputToProcess } = require('./scripts/input-injector.js');
+const { Settings } = require('./server/lib/settings.js');
+const { resolveInside } = require('./server/lib/safe-path.js');
+const launch = require('./server/lib/launch.js');
 
-const PORT = 3001;
+const PORT = Number(process.env.LUMINA_PORT) || 3001;
+// Localhost only: launch routes start processes, so nothing else on the LAN may reach them.
+// The phone companion has its own token-protected server (scripts/mobile-server.js).
+const HOST = process.env.LUMINA_HOST || '127.0.0.1';
 const IS_PKG = typeof process.pkg !== 'undefined';
 
 const BASE_DIR = IS_PKG ? path.dirname(process.execPath) : __dirname;
+const settings = new Settings(BASE_DIR);
 
 /* ---- Claude Count subsystem ---- */
 const claudeMonitor = new ClaudeMonitor();
@@ -32,8 +39,8 @@ const tokenStore = new TokenStore(BASE_DIR);
 const mobileServer = new MobileServer(claudeMonitor, taskManager, tokenStore, { sendInputToProcess });
 const LAUNCHER_DIR = BASE_DIR;
 const GAMES_DIR = path.join(BASE_DIR, 'games');
-const GODOT_EXE = String.raw`C:\Users\nick\Downloads\Godot_v4.6-stable_win64.exe\Godot_v4.6-stable_win64.exe`;
-const GODOT_CONSOLE_EXE = String.raw`Z:\Godot\Godot_v4.6-stable_win64_console.exe`;
+const GODOT_EXE = settings.get().godotExe;
+const GODOT_CONSOLE_EXE = settings.get().godotConsoleExe;
 const SCREENSHOTS_DIR = path.join(GAMES_DIR, 'screenshots');
 
 /* ---- Known game folders (id -> folder name) ---- */
@@ -227,7 +234,15 @@ const MIME = {
     '.gdshader': 'text/plain',
     '.webp': 'image/webp',
     '.glb': 'model/gltf-binary',
-    '.gltf': 'model/gltf+json'
+    '.gltf': 'model/gltf+json',
+    '.woff2': 'font/woff2',
+    '.woff': 'font/woff',
+    '.ttf': 'font/ttf',
+    '.flac': 'audio/flac',
+    '.m4a': 'audio/mp4',
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    '.webmanifest': 'application/manifest+json'
 };
 
 /* ---- CPU usage tracking (two-sample delta) ---- */
@@ -952,12 +967,52 @@ function readJsonBody(req, callback) {
 }
 
 /* ============================================================
+   Route modules — server/routes/*.js
+   Each module exports:
+     handle(req, res, url, ctx) -> true when it answered the request
+     init(ctx)                  -> optional, called once after listen()
+   Modules run before the built-in routes below, in file-name order,
+   so a module may also replace a built-in route (e.g. /api/games).
+   ============================================================ */
+const routeCtx = {
+    BASE_DIR, GAMES_DIR, PORT, HOST, MIME,
+    settings, launch, resolveInside,
+    jsonResponse, readBody, readJsonBody,
+    claudeMonitor, taskManager
+};
+const ROUTES_DIR = path.join(BASE_DIR, 'server', 'routes');
+const routeModules = [];
+try {
+    for (const file of fs.readdirSync(ROUTES_DIR).filter(f => f.endsWith('.js')).sort()) {
+        try {
+            routeModules.push({ name: file, mod: require(path.join(ROUTES_DIR, file)) });
+        } catch (err) {
+            console.error(`[ROUTES] Failed to load ${file}:`, err.message);
+        }
+    }
+} catch (err) {
+    if (err.code !== 'ENOENT') console.error('[ROUTES]', err.message);
+}
+
+/* ============================================================
    HTTP Server
    ============================================================ */
 const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, `http://localhost:${PORT}`);
+    const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
     const pathname = url.pathname;
     const method = req.method;
+
+    // ---- Route modules (server/routes/*.js) ----
+    for (const { name, mod } of routeModules) {
+        if (typeof mod.handle !== 'function') continue;
+        try {
+            if (await mod.handle(req, res, url, routeCtx)) return;
+        } catch (err) {
+            console.error(`[ROUTES] ${name}:`, err);
+            if (!res.headersSent) jsonResponse(res, err.status || 500, { error: err.message });
+            return;
+        }
+    }
 
     // ---- Studio OS APIs ----
 
@@ -1180,7 +1235,7 @@ const server = http.createServer(async (req, res) => {
         const target = claudeMatch[1].toLowerCase();
         const SPECIAL_TARGETS = {
             lumina: BASE_DIR,
-            hunyuan: String.raw`Z:\ComfyUI-Hunyuan`
+            hunyuan: settings.get().comfyui.dir
         };
         let folderPath;
         if (SPECIAL_TARGETS[target]) {
@@ -1193,43 +1248,34 @@ const server = http.createServer(async (req, res) => {
             }
             folderPath = path.join(GAMES_DIR, folderName);
         }
-        const cmd = `start cmd /k "cd /d ${folderPath} && claude --dangerously-skip-permissions"`;
-        console.log(`[CLAUDE] Launching Claude Code for ${target}: ${cmd}`);
-        exec(cmd, { cwd: folderPath }, (err) => {
-            if (err) console.error(`[CLAUDE] Error launching for ${target}:`, err.message);
-        });
-        jsonResponse(res, 200, { status: 'launched', target: target });
+        try {
+            await launch.openClaude(folderPath, { skipPermissions: !!settings.get().claude.skipPermissions, title: target });
+            jsonResponse(res, 200, { status: 'launched', target: target });
+        } catch (err) {
+            jsonResponse(res, err.status || 500, { error: err.message });
+        }
         return;
     }
 
-    // POST /api/open-terminal/:gameId — Open terminal in game folder
-    const termMatch = pathname.match(/^\/api\/open-terminal\/([^/]+)$/i);
-    if (termMatch && method === 'POST') {
-        const folderName = decodeURIComponent(termMatch[1]);
-        const folderPath = path.join(GAMES_DIR, folderName);
-        const cmd = `start cmd /k "cd /d ${folderPath}"`;
-        exec(cmd, (err) => { if (err) console.error('[TERMINAL]', err.message); });
-        jsonResponse(res, 200, { status: 'opened', folder: folderName });
-        return;
-    }
-
-    // POST /api/open-vscode/:gameId — Open VS Code in game folder
-    const codeMatch = pathname.match(/^\/api\/open-vscode\/([^/]+)$/i);
-    if (codeMatch && method === 'POST') {
-        const folderName = decodeURIComponent(codeMatch[1]);
-        const folderPath = path.join(GAMES_DIR, folderName);
-        exec(`code "${folderPath}"`, (err) => { if (err) console.error('[VSCODE]', err.message); });
-        jsonResponse(res, 200, { status: 'opened', folder: folderName });
-        return;
-    }
-
-    // POST /api/open-folder/:gameId — Open folder in Explorer
-    const folderMatch = pathname.match(/^\/api\/open-folder\/([^/]+)$/i);
-    if (folderMatch && method === 'POST') {
-        const folderName = decodeURIComponent(folderMatch[1]);
-        const folderPath = path.join(GAMES_DIR, folderName);
-        exec(`explorer "${folderPath}"`, (err) => { if (err) console.error('[FOLDER]', err.message); });
-        jsonResponse(res, 200, { status: 'opened', folder: folderName });
+    // POST /api/open-terminal|open-vscode|open-folder/:folder — act on a folder inside games/
+    const folderActionMatch = pathname.match(/^\/api\/open-(terminal|vscode|folder)\/([^/]+)$/i);
+    if (folderActionMatch && method === 'POST') {
+        const action = folderActionMatch[1].toLowerCase();
+        let folderName;
+        try { folderName = decodeURIComponent(folderActionMatch[2]); } catch { folderName = null; }
+        const folderPath = folderName ? resolveInside(GAMES_DIR, folderName) : null;
+        if (!folderPath || folderPath === path.resolve(GAMES_DIR)) {
+            jsonResponse(res, 400, { error: 'Invalid folder' });
+            return;
+        }
+        try {
+            if (action === 'terminal') await launch.openTerminal(folderPath);
+            else if (action === 'vscode') await launch.openVSCode(folderPath);
+            else launch.openInExplorer(folderPath);
+            jsonResponse(res, 200, { status: 'opened', folder: folderName });
+        } catch (err) {
+            jsonResponse(res, err.status || 500, { error: err.message });
+        }
         return;
     }
 
@@ -1597,19 +1643,26 @@ const server = http.createServer(async (req, res) => {
                 jsonResponse(res, 400, { error: 'Invalid JSON' });
                 return;
             }
-            const targetPath = payload.path || '';
-            const absPath = path.resolve(BASE_DIR, targetPath);
-            if (!absPath.startsWith(path.resolve(BASE_DIR))) {
+            // Accept `path` (preferred) or legacy `filePath`, relative to an optional browse root
+            const targetPath = payload.path || payload.filePath || '';
+            const OPEN_ROOTS = {
+                project: BASE_DIR,
+                development: path.dirname(BASE_DIR),
+                comfyui: settings.get().comfyui.dir
+            };
+            const rootDir = OPEN_ROOTS[payload.root] || BASE_DIR;
+            const absPath = resolveInside(rootDir, targetPath);
+            if (!absPath) {
                 jsonResponse(res, 403, { error: 'Access denied' });
                 return;
             }
-            // If it's a file, open its containing folder and select it
-            if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
-                exec(`explorer /select,"${absPath}"`, (err) => { if (err) console.error('[OPEN]', err.message); });
-            } else {
-                exec(`explorer "${absPath}"`, (err) => { if (err) console.error('[OPEN]', err.message); });
+            try {
+                // Files are selected in their folder; folders are opened
+                launch.openInExplorer(absPath);
+                jsonResponse(res, 200, { status: 'opened', path: targetPath });
+            } catch (err) {
+                jsonResponse(res, err.status || 500, { error: err.message });
             }
-            jsonResponse(res, 200, { status: 'opened', path: targetPath });
         });
         return;
     }
@@ -3040,29 +3093,42 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    // Static file serving — try launcher dir first, then games dir (for game assets)
-    const decodedPath = decodeURIComponent(pathname);
-    const requestedFile = decodedPath === '/' ? 'index.html' : decodedPath;
-    let filePath = path.join(LAUNCHER_DIR, requestedFile);
-    const ext = path.extname(filePath);
+    // The dashboard is the only UI: send the root URL to it
+    if (pathname === '/' || pathname === '/index.html') {
+        res.writeHead(302, { Location: '/lumina%20dashboard.html' });
+        res.end();
+        return;
+    }
 
-    fs.readFile(filePath, (err, data) => {
-        if (err) {
-            // Fall back to games directory (e.g. zelda/ iframe assets)
-            const gamePath = path.join(GAMES_DIR, requestedFile);
-            fs.readFile(gamePath, (err2, data2) => {
-                if (err2) {
-                    res.writeHead(404);
-                    res.end('Not found');
-                    return;
-                }
-                res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
-                res.end(data2);
-            });
-            return;
-        }
+    // Static file serving — launcher dir first, then games dir (for game assets)
+    let decodedPath;
+    try { decodedPath = decodeURIComponent(pathname); } catch {
+        res.writeHead(400); res.end('Bad request'); return;
+    }
+    const relPath = decodedPath.replace(/^\/+/, '');
+    // Never serve dotfiles/dot-folders or Lumina's private data and server code
+    const firstSeg = relPath.split(/[\\/]/)[0].toLowerCase();
+    if (relPath.split(/[\\/]/).some(seg => seg.startsWith('.')) || ['data', 'server', '_temp'].includes(firstSeg)) {
+        res.writeHead(404); res.end('Not found'); return;
+    }
+    const filePath = resolveInside(LAUNCHER_DIR, relPath);
+    const gamePath = resolveInside(GAMES_DIR, relPath);
+    const ext = path.extname(relPath).toLowerCase();
+    const send = (data) => {
         res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
         res.end(data);
+    };
+    const notFound = () => { res.writeHead(404); res.end('Not found'); };
+
+    if (!filePath) { notFound(); return; }
+    fs.readFile(filePath, (err, data) => {
+        if (!err) { send(data); return; }
+        // Fall back to games directory (e.g. zelda/ iframe assets)
+        if (!gamePath) { notFound(); return; }
+        fs.readFile(gamePath, (err2, data2) => {
+            if (err2) { notFound(); return; }
+            send(data2);
+        });
     });
 });
 
@@ -3076,7 +3142,13 @@ server.on('error', (err) => {
     process.exit(1);
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, HOST, () => {
+    // Start route-module background work (scanners, pollers, receivers)
+    for (const { name, mod } of routeModules) {
+        if (typeof mod.init !== 'function') continue;
+        try { mod.init(routeCtx); }
+        catch (err) { console.error(`[ROUTES] init ${name} failed:`, err.message); }
+    }
     console.log(`\n  \uD83D\uDC8E Lumina — Studio Dashboard running at http://localhost:${PORT}\n`);
     if (IS_PKG) {
         exec(`start http://localhost:${PORT}`);

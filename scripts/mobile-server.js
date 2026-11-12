@@ -123,7 +123,7 @@ class MobileServer {
   }
 
   _proxyGet(mainPath, res, transform) {
-    const opts = { hostname: 'localhost', port: 3001, path: mainPath, method: 'GET', timeout: 5000 };
+    const opts = { hostname: '127.0.0.1', port: Number(process.env.LUMINA_PORT) || 3001, path: mainPath, method: 'GET', timeout: 5000 };
     const proxyReq = http.request(opts, (proxyRes) => {
       let body = '';
       proxyRes.on('data', c => body += c);
@@ -141,7 +141,7 @@ class MobileServer {
   }
 
   _proxyFile(mainPath, res) {
-    const opts = { hostname: 'localhost', port: 3001, path: mainPath, method: 'GET', timeout: 10000 };
+    const opts = { hostname: '127.0.0.1', port: Number(process.env.LUMINA_PORT) || 3001, path: mainPath, method: 'GET', timeout: 10000 };
     const proxyReq = http.request(opts, (proxyRes) => {
       res.writeHead(proxyRes.statusCode, {
         'Content-Type': proxyRes.headers['content-type'] || 'application/octet-stream',
@@ -155,7 +155,7 @@ class MobileServer {
   }
 
   _proxyPost(mainPath, res) {
-    const opts = { hostname: 'localhost', port: 3001, path: mainPath, method: 'POST', timeout: 5000 };
+    const opts = { hostname: '127.0.0.1', port: Number(process.env.LUMINA_PORT) || 3001, path: mainPath, method: 'POST', timeout: 5000 };
     const proxyReq = http.request(opts, (proxyRes) => {
       let body = '';
       proxyRes.on('data', c => body += c);

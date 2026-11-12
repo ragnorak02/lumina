@@ -27,6 +27,9 @@ const CONFIG = {
 
 /* ---- Context model sizes ---- */
 const MODEL_CONTEXT = {
+  'claude-opus-5-5': 1000000,
+  'claude-sonnet-5-5': 1000000,
+  'claude-haiku-5-5': 200000,
   'claude-opus-4-6': 1000000,
   'claude-sonnet-4-6': 200000,
   'claude-haiku-4-5': 200000,
@@ -153,7 +156,8 @@ function normalizeAgent(proc) {
   let cwd = null;
   let projectGroup = null;
   const cmdLine = proc.CommandLine || '';
-  const cdMatch = cmdLine.match(/cd\s+\/d\s+([A-Za-z]:\\[^\s"&]+)/i);
+  // Quoted form (Lumina launcher: cd /d "Z:\path with spaces") first, then the legacy unquoted form
+  const cdMatch = cmdLine.match(/cd\s+\/d\s+"([A-Za-z]:\\[^"&\r\n]+)"/i) || cmdLine.match(/cd\s+\/d\s+([A-Za-z]:\\[^\s"&]+)/i);
   if (cdMatch) {
     cwd = cdMatch[1];
     projectGroup = deriveProjectGroup(cwd);
