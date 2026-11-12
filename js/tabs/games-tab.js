@@ -17,7 +17,7 @@
   var esc = L.esc;
 
   var PALETTE = ['blue', 'green', 'purple', 'red', 'orange', 'teal', 'gold', 'slate'];
-  var STALE_DAYS = 14;
+  var STALE_DAYS = 30;
   var DOCK_MODES = [
     { id: 'pipeline', label: 'Pipeline' }, { id: 'claude', label: 'Claude Count' },
     { id: 'hunyuan', label: 'Hunyuan' }, { id: 'audio', label: 'Audio' },
@@ -63,7 +63,48 @@
   }
   function hasTests(g) { return !!(g.hasTestRunner || testsOf(g).total); }
   function hasGaps(g) { var c = compliance(g); return (c.complianceScore || 0) < (c.complianceTotal || 8); }
-  function needsAttention(g) { return testInfo(g).st === 'bad' || isStale(g) || hasGaps(g); }
+  function statusOk(g) { var c = compliance(g), v = g.dashboard && g.dashboard.validation; return !!c.hasProjectStatus && !(v && v.valid === false); }
+  function needsAttention(g) { return testInfo(g).st === 'bad' || !compliance(g).hasClaudeMd || !statusOk(g); }
+  function attentionReasons(g) {
+    var r = [];
+    if (testInfo(g).st === 'bad') r.push('failing tests');
+    if (!compliance(g).hasClaudeMd) r.push('no CLAUDE.md');
+    if (!compliance(g).hasProjectStatus) r.push('no project_status.json');
+    else if (!statusOk(g)) r.push('invalid project_status.json');
+    return r;
+  }
+  function gitOf(g) {
+    var p = Dock.projectForGame(g.id);
+    if (p && p.git) return { branch: p.git.branch, at: p.git.lastCommitAt, msg: p.git.lastCommitMsg };
+    var d = dates(g);
+    if ((d.recentCommits || []).length || d.lastCommitMsg) return { branch: null, at: lastCommit(g), msg: d.lastCommitMsg };
+    return null;
+  }
+  /* Generic criteria — apply to any project, shown as a ✓ / ✗ / – matrix */
+  var CRITERIA = [
+    { id: 'c-docs', label: 'Docs', title: 'CLAUDE.md present', eval: function (g) { return compliance(g).hasClaudeMd ? ['ok', 'CLAUDE.md present'] : ['bad', 'No CLAUDE.md']; } },
+    { id: 'c-status', label: 'Status', title: 'project_status.json present and valid', eval: function (g) {
+      var v = g.dashboard && g.dashboard.validation;
+      if (!compliance(g).hasProjectStatus) return ['bad', 'No project_status.json'];
+      if (v && v.valid === false) return ['bad', 'project_status.json has problems: ' + (v.errors || []).slice(0, 4).join('; ') + ((v.errors || []).length > 4 ? '…' : '')];
+      return ['ok', 'project_status.json present and valid'];
+    } },
+    { id: 'c-tests', label: 'Tests', title: 'Test results', eval: function (g) {
+      var t = testInfo(g);
+      if (t.st === 'ok') return ['ok', 'Tests pass · ' + t.label];
+      if (t.st === 'bad') return ['bad', t.label];
+      if (t.st === 'warn') return ['warn', t.label];
+      return ['none', g.hasTestRunner ? 'Tests not run yet' : 'No test runner'];
+    } },
+    { id: 'c-git', label: 'Git', title: 'Git repository', eval: function (g) { var x = gitOf(g); return x ? ['ok', 'Git repo' + (x.branch ? ' · ' + x.branch : '') + (x.at ? ' · last commit ' + L.fmt.relTime(x.at) : '')] : ['bad', 'No git repository found']; } },
+    { id: 'c-active', label: 'Active', title: 'Code updated in the last ' + STALE_DAYS + ' days', eval: function (g) { var d = daysSince(g); return d !== null && d < STALE_DAYS ? ['ok', 'Code updated ' + L.fmt.relTime(dates(g).lastCodeUpdate)] : ['none', d === null ? 'No code updates recorded' : 'No code update in ' + d + ' days']; } },
+    { id: 'c-art', label: 'Art', title: 'Thumbnail / preview art', eval: function (g) { var a = g.art || {}; return a.thumbnail ? ['ok', 'Thumbnail' + ((a.gallery || []).length ? ' + ' + a.gallery.length + ' gallery images' : '')] : ['none', 'No thumbnail art']; } }
+  ];
+    function critBadge(state, title) {
+    var ico = state === 'ok' ? L.icon('check', 14, { stroke: 2.6 }) : state === 'bad' ? L.icon('close', 14, { stroke: 2.6 }) : state === 'warn' ? '<b aria-hidden="true">!</b>' : '<b aria-hidden="true">–</b>';
+    return '<span class="gm-crit is-' + state + '" title="' + esc(title) + '" role="img" aria-label="' + esc(title) + '">' + ico + '</span>';
+  }
+  function critRank(state) { return { ok: 0, warn: 1, none: 2, bad: 3 }[state]; }
   function healthOf(g) {
     var t = testInfo(g);
     if (t.st === 'bad' || t.st === 'ok' || t.st === 'warn') return t;
@@ -98,8 +139,8 @@
     filter: lsGet('lumina-games-filter', 'all'),
     q: '',
     sort: lsGet('lumina-games-sort', { key: 'updated', dir: 'desc' }),
-    view: lsGet('lumina-games-view', 'cards'),
-    groups: lsGet('lumina-games-groups', { core: true, feat: false, prog: false, comp: false, track: true }),
+    view: lsGet('lumina-games-view2', 'list'),
+    groups: lsGet('lumina-games-groups2', { core: true, crit: true, prog: false, track: true, more: false }),
     hiddenCols: lsGet('lumina-games-hidden-cols', []),
     pinned: lsGet('lumina-pinned-games', []),
     focus: -1,
@@ -115,8 +156,8 @@
      group: 'base' (always) | core | feat | prog | comp | track
      ============================================================ */
   var GROUPS = [
-    { id: 'core', label: 'Core' }, { id: 'feat', label: 'Features' }, { id: 'prog', label: 'Progress' },
-    { id: 'comp', label: 'Compliance' }, { id: 'track', label: 'Tracking' }
+    { id: 'core', label: 'Core' }, { id: 'crit', label: 'Criteria' }, { id: 'prog', label: 'Progress' },
+    { id: 'track', label: 'Tracking' }, { id: 'more', label: 'More' }
   ];
   function tri(v) {
     if (v === 'complete') return '<span class="gm-tri ok" title="Complete">' + L.icon('check', 14) + '</span>';
@@ -144,24 +185,25 @@
       cell: function (g) { return g.subphase === null || g.subphase === undefined ? dash() : esc(g.subphase); } },
     { id: 'completion', label: 'Completion', group: 'core', dir: 'desc', sort: function (g) { return g.completion || 0; },
       cell: function (g) { var p = clampPct(g.completion); return '<span class="gm-pctcell gm-c-' + gameColor(g) + '"><span class="l-progress gm-tile-bar"><span style="width:' + p + '%"></span></span><b class="l-num">' + p + '%</b></span>'; } },
-    { id: 'tests', label: 'Tests', group: 'core', sort: function (g) { return ['bad', 'warn', 'idle', 'ok'].indexOf(testInfo(g).st); },
+    { id: 'tests', label: 'Test status', group: 'core', sort: function (g) { return ['bad', 'warn', 'idle', 'ok'].indexOf(testInfo(g).st); },
       cell: function (g) { var t = testInfo(g); return '<span class="gm-health"><span class="l-dot ' + t.st + '"></span>' + esc(t.label) + '</span>'; } },
-    { id: 'ctrl', label: 'Controller', group: 'feat', sort: function (g) { return triRank(ff(g, 'controllerSupport')); }, cell: function (g) { return tri(ff(g, 'controllerSupport')); }, center: true },
-    { id: 'visual', label: 'Visual pass', group: 'feat', sort: function (g) { return triRank(ff(g, 'firstVisualUpgrade')); }, cell: function (g) { return tri(ff(g, 'firstVisualUpgrade')); }, center: true },
-    { id: 'achv', label: 'Achievements', group: 'feat', sort: function (g) { return triRank(ff(g, 'achievements')); }, cell: function (g) { return tri(ff(g, 'achievements')); }, center: true },
-    { id: 'testscripts', label: 'Test scripts', group: 'feat', sort: function (g) { return triRank(ff(g, 'testingScripts')); }, cell: function (g) { return tri(ff(g, 'testingScripts')); }, center: true },
-    { id: 'docs', label: 'Docs', group: 'feat', sort: function (g) { return triRank(ff(g, 'documentationComplete')); }, cell: function (g) { return tri(ff(g, 'documentationComplete')); }, center: true },
-    { id: 'assets', label: 'Assets', group: 'feat', sort: function (g) { return (g.sharedAssetPackages || []).length; },
+    { CRIT: true },
+    { id: 'ctrl', label: 'Controller', group: 'more', sort: function (g) { return triRank(ff(g, 'controllerSupport')); }, cell: function (g) { return tri(ff(g, 'controllerSupport')); }, center: true },
+    { id: 'visual', label: 'Visual pass', group: 'more', sort: function (g) { return triRank(ff(g, 'firstVisualUpgrade')); }, cell: function (g) { return tri(ff(g, 'firstVisualUpgrade')); }, center: true },
+    { id: 'achv', label: 'Achievements', group: 'more', sort: function (g) { return triRank(ff(g, 'achievements')); }, cell: function (g) { return tri(ff(g, 'achievements')); }, center: true },
+    { id: 'testscripts', label: 'Test scripts', group: 'more', sort: function (g) { return triRank(ff(g, 'testingScripts')); }, cell: function (g) { return tri(ff(g, 'testingScripts')); }, center: true },
+    { id: 'docs', label: 'Docs flag', group: 'more', sort: function (g) { return triRank(ff(g, 'documentationComplete')); }, cell: function (g) { return tri(ff(g, 'documentationComplete')); }, center: true },
+    { id: 'assets', label: 'Assets', group: 'more', sort: function (g) { return (g.sharedAssetPackages || []).length; },
       cell: function (g) { var n = (g.sharedAssetPackages || []).length; return n ? '<span class="l-pill accent">' + n + ' pkg</span>' : dash(); }, center: true },
     { id: 'goal', label: 'Current goal', group: 'prog', sort: function (g) { return String(g.currentGoal || '~').toLowerCase(); }, cell: function (g) { return textCell(g.currentGoal, 220); } },
     { id: 'task', label: 'Current task', group: 'prog', sort: function (g) { return String(g.currentTask || '~').toLowerCase(); }, cell: function (g) { return textCell(g.currentTask, 220); } },
     { id: 'mode', label: 'Work mode', group: 'prog', sort: function (g) { return String(g.workMode || '~').toLowerCase(); }, cell: function (g) { return g.workMode ? '<span class="l-pill">' + esc(g.workMode) + '</span>' : dash(); } },
-    { id: 'score', label: 'Compliance', group: 'comp', dir: 'desc', sort: function (g) { return compliance(g).complianceScore || 0; },
+    { id: 'score', label: 'Compliance', group: 'more', dir: 'desc', sort: function (g) { return compliance(g).complianceScore || 0; },
       cell: function (g) { var c = compliance(g), s = c.complianceScore || 0, t = c.complianceTotal || 8; return '<span class="l-pill ' + (s >= t ? 'ok' : s >= 5 ? 'warn' : 'bad') + '">' + s + '/' + t + '</span>'; }, center: true },
-    { id: 'claudemd', label: 'CLAUDE.md', group: 'comp', sort: function (g) { return compliance(g).hasClaudeMd ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasClaudeMd); }, center: true },
-    { id: 'direction', label: 'Direction', group: 'comp', sort: function (g) { return compliance(g).hasGameDirection ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasGameDirection); }, center: true },
-    { id: 'testplan', label: 'Test plan', group: 'comp', sort: function (g) { return compliance(g).hasTestPlan ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasTestPlan); }, center: true },
-    { id: 'statusjson', label: 'Status JSON', group: 'comp', sort: function (g) { return compliance(g).hasProjectStatus ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasProjectStatus); }, center: true },
+    { id: 'claudemd', label: 'CLAUDE.md', group: 'more', sort: function (g) { return compliance(g).hasClaudeMd ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasClaudeMd); }, center: true },
+    { id: 'direction', label: 'Direction', group: 'more', sort: function (g) { return compliance(g).hasGameDirection ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasGameDirection); }, center: true },
+    { id: 'testplan', label: 'Test plan', group: 'more', sort: function (g) { return compliance(g).hasTestPlan ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasTestPlan); }, center: true },
+    { id: 'statusjson', label: 'Status JSON', group: 'more', sort: function (g) { return compliance(g).hasProjectStatus ? 0 : 1; }, cell: function (g) { return bool(compliance(g).hasProjectStatus); }, center: true },
     { id: 'editfile', label: 'Last edit', group: 'track', sort: function (g) { return String(dates(g).lastCodeFile || '~').toLowerCase(); },
       cell: function (g) { var f = dates(g).lastCodeFile; return f ? '<span class="gm-clip gm-mono" style="max-width:160px" title="' + esc(f) + '">' + esc(f.split('/').pop()) + '</span>' : dash(); } },
     { id: 'commit', label: 'Last git commit', group: 'track', dir: 'desc', sort: function (g) { return toTime(lastCommit(g)); },
@@ -176,6 +218,16 @@
           '<button type="button" class="l-icon-btn sm claude" data-act="claude" data-id="' + esc(g.id) + '" aria-label="Launch Claude in ' + esc(g.name) + '" title="Claude">' + L.icon('claude', 18) + '</button></span>';
       } }
   ];
+  // Expand the criteria placeholder into one column per criterion
+  COLS = COLS.reduce(function (out, c) {
+    if (!c.CRIT) { out.push(c); return out; }
+    CRITERIA.forEach(function (cr) {
+      out.push({ id: cr.id, label: cr.label, group: 'crit', center: true, title: cr.title,
+        sort: function (g) { return critRank(cr.eval(g)[0]); },
+        cell: function (g) { var r = cr.eval(g); return critBadge(r[0], r[1]); } });
+    });
+    return out;
+  }, []);
   var SORT_OPTIONS = [
     { key: 'updated', label: 'Last update' }, { key: 'completion', label: 'Completion' },
     { key: 'phase', label: 'Phase' }, { key: 'name', label: 'Name' }
@@ -197,8 +249,8 @@
     root.innerHTML =
       '<div class="gm-layout">' +
         '<div class="gm-main" id="gm-main">' +
-          '<section class="l-kpis" id="gm-kpis" aria-label="Portfolio summary"></section>' +
-          '<div class="gm-row">' +
+          '<div class="gm-strip">' +
+            '<section class="l-card gm-kpibox" id="gm-kpis" aria-label="Portfolio summary"></section>' +
             '<section class="l-card gm-dock" id="gm-dock" aria-labelledby="gm-ws-title"></section>' +
             '<section class="l-card gm-bat" id="gm-bat" aria-labelledby="gm-bat-title"></section>' +
           '</div>' +
@@ -210,7 +262,7 @@
               '<label class="l-search">' + L.icon('search', 16) + '<span class="l-sr">Search games</span><input type="search" id="gm-search" placeholder="Search games" autocomplete="off"></label>' +
               '<label class="gm-sortlbl"><span class="l-sr">Sort games</span><select class="l-select" id="gm-sort"></select></label>' +
               '<div class="l-seg" id="gm-view" role="group" aria-label="Games view">' +
-                '<button type="button" data-view="cards">Cards</button><button type="button" data-view="table">Table</button>' +
+                '<button type="button" data-view="list">List</button><button type="button" data-view="cards">Cards</button><button type="button" data-view="table">Table</button>' +
               '</div>' +
               '<button type="button" class="l-icon-btn" id="gm-refresh" aria-label="Refresh games" title="Refresh">' + L.icon('refresh', 16) + '</button>' +
               '<button type="button" class="l-icon-btn" id="gm-more" aria-label="More game actions" title="More">' + L.icon('more', 16) + '</button>' +
@@ -298,20 +350,22 @@
   /* ============================================================
      KPIs
      ============================================================ */
-  function kpi(label, value, unit, sub, cls, bar) {
-    return '<div class="l-card l-kpi">' +
-      '<span class="l-label">' + esc(label) + '</span>' +
-      '<div class="l-kpi-value"><b class="' + (cls || '') + '">' + value + '</b>' + (unit ? '<span>' + esc(unit) + '</span>' : '') + '</div>' +
-      (bar ? '<div class="l-progress ' + bar.cls + '"><span style="width:' + clampPct(bar.pct) + '%"></span></div>' : '') +
-      '<span class="l-kpi-sub">' + esc(sub) + '</span></div>';
+  // Compact KPI cell (all five KPIs share one card in the top strip)
+  function kpi(label, value, unit, sub, cls, bar, filter) {
+    var tag = filter ? 'button type="button" data-kpi-filter="' + filter + '" title="Show these games"' : 'div';
+    return '<' + tag + ' class="gm-kpi' + (filter ? ' is-link' : '') + '">' +
+      '<span class="gm-kpi-label">' + esc(label) + '</span>' +
+      '<span class="gm-kpi-value"><b class="' + (cls || '') + '">' + value + '</b>' + (unit ? '<span>' + esc(unit) + '</span>' : '') + '</span>' +
+      (bar ? '<span class="l-progress ' + bar.cls + '"><span style="width:' + clampPct(bar.pct) + '%"></span></span>' : '') +
+      '<span class="gm-kpi-sub" title="' + esc(sub) + '">' + esc(sub) + '</span></' + (filter ? 'button' : 'div') + '>';
   }
   function renderKpis() {
     if (!els.kpis) return;
     var g = S.games;
     if (!g) {
       var sk = '';
-      for (var i = 0; i < 5; i++) sk += '<div class="l-card l-kpi"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-kpi"></span><span class="l-skeleton gm-sk-sub"></span></div>';
-      els.kpis.innerHTML = S.gamesError ? kpi('Games', '—', '', 'Could not load games', '') : sk;
+      for (var i = 0; i < 5; i++) sk += '<div class="gm-kpi"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-kpi"></span><span class="l-skeleton gm-sk-sub"></span></div>';
+      els.kpis.innerHTML = '<div class="gm-kpigrid">' + (S.gamesError ? kpi('Games', '—', '', 'Could not load games', '') : sk) + '</div>';
       return;
     }
     var godot = 0, html = 0, sum = 0, tTotal = 0, tPass = 0, tFail = 0, tWarn = 0, stale = 0;
@@ -331,12 +385,12 @@
     var ct = S.claudeToday;
     var claudeVal = ct === undefined ? '<span class="l-skeleton gm-sk-inline"></span>' : ct && ct.costUsd !== undefined ? esc(L.fmt.usd(ct.costUsd)) : '—';
     var claudeSub = ct === undefined ? 'Loading…' : ct ? (ct.sessions || 0) + ' session' + (ct.sessions === 1 ? '' : 's') + ' · API-equivalent' : 'Usage tracking not available yet';
-    els.kpis.innerHTML =
+    els.kpis.innerHTML = '<div class="gm-kpigrid">' +
       kpi('Games', String(g.length), '', godot + ' Godot · ' + html + ' HTML5' + (other ? ' · ' + other + ' other' : ''), '') +
-      kpi('Avg completion', String(avg), '%', 'across ' + g.length + ' games', 'gm-v-blue', { cls: 'brand', pct: avg }) +
+      kpi('Avg done', String(avg), '%', 'across ' + g.length + ' games', 'gm-v-blue', { cls: 'brand', pct: avg }) +
       kpi('Tests passing', String(tPass), '/ ' + tTotal, tFail + ' failing · ' + (tTotal - tPass - tFail - tWarn) + ' not run' + (tWarn ? ' · ' + tWarn + ' warning' : ''), 'gm-v-green', { cls: 'ok', pct: tTotal ? 100 * tPass / tTotal : 0 }) +
-      kpi('Stale repos', String(stale), '', 'no code update in ' + STALE_DAYS + '+ days', stale ? 'gm-v-orange' : '') +
-      kpi('Claude today', claudeVal, '', claudeSub, 'gm-v-claude');
+      kpi('Stale', String(stale), '', 'no code update in ' + STALE_DAYS + '+ days', stale ? 'gm-v-orange' : '', null, stale ? 'stale' : null) +
+      kpi('Claude today', claudeVal, '', claudeSub, 'gm-v-claude') + '</div>';
   }
 
   /* ============================================================
@@ -359,6 +413,7 @@
       if (S.filter === 'godot' && g.engineType !== 'godot') return false;
       if (S.filter === 'html' && g.engineType !== 'html') return false;
       if (S.filter === 'attention' && !needsAttention(g)) return false;
+      if (S.filter === 'stale' && !isStale(g)) return false;
       if (q) {
         var hay = [g.name, g.folder, g.engine, g.genre, g.phase, g.currentGoal, (g.tags || []).join(' ')].join(' ').toLowerCase();
         if (hay.indexOf(q) < 0) return false;
@@ -383,11 +438,16 @@
       all: g.length,
       godot: g.filter(function (x) { return x.engineType === 'godot'; }).length,
       html: g.filter(function (x) { return x.engineType === 'html'; }).length,
-      attention: g.filter(needsAttention).length
+      attention: g.filter(needsAttention).length,
+      stale: g.filter(isStale).length
     };
-    els.chips.innerHTML = [['all', 'All'], ['godot', 'Godot'], ['html', 'HTML5'], ['attention', 'Needs attention']].map(function (c) {
+    var tips = {
+      attention: 'Failing tests, no CLAUDE.md, or a missing / invalid project_status.json',
+      stale: 'No code update in ' + STALE_DAYS + '+ days'
+    };
+    els.chips.innerHTML = [['all', 'All'], ['godot', 'Godot'], ['html', 'HTML5'], ['attention', 'Needs attention'], ['stale', 'Stale']].map(function (c) {
       return '<button type="button" class="l-chip" data-filter="' + c[0] + '" aria-pressed="' + (S.filter === c[0]) + '"' +
-        (c[0] === 'attention' ? ' title="Failing tests, no code update in ' + STALE_DAYS + '+ days, or missing compliance files"' : '') + '>' +
+        (tips[c[0]] ? ' title="' + esc(tips[c[0]]) + '"' : '') + '>' +
         esc(c[1]) + ' <span class="l-num">' + (S.games ? counts[c[0]] : '') + '</span></button>';
     }).join('');
   }
@@ -420,7 +480,7 @@
         (S.games.length ? '<button type="button" class="l-btn" data-act="clear-filters">Clear filters</button>' : '') + '</div>';
       return;
     }
-    els.gbody.innerHTML = S.view === 'table' ? tableHtml(list) : cardsHtml(list);
+    els.gbody.innerHTML = S.view === 'table' ? tableHtml(list) : S.view === 'cards' ? cardsHtml(list) : listHtml(list);
     if (S.focus >= list.length) S.focus = list.length - 1;
     if (S.focus >= 0) setPadFocus(S.focus, true);
   }
@@ -428,7 +488,7 @@
   function thumbHtml(g, big) {
     var art = g.art || {};
     var ini = '<span class="gm-thumb-ini" aria-hidden="true">' + esc(initials(g.name)) + '</span>';
-    return '<div class="gm-thumb gm-c-' + gameColor(g) + (art.thumbnail ? ' has-img' : '') + (big ? ' big' : '') + '">' +
+    return '<div class="gm-thumb gm-c-' + gameColor(g) + (art.thumbnail ? ' has-img' : '') + (big === 'list' ? ' list' : big ? ' big' : '') + '">' +
       (art.thumbnail ? '<img class="gm-thumb-img" src="' + esc(fileUrl(art.thumbnail)) + '" alt="" loading="lazy">' : '') + ini + '</div>';
   }
 
@@ -454,6 +514,58 @@
     }).join('') + '</div>';
   }
 
+  /* ---------- List view (default): one readable row per game ---------- */
+  function sortHead(id, label, cls) {
+    var sorted = S.sort.key === id;
+    return '<span class="is-sortable' + (sorted ? ' is-sorted' : '') + (cls ? ' ' + cls : '') + '" data-col="' + id + '" role="button" tabindex="0" title="Sort by ' + esc(label) + '">' + esc(label) +
+      (sorted ? '<span class="gm-sortarrow" aria-hidden="true">' + (S.sort.dir === 'asc' ? '▲' : '▼') + '</span>' : '') + '</span>';
+  }
+  function listHtml(list) {
+    var head = '<div class="gm-lhead">' +
+      sortHead('name', 'Game') + sortHead('completion', 'Completion') +
+      '<span class="gm-lcrit">' + CRITERIA.map(function (c) {
+        var sorted = S.sort.key === c.id;
+        return '<span class="is-sortable' + (sorted ? ' is-sorted' : '') + '" data-col="' + c.id + '" role="button" tabindex="0" title="' + esc(c.title) + ' (click to sort)">' + esc(c.label) + '</span>';
+      }).join('') + '</span>' +
+      sortHead('updated', 'Updated · Tests') + '<span></span><span class="gm-lhead-prev">Preview</span></div>';
+    var rows = list.map(function (g, i) {
+      var p = clampPct(g.completion), t = testInfo(g), upd = dates(g).lastCodeUpdate;
+      var attn = attentionReasons(g);
+      return '<div class="gm-lrow" data-id="' + esc(g.id) + '" data-idx="' + i + '" tabindex="0" role="listitem" aria-label="' + esc(g.name) + ', ' + p + '% complete">' +
+        '<div class="gm-lname">' +
+          '<div class="gm-lname-top"><h3>' + esc(g.name) + '</h3>' +
+            (isPinned(g.id) ? '<span class="gm-pin-mark" title="Pinned">' + L.icon('pin', 14) + '</span>' : '') +
+            (attn.length ? '<span class="gm-attn" title="Needs attention: ' + esc(attn.join(', ')) + '"><span class="l-dot bad"></span></span>' : '') +
+          '</div>' +
+          '<span class="gm-lsub" title="' + esc(phaseLine(g)) + '">' + esc(phaseLine(g)) + '</span>' +
+        '</div>' +
+        '<div class="gm-pctcell gm-c-' + gameColor(g) + '"><span class="l-progress gm-tile-bar"><span style="width:' + p + '%"></span></span><b class="l-num">' + p + '%</b></div>' +
+        '<div class="gm-lcrit">' + CRITERIA.map(function (c) { var r = c.eval(g); return critBadge(r[0], c.label + ': ' + r[1]); }).join('') + '</div>' +
+        '<div class="gm-lmeta">' +
+          '<span class="gm-updated' + (isStale(g) ? ' is-stale' : '') + '" title="' + esc(upd ? L.fmt.dateTime(upd) : 'No code update recorded') + '">' + (upd ? 'Updated ' + esc(L.fmt.relTime(upd)) : 'No updates recorded') + '</span>' +
+          '<span class="gm-health"><span class="l-dot ' + t.st + '"></span>' + esc(t.label) + '</span>' +
+        '</div>' +
+        '<div class="gm-lact">' +
+          '<button type="button" class="l-btn primary" data-act="play" data-id="' + esc(g.id) + '" aria-label="Play ' + esc(g.name) + '">' + L.icon('play', 14) + 'Play</button>' +
+          '<button type="button" class="l-icon-btn claude" data-act="claude" data-id="' + esc(g.id) + '" aria-label="Launch Claude in ' + esc(g.name) + '" title="Claude">' + L.icon('claude', 20) + '</button>' +
+          '<button type="button" class="l-icon-btn" data-act="more" data-id="' + esc(g.id) + '" aria-label="More actions for ' + esc(g.name) + '" title="More">' + L.icon('more', 16) + '</button>' +
+        '</div>' +
+        '<div class="gm-lthumb">' + thumbHtml(g, 'list') + '</div>' +
+      '</div>';
+    }).join('');
+    return '<div class="gm-list" role="list">' + head + rows + '</div>';
+  }
+  function gameMenu(g, anchor) {
+    L.menu(anchor, [
+      { label: 'Details', icon: 'eye', onClick: function () { openDrawer(g.id); } },
+      { label: 'VS Code', icon: 'code', onClick: function () { folderAction(g, 'vscode'); } },
+      { label: 'Terminal', icon: 'terminal', onClick: function () { folderAction(g, 'terminal'); } },
+      { label: 'Folder', icon: 'folder', onClick: function () { folderAction(g, 'folder'); } },
+      '-',
+      { label: isPinned(g.id) ? 'Unpin' : 'Pin to top', icon: 'pin', onClick: function () { togglePin(g.id); } }
+    ]);
+  }
+
   function renderColbar() {
     var hiddenN = S.hiddenCols.length;
     els.colbar.innerHTML = '<span class="l-label">Columns</span>' + GROUPS.map(function (gr) {
@@ -476,7 +588,7 @@
     var head = cols.map(function (c) {
       var sorted = S.sort.key === c.id;
       var aria = sorted ? (S.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none';
-      return '<th scope="col" data-col="' + c.id + '"' + (c.sort ? ' class="is-sortable' + (sorted ? ' is-sorted' : '') + '" aria-sort="' + aria + '" tabindex="0"' : '') + (c.center ? ' data-center' : '') + '>' +
+      return '<th scope="col" data-col="' + c.id + '"' + (c.sort ? ' class="is-sortable' + (sorted ? ' is-sorted' : '') + '" aria-sort="' + aria + '" tabindex="0"' : '') + (c.center ? ' data-center' : '') + (c.title ? ' title="' + esc(c.title) + '"' : '') + '>' +
         esc(c.label) + (sorted ? '<span class="gm-sortarrow" aria-hidden="true">' + (S.sort.dir === 'asc' ? '▲' : '▼') + '</span>' : '') + '</th>';
     }).join('');
     var body = list.map(function (g, i) {
@@ -490,6 +602,13 @@
   }
 
   function wireGames() {
+    els.kpis.addEventListener('click', function (e) {
+      var k = e.target.closest('[data-kpi-filter]');
+      if (!k) return;
+      S.filter = k.dataset.kpiFilter;
+      lsSet('lumina-games-filter', S.filter);
+      renderGames();
+    });
     els.chips.addEventListener('click', function (e) {
       var b = e.target.closest('[data-filter]');
       if (!b) return;
@@ -516,7 +635,7 @@
       var b = e.target.closest('[data-view]');
       if (!b) return;
       S.view = b.dataset.view;
-      lsSet('lumina-games-view', S.view);
+      lsSet('lumina-games-view2', S.view);
       S.focus = -1;
       renderGames();
     });
@@ -535,7 +654,7 @@
       var g = e.target.closest('[data-group]');
       if (g) {
         S.groups[g.dataset.group] = !S.groups[g.dataset.group];
-        lsSet('lumina-games-groups', S.groups);
+        lsSet('lumina-games-groups2', S.groups);
         renderGames();
         return;
       }
@@ -556,16 +675,17 @@
         var g = byId(S.games, act.dataset.id);
         if (g && a === 'play') playGame(g, act);
         if (g && a === 'claude') L.launch.claude(g.id, act);
+        if (g && a === 'more') gameMenu(g, act);
         return;
       }
-      var th = e.target.closest('th.is-sortable');
+      var th = e.target.closest('.is-sortable[data-col]');
       if (th) { sortBy(th.dataset.col); return; }
       var item = e.target.closest('[data-id]');
       if (item) { S.focus = Number(item.dataset.idx); openDrawer(item.dataset.id); }
     });
     els.gbody.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' && e.key !== ' ') return;
-      var th = e.target.closest('th.is-sortable');
+      var th = e.target.closest('.is-sortable[data-col]');
       if (th) { e.preventDefault(); sortBy(th.dataset.col); return; }
       if (e.target.matches('[data-id]') && !e.target.matches('button')) { e.preventDefault(); openDrawer(e.target.dataset.id); }
     });
@@ -786,6 +906,10 @@
           '<button type="button" class="l-icon-btn' + (isPinned(g.id) ? ' is-on' : '') + '" data-dr="pin" aria-pressed="' + isPinned(g.id) + '" aria-label="' + (isPinned(g.id) ? 'Unpin' : 'Pin') + ' game" title="' + (isPinned(g.id) ? 'Unpin' : 'Pin to top') + '">' + L.icon('pin', 18) + '</button>' +
         '</div>' +
         section('Status', status) +
+        section('Criteria', '<ul class="gm-critlist">' + CRITERIA.map(function (cr) {
+          var r = cr.eval(g);
+          return '<li>' + critBadge(r[0], r[1]) + '<b>' + esc(cr.label) + '</b><span class="gm-faint">' + esc(r[1]) + '</span></li>';
+        }).join('') + '</ul>') +
         section('Compliance · ' + (c.complianceScore || 0) + '/' + (c.complianceTotal || 8), compBody) +
         section('Milestones & features', msBody) +
         section('Tech & tests', techBody, testBtn) +
@@ -1067,6 +1191,24 @@
       if (isRunning(p)) bits.push('running');
       return bits.filter(Boolean).join(' · ');
     }
+    // Compact chip for the top strip: initials, name (meta in tooltip), Claude / Run / more
+    function chip(p) {
+      var on = isRunning(p);
+      var tip = p.name + ' — ' + meta(p) + (p.description ? '\n' + p.description : '') + (p.path ? '\n' + p.path : '');
+      return '<div class="gm-ws-chip' + (p.hidden ? ' is-hidden' : '') + '" data-pid="' + esc(p.id) + '" title="' + esc(tip) + '">' +
+        '<span class="gm-ini xs gm-c-' + colorKey(p.id, p.color) + '" aria-hidden="true">' + esc(p.initials || initials(p.name)) + '</span>' +
+        '<span class="gm-ws-chipname">' + esc(p.name) + '</span>' +
+        (on ? '<span class="l-dot ok" title="Running"></span>' : '') +
+        (p.isNew ? '<span class="gm-new-dot" title="New project"></span>' : '') +
+        (p.pinned ? '<span class="gm-pin-mark" title="Pinned">' + L.icon('pin', 12) + '</span>' : '') +
+        '<span class="gm-ws-chipbtns">' +
+          '<button type="button" class="gm-mini claude" data-ws="claude" aria-label="Launch Claude in ' + esc(p.name) + '" title="Claude">' + L.icon('claude', 16) + '</button>' +
+          (p.canRun ? (on
+            ? '<button type="button" class="gm-mini is-on" data-ws="stop" aria-label="Stop ' + esc(p.name) + '" title="Stop"><span class="gm-stop-sq" aria-hidden="true"></span></button>'
+            : '<button type="button" class="gm-mini" data-ws="run" aria-label="Run ' + esc(p.name) + '" title="Run">' + L.icon('play', 13) + '</button>') : '') +
+          '<button type="button" class="gm-mini" data-ws="more" aria-label="More actions for ' + esc(p.name) + '" title="More">' + L.icon('more', 14) + '</button>' +
+        '</span></div>';
+    }
     function tile(p) {
       var on = isRunning(p);
       return '<div class="gm-ws-tile' + (p.hidden ? ' is-hidden' : '') + '" data-pid="' + esc(p.id) + '">' +
@@ -1097,21 +1239,19 @@
     function hiddenToggle() {
       return '<label class="l-check gm-ws-hidden"><input type="checkbox" data-wsh' + (D.showHidden ? ' checked' : '') + '>Show hidden</label>';
     }
-    function bodyHtml(items, limit) {
+    function bodyHtml(items, compact) {
       if (D.error) {
         if (D.error.status === 404) return '<div class="l-empty gm-empty-sm"><h3>Workspace scanner not available yet</h3><p>Projects in the development folder will appear here once the scanner is running.</p></div>';
         return '<div class="l-empty gm-empty-sm"><h3>Couldn\'t load projects</h3><p>' + esc(D.error.message) + '</p><button type="button" class="l-btn sm" data-ws-retry>' + L.icon('refresh', 14) + 'Try again</button></div>';
       }
       if (!D.projects) {
         var sk = '';
-        for (var i = 0; i < 6; i++) sk += '<div class="gm-ws-tile"><span class="l-skeleton gm-sk-ini"></span><div class="gm-ws-text"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-sub"></span></div></div>';
-        return '<div class="gm-ws-grid">' + sk + '</div>';
+        for (var i = 0; i < 6; i++) sk += compact ? '<span class="l-skeleton gm-sk-chip"></span>' : '<div class="gm-ws-tile"><span class="l-skeleton gm-sk-ini"></span><div class="gm-ws-text"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-sub"></span></div></div>';
+        return '<div class="' + (compact ? 'gm-ws-chips' : 'gm-ws-grid') + '">' + sk + '</div>';
       }
       if (!items.length) return '<div class="l-empty gm-empty-sm"><h3>No projects here</h3><p>' + (D.q ? 'Nothing matches your search.' : 'Try another filter, or tick “Show hidden”.') + '</p></div>';
-      var shown = limit && items.length > limit ? items.slice(0, limit) : items;
-      return '<div class="gm-ws-grid">' + shown.map(tile).join('') + '</div>' +
-        (shown.length < items.length ? '<div class="gm-ws-more"><button type="button" class="l-btn sm ghost" data-ws-expand>Show all ' + items.length + '</button></div>' : '') +
-        (limit && D.expanded && items.length > 12 ? '<div class="gm-ws-more"><button type="button" class="l-btn sm ghost" data-ws-collapse>Show fewer</button></div>' : '');
+      if (compact) return '<div class="gm-ws-chips">' + items.map(chip).join('') + '</div>';
+      return '<div class="gm-ws-grid">' + items.map(tile).join('') + '</div>';
     }
     function rootPath() {
       var p = (D.projects || []).find(function (x) { return x.path; });
@@ -1121,18 +1261,23 @@
       if (!cardEl) return;
       var items = list('');
       var n = D.projects ? pool().length : null;
-      cardEl.innerHTML = '<div class="l-card-head">' +
-        '<h2 class="l-card-title" id="gm-ws-title">Workspace</h2>' +
-        (n !== null ? '<span class="l-pill">' + esc((rootPath() ? rootPath() + ' · ' : '') + n + ' project' + (n === 1 ? '' : 's')) + '</span>' : '') +
+      var body = cardEl.querySelector('.gm-ws-body');
+      var top = body ? body.scrollTop : 0;
+      cardEl.innerHTML = '<div class="gm-mhead">' +
+        '<h2 class="gm-mtitle" id="gm-ws-title">Workspace</h2>' +
+        (n !== null ? '<span class="l-pill gm-count" title="' + esc((rootPath() ? rootPath() + ' · ' : '') + n + ' projects') + '">' + n + '</span>' : '') +
         '<span class="shell-spacer"></span>' + hiddenToggle() + segHtml() +
-        '</div><div class="l-card-body gm-ws-body">' + bodyHtml(items, D.expanded ? 0 : 12) + '</div>';
+        '<button type="button" class="gm-mini" data-ws-all aria-label="Open all workspace projects" title="Open the full list (search, details)">' + L.icon('focus', 14) + '</button>' +
+        '</div><div class="gm-ws-body">' + bodyHtml(items, true) + '</div>';
+      body = cardEl.querySelector('.gm-ws-body');
+      if (body) body.scrollTop = top;
     }
     function renderPop() {
       if (!pop) return;
       var body = pop.querySelector('.gm-pop-body');
       var top = body.scrollTop;
       pop.querySelector('.gm-pop-filters').innerHTML = segHtml() + hiddenToggle();
-      body.innerHTML = bodyHtml(list(D.q.toLowerCase().trim()), 0);
+      body.innerHTML = bodyHtml(list(D.q.toLowerCase().trim()), false);
       body.scrollTop = top;
     }
     function render() { renderCard(); renderPop(); }
@@ -1144,6 +1289,7 @@
         D.error = null;
         render();
         refreshRunning();
+        if (S.games) renderGames();   // git criteria use project data
       }).catch(function (err) { D.error = err; render(); });
     }
     function refreshRunning() {
@@ -1212,8 +1358,8 @@
       var f = e.target.closest('[data-wsf]');
       if (f) { D.filter = f.dataset.wsf; lsSet('lumina-ws-filter', D.filter); render(); return; }
       if (e.target.closest('[data-ws-retry]')) { D.error = null; render(); load(true); return; }
-      if (e.target.closest('[data-ws-expand]')) { D.expanded = true; render(); return; }
-      if (e.target.closest('[data-ws-collapse]')) { D.expanded = false; render(); return; }
+      var all = e.target.closest('[data-ws-all]');
+      if (all) { openPopover(all); return; }
       var b = e.target.closest('[data-ws]');
       if (!b) return;
       var p = find(b.closest('[data-pid]').dataset.pid);
@@ -1294,6 +1440,11 @@
       load: load,
       refreshRunning: function () { return refreshRunning(); },
       openPopover: openPopover,
+      projectForGame: function (gameId) {
+        var list = D.projects || [];
+        for (var i = 0; i < list.length; i++) if (list[i].category === 'game' && (list[i].gameId === gameId || list[i].id === gameId)) return list[i];
+        return null;
+      },
       closePopover: closePopover
     };
   })();
@@ -1305,46 +1456,47 @@
     var el = null, st = null, err = null, loading = false;
     var OFF_TIP = 'Turn it on with the switch on the power supply';
 
-    function row(label, value, dot) {
-      return '<dt>' + esc(label) + '</dt><dd><span class="l-dot ' + (dot || '') + '"></span><span class="gm-clip">' + esc(value) + '</span></dd>';
+    function line(label, value, dot, tip) {
+      return '<div class="gm-bat-line" title="' + esc(tip || label + ': ' + value) + '"><span class="l-dot ' + (dot || '') + '"></span><b>' + esc(label) + '</b><span class="gm-clip">' + esc(value) + '</span></div>';
+    }
+    function headHtml(extra) {
+      return '<div class="gm-mhead"><h2 class="gm-mtitle" id="gm-bat-title" title="Retro station · Raspberry Pi Zero 2 W · Batocera 43.1">Batocera</h2>' + (extra || '<span class="shell-spacer"></span>') + '</div>';
     }
     function render() {
       if (!el) return;
-      var head = '<div class="l-card-head"><h2 class="l-card-title" id="gm-bat-title">Batocera</h2>';
       if (!st) {
         var body;
-        if (err && err.status === 404) body = '<div class="l-empty gm-empty-sm"><h3>Device status not available yet</h3><p>The Batocera status service hasn\'t been set up on this server.</p></div>';
-        else if (err) body = '<div class="l-empty gm-empty-sm"><h3>Couldn\'t reach the status service</h3><p>' + esc(err.message) + '</p><button type="button" class="l-btn sm" data-bat="retry">' + L.icon('refresh', 14) + 'Try again</button></div>';
-        else body = '<div class="gm-bat-hero"><span class="l-skeleton gm-sk-hero"></span><div class="gm-bat-titles"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-sub"></span></div></div>' +
-          '<div class="gm-bat-sk"><span class="l-skeleton gm-sk-sub"></span><span class="l-skeleton gm-sk-sub"></span><span class="l-skeleton gm-sk-sub"></span></div>';
-        el.innerHTML = head + '<span class="shell-spacer"></span></div>' + body;
+        if (err && err.status === 404) body = '<div class="gm-mini-empty"><b>Device status not available yet</b><span>The Batocera status service isn\'t set up on this server.</span></div>';
+        else if (err) body = '<div class="gm-mini-empty"><b>Couldn\'t reach the status service</b><span>' + esc(err.message) + '</span><button type="button" class="l-btn sm" data-bat="retry">' + L.icon('refresh', 14) + 'Try again</button></div>';
+        else body = '<div class="gm-bat-grid"><span class="l-skeleton gm-sk-sub"></span><span class="l-skeleton gm-sk-sub"></span><span class="l-skeleton gm-sk-sub"></span><span class="l-skeleton gm-sk-sub"></span></div>';
+        el.innerHTML = headHtml() + body;
         return;
       }
       var state = st.state === 'ok' || st.state === 'warn' ? st.state : 'off';
-      var pill = state === 'ok' ? 'Online · SSH + Claude' : state === 'warn' ? (st.ssh ? 'SSH up · no Claude session' : 'Claude open · SSH unreachable') : 'Off';
+      var pill = state === 'ok' ? 'Online' : state === 'warn' ? (st.ssh ? 'SSH only' : 'Claude only') : 'Off';
+      var pillTip = state === 'ok' ? 'Online · SSH + Claude' : state === 'warn' ? (st.ssh ? 'SSH up · no Claude session' : 'Claude open · SSH unreachable') : 'Off';
+      if (st.checkedAt) pillTip += ' · checked ' + L.fmt.time(st.checkedAt);
       var since = st.claudeSince ? ' · ' + L.fmt.relTime(st.claudeSince).replace(' ago', '') : '';
-      var lib = st.library ? (st.library.games || 0) + ' games · ' + (st.library.systems || 0) + ' systems' : 'Unknown';
+      var lib = st.library ? (st.library.games || 0) + ' games · ' + (st.library.systems || 0) + ' sys' : 'Unknown';
       var power = state === 'off'
-        ? '<span class="gm-power-wrap" title="' + esc(OFF_TIP) + '"><button type="button" class="gm-power is-off" disabled aria-label="Batocera is off. ' + esc(OFF_TIP) + '">' + L.icon('power', 22, { stroke: 2.4 }) + '</button></span>'
-        : '<button type="button" class="gm-power is-' + state + '" data-bat="power" aria-haspopup="menu" aria-label="Batocera is on. Power options: reboot or shut down" title="Power options">' + L.icon('power', 22, { stroke: 2.4 }) + '</button>';
-      el.innerHTML = head +
-          '<span class="l-pill gm-bat-pill ' + (state === 'off' ? '' : state) + '"' + (st.checkedAt ? ' title="Checked ' + esc(L.fmt.time(st.checkedAt)) + '"' : '') + '><span class="l-dot ' + (state === 'off' ? '' : state) + '"></span>' + esc(pill) + '</span>' +
-          '<span class="shell-spacer"></span>' + power +
+        ? '<span class="gm-power-wrap" title="' + esc(OFF_TIP) + '"><button type="button" class="gm-power is-off" disabled aria-label="Batocera is off. ' + esc(OFF_TIP) + '">' + L.icon('power', 18, { stroke: 2.4 }) + '</button></span>'
+        : '<button type="button" class="gm-power is-' + state + '" data-bat="power" aria-haspopup="menu" aria-label="Batocera is on. Power options: reboot or shut down" title="Power options">' + L.icon('power', 18, { stroke: 2.4 }) + '</button>';
+      var noSsh = st.ssh ? '' : ' disabled title="SSH is not reachable"';
+      el.innerHTML = headHtml(
+          '<span class="l-pill gm-bat-pill ' + (state === 'off' ? '' : state) + '" title="' + esc(pillTip) + '"><span class="l-dot ' + (state === 'off' ? '' : state) + '"></span>' + esc(pill) + '</span>' +
+          '<span class="shell-spacer"></span>' + power) +
+        '<div class="gm-bat-grid">' +
+          line('SSH', st.ssh ? 'Connected' : 'Not reachable', st.ssh ? 'ok' : '') +
+          line('Claude', st.claudeSession ? 'Open' + since : 'No session', st.claudeSession ? 'ok' : '', st.claudeSession ? 'Claude session open in RaspberryPi' + since : 'No Claude session in RaspberryPi') +
+          line('Playing', st.playing ? st.playing.name + (st.playing.system ? ' · ' + st.playing.system : '') : 'Nothing', st.playing ? 'accent' : '') +
+          line('Library', lib, '') +
         '</div>' +
-        '<div class="gm-bat-hero"><span class="gm-bat-ico' + (state === 'off' ? ' is-off' : '') + '" aria-hidden="true">' + L.icon('gamepad', 34, { stroke: 1.8 }) + '</span>' +
-          '<div class="gm-bat-titles"><span class="gm-bat-name">Retro station</span><span class="gm-faint">' + esc((st.model || 'Raspberry Pi Zero 2 W') + ' · ' + (st.os || 'Batocera 43.1')) + '</span></div></div>' +
-        '<dl class="gm-bat-dl">' +
-          row('SSH', st.ssh ? 'Connected' : 'Not reachable', st.ssh ? 'ok' : '') +
-          row('Claude', st.claudeSession ? 'Session open in RaspberryPi' + since : 'No session', st.claudeSession ? 'ok' : '') +
-          row('Playing', st.playing ? st.playing.name + (st.playing.system ? ' · ' + st.playing.system : '') : 'Nothing', st.playing ? 'accent' : '') +
-          row('Library', lib, '') +
-        '</dl>' +
-        '<span class="gm-grow"></span>' +
         '<div class="gm-bat-foot">' +
-          '<button type="button" class="l-btn claude" data-bat="claude">' + L.icon('claude', 18) + 'Claude</button>' +
-          '<button type="button" class="l-btn" data-bat="ssh"' + (st.ssh ? '' : ' disabled title="SSH is not reachable"') + '>' + L.icon('terminal', 16) + 'SSH</button>' +
-          '<button type="button" class="l-btn" data-bat="reload-games"' + (st.ssh ? '' : ' disabled title="SSH is not reachable"') + '>' + L.icon('refresh', 16) + 'Reload games</button>' +
-          '<button type="button" class="l-icon-btn" data-bat="folder" aria-label="Open the RaspberryPi folder" title="Folder">' + L.icon('folder', 16) + '</button>' +
+          '<button type="button" class="gm-mini claude" data-bat="claude" aria-label="Open Claude in the RaspberryPi folder" title="Claude">' + L.icon('claude', 18) + '</button>' +
+          '<button type="button" class="gm-mini" data-bat="ssh"' + (noSsh || ' title="Open an SSH session"') + ' aria-label="SSH">' + L.icon('terminal', 16) + '</button>' +
+          '<button type="button" class="gm-mini" data-bat="reload-games"' + (noSsh || ' title="Reload the game list"') + ' aria-label="Reload games">' + L.icon('refresh', 16) + '</button>' +
+          '<button type="button" class="gm-mini" data-bat="folder" aria-label="Open the RaspberryPi folder" title="Folder">' + L.icon('folder', 16) + '</button>' +
+          '<span class="gm-faint gm-bat-model">Pi Zero 2 W · Batocera</span>' +
         '</div>';
     }
     function refresh() {
