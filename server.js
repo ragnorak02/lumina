@@ -20,7 +20,7 @@ const TokenStore = require('./scripts/token-store.js');
 const MobileServer = require('./scripts/mobile-server.js');
 const { sendInputToProcess } = require('./scripts/input-injector.js');
 const { Settings } = require('./server/lib/settings.js');
-const { resolveInside } = require('./server/lib/safe-path.js');
+const { resolveInside, isInside: isInsideDir } = require('./server/lib/safe-path.js');
 const launch = require('./server/lib/launch.js');
 
 const PORT = Number(process.env.LUMINA_PORT) || 3001;
@@ -1476,14 +1476,14 @@ const server = http.createServer(async (req, res) => {
         const BROWSE_ROOTS = {
             'project': BASE_DIR,
             'development': path.dirname(BASE_DIR),
-            'comfyui': 'Z:\\ComfyUI-Hunyuan',
+            'comfyui': settings.get().comfyui.dir,
         };
         const rootDir = BROWSE_ROOTS[rootParam] || BASE_DIR;
         const dir = url.searchParams.get('dir') || '';
         const absDir = path.resolve(rootDir, dir);
 
         // Security: must be within the selected root
-        if (!absDir.startsWith(path.resolve(rootDir))) {
+        if (!isInsideDir(rootDir, absDir)) {
             jsonResponse(res, 403, { error: 'Access denied' });
             return;
         }
@@ -1560,7 +1560,7 @@ const server = http.createServer(async (req, res) => {
             const srcAbs = path.resolve(BASE_DIR, sourcePath);
             const dstDirAbs = path.resolve(BASE_DIR, targetDir || 'shared_assets/3d');
 
-            if (!srcAbs.startsWith(path.resolve(BASE_DIR)) || !dstDirAbs.startsWith(path.resolve(BASE_DIR))) {
+            if (!isInsideDir(BASE_DIR, srcAbs) || !isInsideDir(BASE_DIR, dstDirAbs)) {
                 jsonResponse(res, 403, { error: 'Access denied' });
                 return;
             }
@@ -1606,7 +1606,7 @@ const server = http.createServer(async (req, res) => {
             const DELETE_ROOTS = {
                 'project': BASE_DIR,
                 'development': path.dirname(BASE_DIR),
-                'comfyui': 'Z:\\ComfyUI-Hunyuan',
+                'comfyui': settings.get().comfyui.dir,
             };
             const rootParam = payload.root || 'project';
             const rootDir = DELETE_ROOTS[rootParam];
@@ -1623,7 +1623,7 @@ const server = http.createServer(async (req, res) => {
                     continue;
                 }
                 const absPath = path.resolve(rootDir, normalized);
-                if (!absPath.startsWith(path.resolve(rootDir))) {
+                if (!isInsideDir(rootDir, absPath)) {
                     results.push({ path: p, error: 'Access denied' });
                     continue;
                 }
@@ -1689,13 +1689,13 @@ const server = http.createServer(async (req, res) => {
         const BROWSE_ROOTS = {
             'project': BASE_DIR,
             'development': path.dirname(BASE_DIR),
-            'comfyui': 'Z:\\ComfyUI-Hunyuan',
+            'comfyui': settings.get().comfyui.dir,
         };
         const rootDir = BROWSE_ROOTS[rootParam] || BASE_DIR;
         const filePath = url.searchParams.get('path') || '';
         const absPath = path.resolve(rootDir, filePath);
 
-        if (!absPath.startsWith(path.resolve(rootDir))) {
+        if (!isInsideDir(rootDir, absPath)) {
             jsonResponse(res, 403, { error: 'Access denied' });
             return;
         }
@@ -1929,7 +1929,7 @@ const server = http.createServer(async (req, res) => {
     // Keys are "<root>:<relative/path>" so the same filename under different browse roots stays distinct.
     const MODEL_FLAGS_PATH = path.join(PIPELINE_DIR, 'model-flags.json');
     const MODEL_ROOTS = {
-        'comfyui': 'Z:\\ComfyUI-Hunyuan',
+        'comfyui': settings.get().comfyui.dir,
         'project': BASE_DIR,
         'development': path.dirname(BASE_DIR)
     };
@@ -2442,14 +2442,14 @@ const server = http.createServer(async (req, res) => {
         if (!targetDir || !file) { res.writeHead(400); res.end('Bad request'); return; }
 
         let absPath = path.resolve(targetDir, file);
-        if (!absPath.startsWith(path.resolve(targetDir))) {
+        if (!isInsideDir(targetDir, absPath)) {
             res.writeHead(403); res.end('Access denied'); return;
         }
         // For generated folder, try subfolder path if flat file not found
         if (folder === 'generated' && !fs.existsSync(absPath)) {
             const baseName = file.replace(/\.[^.]+$/, '');
             const subPath = path.resolve(targetDir, baseName, file);
-            if (subPath.startsWith(path.resolve(targetDir)) && fs.existsSync(subPath)) {
+            if (isInsideDir(targetDir, subPath) && fs.existsSync(subPath)) {
                 absPath = subPath;
             }
         }
@@ -2472,9 +2472,9 @@ const server = http.createServer(async (req, res) => {
         // Try generated subfolder first, then comfyui-output
         const subThumb = path.resolve(CONCEPTS_GENERATED, conceptName, file + '.png');
         const comfyThumb = path.resolve(COMFYUI_OUTPUT, file + '.png');
-        const thumbPath = (subThumb.startsWith(path.resolve(CONCEPTS_GENERATED)) && fs.existsSync(subThumb))
+        const thumbPath = (isInsideDir(CONCEPTS_GENERATED, subThumb) && fs.existsSync(subThumb))
             ? subThumb : comfyThumb;
-        if (!thumbPath.startsWith(path.resolve(CONCEPTS_GENERATED)) && !thumbPath.startsWith(path.resolve(COMFYUI_OUTPUT))) {
+        if (!isInsideDir(CONCEPTS_GENERATED, thumbPath) && !isInsideDir(COMFYUI_OUTPUT, thumbPath)) {
             res.writeHead(403); res.end('Access denied'); return;
         }
         fs.readFile(thumbPath, (err, data) => {
@@ -2654,10 +2654,10 @@ const server = http.createServer(async (req, res) => {
                     if (from === 'generated' && !fs.existsSync(src)) {
                         const baseName = file.replace(/\.[^.]+$/, '');
                         const subSrc = path.resolve(srcDir, baseName, file);
-                        if (subSrc.startsWith(path.resolve(srcDir)) && fs.existsSync(subSrc)) src = subSrc;
+                        if (isInsideDir(srcDir, subSrc) && fs.existsSync(subSrc)) src = subSrc;
                     }
                     const dest = path.resolve(destDir, file);
-                    if (!src.startsWith(path.resolve(srcDir))) {
+                    if (!isInsideDir(srcDir, src)) {
                         results.push({ file, ok: false, error: 'invalid path' });
                         continue;
                     }
@@ -2738,7 +2738,7 @@ const server = http.createServer(async (req, res) => {
                 for (const file of files) {
                     const src = path.resolve(CONCEPTS_UNAPPROVED, file);
                     const dest = path.resolve(CONCEPTS_APPROVED, file);
-                    if (!src.startsWith(path.resolve(CONCEPTS_UNAPPROVED))) {
+                    if (!isInsideDir(CONCEPTS_UNAPPROVED, src)) {
                         results.push({ file, ok: false, error: 'invalid path' });
                         continue;
                     }
@@ -2772,7 +2772,7 @@ const server = http.createServer(async (req, res) => {
                 for (const file of files) {
                     const src = path.resolve(CONCEPTS_UNAPPROVED, file);
                     const dest = path.resolve(CONCEPTS_REJECTED, file);
-                    if (!src.startsWith(path.resolve(CONCEPTS_UNAPPROVED))) {
+                    if (!isInsideDir(CONCEPTS_UNAPPROVED, src)) {
                         results.push({ file, ok: false, error: 'invalid path' });
                         continue;
                     }
@@ -3131,7 +3131,8 @@ const server = http.createServer(async (req, res) => {
     const gamePath = resolveInside(GAMES_DIR, relPath);
     const ext = path.extname(relPath).toLowerCase();
     const send = (data) => {
-        res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+        // no-cache: always revalidate so dashboard updates show without a hard reload
+        res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
         res.end(data);
     };
     const notFound = () => { res.writeHead(404); res.end('Not found'); };

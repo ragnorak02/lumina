@@ -126,8 +126,8 @@ Lumina MUST NOT:
 - [x] Overlay header updated
 
 ## Visual Style
-- [x] Dark tactical theme
-- [x] Ember/gold accent
+- [x] Light theme by default + dark toggle (css/lumina-theme.css tokens; replaced the dark tactical theme, 2026-11)
+- [x] Crystal logo (brand/lumina-logo-*.png from luminaLogo.png) + Claude icon on every Claude action
 - [x] Clear information density
 - [x] Minimal animation
 - [x] Clean typography
@@ -136,10 +136,10 @@ Lumina MUST NOT:
 
 # Phase 7 — Stability & Scalability
 
-- [ ] Handles 1–50 game folders efficiently
-- [ ] JSON parsing resilient to missing keys
-- [ ] Error states gracefully handled
-- [ ] No blocking UI during scans
+- [x] Handles 1–50 game folders efficiently (async cached scanner, warm /api/games ~1 ms)
+- [x] JSON parsing resilient to missing keys
+- [x] Error states gracefully handled (loading/empty/error states in every tab)
+- [x] No blocking UI during scans (scans run async; /api/claude/agents stays <5 ms during rescans)
 - [ ] Test large-scale portfolio load
 
 ---
@@ -227,9 +227,9 @@ Lumina MUST NOT:
 ## Generation Controls (Stubs)
 - [x] Generate Model button (single file)
 - [x] Generate Models button (folder)
-- [ ] Wire up to Hunyuan API
-- [ ] Batch generation queue
-- [ ] Generation progress tracking
+- [x] Wire up to Hunyuan API (Generate buttons → POST /api/pipeline/generate)
+- [x] Batch generation queue (approved folder / multi-select)
+- [x] Generation progress tracking (ComfyUI queue pill)
 
 ---
 
@@ -243,6 +243,7 @@ Lumina MUST NOT:
 - [x] Waveform visualization
 - [x] Transport controls (play/pause/stop)
 - [x] Volume and loop controls
+- [x] Real files via GET /api/audio (shared_assets + games), real playback and decoded waveforms
 
 ---
 
@@ -257,6 +258,19 @@ Lumina MUST NOT:
 
 ---
 
+# Phase 13 — UI Overhaul & Workspace (2026-11)
+
+- [x] Shared front-end core (js/core/lumina-core.js) + shell (js/core/shell.js) with tab lifecycle (init/onShow/onHide)
+- [x] Two-row header: energy bars (Claude plan, ChatGPT, ComfyUI), Claude · Lumina / Claude · Hunyuan buttons, theme toggle
+- [x] Games tab: KPIs, Workspace dock, Batocera card, cards/table views, detail drawer
+- [x] Project discovery across Z:\Development (GET /api/projects, /p/:id static apps) — games, apps, tools, devices
+- [x] Batocera (Raspberry Pi) device card: SSH + Claude-session status, reboot/shutdown, reload games
+- [x] Claude usage: status line (scripts/claude-statusline.js) + OTLP receiver → per-session cost & per-model breakdown
+- [x] Server hardening: localhost-only bind, safe launches (server/lib/launch.js), path containment
+- [ ] Claude Count: match sessions to processes by status-line session_id (monitor heuristic sometimes mislabels)
+
+---
+
 # Non-Negotiable Rules
 
 - Dashboard reads JSON only.
@@ -268,11 +282,14 @@ Lumina MUST NOT:
 - Package definitions live in `shared_assets/packages.json`.
 - The Electron entry point is `electron-main.js`.
 - `npm start` launches the Electron app; `npm run server` for browser-only.
+- The server binds to 127.0.0.1 only. Every process launch goes through `server/lib/launch.js`; every user-supplied path through `resolveInside`.
+- Tab modules use `Lumina.*` helpers, theme tokens only (no hardcoded colors), and `Lumina.hotkeys` / `Lumina.poll` (never global key handlers or free-running timers).
+- New server endpoints go in `server/routes/*.js`. Machine paths/devices/project overrides live in `data/lumina.settings.json`.
 
 ---
 
 # Current Focus
 
-Current Goal: Phase 7 — Stability & Scalability
-Current Task: Ensure scalability and resilience
-Next Milestone: Phase 7 complete, then wire up Hunyuan generation
+Current Goal: Phase 13 — UI overhaul polish
+Current Task: Fix Claude Count session matching; large-portfolio load test
+Next Milestone: Phase 9 packaging (installer, tray)
