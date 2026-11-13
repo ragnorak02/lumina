@@ -3,6 +3,7 @@
      GET  /api/usage                         plan limits + ChatGPT link + ComfyUI stats
      GET  /api/usage/claude/sessions?range=  per-session cost rows (default 30d)
      GET  /api/usage/claude/summary?range=   today|7d|30d totals by project/model
+     GET  /api/usage/claude/insights?session=&window=  one session: models, cache, context, subagents, tips
      POST /otlp/v1/metrics                   OTLP http/json receiver (Claude Code telemetry)
      POST /otlp/v1/logs, /otlp/v1/traces     accepted and ignored
    Data: scanners/claude_usage.js, scripts/claude-statusline.js
@@ -14,6 +15,7 @@ const http = require('http');
 const https = require('https');
 const zlib = require('zlib');
 const { ClaudeUsage } = require('../../scanners/claude_usage');
+const sessionInsights = require('../lib/session-insights');
 
 const COMFY_TIMEOUT_MS = 1500;
 const COMFY_CACHE_MS = 10000;
@@ -177,6 +179,15 @@ module.exports = {
         if (p === '/api/usage/claude/sessions') {
             const u = await ready(ctx);
             ctx.jsonResponse(res, 200, await u.sessions(url.searchParams.get('range')));
+            return true;
+        }
+
+        if (p === '/api/usage/claude/insights') {
+            try {
+                ctx.jsonResponse(res, 200, await sessionInsights.insights(url.searchParams.get('session'), { window: url.searchParams.get('window') }));
+            } catch (err) {
+                ctx.jsonResponse(res, err.status || 500, { error: err.message });
+            }
             return true;
         }
 

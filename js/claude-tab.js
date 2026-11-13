@@ -443,6 +443,7 @@ var ClaudeTab = (function () {
         '<div class="l-seg ct-view-seg" role="group" aria-label="Panel view">' +
           '<button type="button" data-act="view" data-view="chat" aria-pressed="true">Chat</button>' +
           '<button type="button" data-act="view" data-view="cli" aria-pressed="false">CLI</button>' +
+          '<button type="button" data-act="view" data-view="insights" aria-pressed="false" title="Cost, cache, context, subagents and tips for this session">Insights</button>' +
         '</div>' +
         '<div class="ct-ph-actions">' +
           '<button type="button" class="l-icon-btn sm" data-act="focus" data-r="focusBtn">' + L.icon('focus', 16) + '</button>' +
@@ -459,6 +460,7 @@ var ClaudeTab = (function () {
         '<div class="ct-msg-list" data-r="list"><div class="ct-loading"><div class="l-skeleton" style="height:14px;width:70%"></div><div class="l-skeleton" style="height:14px;width:45%;align-self:flex-end"></div><div class="l-skeleton" style="height:14px;width:60%"></div></div></div>' +
         '<span class="l-pill ct-wait" data-r="wait" hidden></span>' +
       '</div>' +
+      '<div class="ct-ins" data-r="ins" hidden></div>' +
       '<form class="ct-input" data-r="form" autocomplete="off">' +
         '<label class="l-sr" data-r="inputLabel"></label>' +
         '<input type="text" class="l-input" data-r="input" maxlength="4000">' +
@@ -501,6 +503,7 @@ var ClaudeTab = (function () {
     r.ctxVal.title = L.fmt.tokens(a.contextUsed) + ' of ' + L.fmt.tokens(a.contextMax) + ' tokens';
 
     renderCost(p, a);
+    if (p.view === 'insights' && (!p.insAt || Date.now() - p.insAt > 30000)) loadInsights(p);
 
     var w = a.attentionState;
     var waitText = w === 'waiting_permission' ? 'Waiting for your approval' : (w === 'waiting_input' || w === 'inactive') ? 'Waiting for your reply' :
@@ -544,6 +547,87 @@ var ClaudeTab = (function () {
           '<span role="cell">' + L.fmt.tokens(m.cacheWrite || 0) + '</span><span role="cell">' + L.fmt.tokens(m.cacheRead || 0) + '</span>' +
           '<span role="cell"><b>' + L.fmt.usd(m.costUsd || 0) + '</b></span></div>';
       }).join('');
+  }
+
+  /* ---- Insights: what this session (and its subagents) spent, and how to spend less ---- */
+  function loadInsights(p) {
+    var a = byPid[p.pid] || {};
+    var sid = sessionIdOf(a);
+    p.insAt = Date.now();
+    if (!sid) { p.r.ins.innerHTML = '<div class="l-empty"><h3>No session file yet</h3><p>Insights appear once this session has a transcript.</p></div>'; return; }
+    if (!p.ins) p.r.ins.innerHTML = '<div class="ct-loading"><div class="l-skeleton" style="height:60px"></div><div class="l-skeleton" style="height:120px"></div></div>';
+    var win = a.contextMax || 200000;
+    L.api('/api/usage/claude/insights?session=' + encodeURIComponent(sid) + '&window=' + win, { silent: true }).then(function (x) {
+      p.ins = x;
+      if (p.view === 'insights') renderInsights(p);
+    }).catch(function (err) {
+      if (!p.ins) p.r.ins.innerHTML = '<div class="l-empty"><h3>Could not load insights</h3><p>' + esc((err && err.message) || '') + '</p><button type="button" class="l-btn sm" data-act="ins-retry">Try again</button></div>';
+    });
+  }
+
+  var TIP_TONE = { warn: 'warn', info: 'info', ok: 'ok' };
+  function insStat(label, val, sub, tone) {
+    return '<div class="ct-ins-stat' + (tone ? ' is-' + tone : '') + '"><span class="l-label">' + esc(label) + '</span><b>' + val + '</b>' + (sub ? '<span class="ct-ins-sub">' + sub + '</span>' : '') + '</div>';
+  }
+  function renderInsights(p) {
+    var x = p.ins;
+    if (!x) return;
+    var ctxPct = x.context.window ? Math.round(x.context.last / x.context.window * 100) : 0;
+    var subCost = (x.subagents || []).reduce(function (s, a) { return s + (a.costUsd || 0); }, 0);
+    var idle = (x.cache.rebuilds || []).filter(function (r) { return r.idle; }).length;
+    var span = x.firstAt && x.lastAt ? Date.parse(x.lastAt) - Date.parse(x.firstAt) : 0;
+    var h = '<div class="ct-ins-stats">' +
+      insStat('Total cost', esc(L.fmt.usd(x.totals.costUsd)), 'main ' + esc(L.fmt.usd(x.main.costUsd)) + ' · subagents ' + esc(L.fmt.usd(subCost)), '') +
+      insStat('Model · version', esc(x.mainModelLabel || '—'), 'Claude Code ' + esc(x.version || '?'), '') +
+      insStat('Context now', ctxPct + '%', esc(L.fmt.tokens(x.context.last)) + ' of ' + esc(L.fmt.tokens(x.context.window)) + ' · peak ' + esc(L.fmt.tokens(x.context.peak)), ctxPct >= 70 ? 'bad' : ctxPct >= 45 ? 'warn' : '') +
+      insStat('Cache hits', x.cache.hitRate == null ? '—' : x.cache.hitRate + '%', (x.cache.rebuilds || []).length + ' rebuilds' + (idle ? ' (' + idle + ' after idle)' : ''), idle ? 'warn' : '') +
+      insStat('Requests', esc(String(x.totals.requests)), x.compactions + ' compactions' + (span ? ' · ' + esc(L.fmt.duration(span)) : ''), '') +
+      insStat('Same tokens on', 'Sonnet ' + esc(L.fmt.usd(x.alt.sonnet)), 'Haiku ' + esc(L.fmt.usd(x.alt.haiku)), '') +
+    '</div>';
+
+    h += '<section class="ct-ins-sec"><h3 class="l-label">How to improve this session</h3><ul class="ct-tips">' +
+      (x.tips || []).map(function (t) {
+        return '<li class="ct-tip is-' + (TIP_TONE[t.level] || 'info') + '"><b>' + esc(t.title) + '</b><span>' + esc(t.detail) + '</span></li>';
+      }).join('') + '</ul></section>';
+
+    h += '<section class="ct-ins-sec"><h3 class="l-label">By model</h3><div class="ct-mtable" role="table" aria-label="Session tokens by model">' +
+      '<div class="ct-mrow ct-mhead" role="row"><span role="columnheader">Model</span><span role="columnheader">Requests</span><span role="columnheader">Output</span><span role="columnheader">Cache write</span><span role="columnheader">Cache read</span><span role="columnheader">Cost</span></div>' +
+      (x.models || []).map(function (m) {
+        return '<div class="ct-mrow" role="row"><span role="cell" title="' + esc(m.model) + '">' + esc(m.label) + '</span><span role="cell">' + m.requests + '</span>' +
+          '<span role="cell">' + L.fmt.tokens(m.output) + '</span><span role="cell">' + L.fmt.tokens(m.cacheWrite) + '</span><span role="cell">' + L.fmt.tokens(m.cacheRead) + '</span>' +
+          '<span role="cell"><b>' + L.fmt.usd(m.costUsd) + '</b></span></div>';
+      }).join('') + '</div></section>';
+
+    var subs = (x.subagents || []).slice().sort(function (a, b) { return (b.costUsd || 0) - (a.costUsd || 0); });
+    h += '<section class="ct-ins-sec"><h3 class="l-label">Subagents (' + subs.length + ')' + (subs.length ? ' · ' + esc(L.fmt.usd(subCost)) : '') + '</h3>' +
+      (subs.length ? '<div class="ct-subs">' + subs.map(function (s) {
+        var tools = (s.tools || []).map(function (t) { return esc(t.name.replace(/^mcp__[^_]+(?:-[^_]+)*__/, '')) + ' ' + t.count; }).join(' · ');
+        return '<details class="ct-sub"><summary>' +
+            '<span class="ct-sub-type l-pill">' + esc(s.type) + '</span>' +
+            '<span class="ct-sub-desc">' + esc(s.description || (s.task ? s.task.slice(0, 80) : s.id)) + '</span>' +
+            '<span class="ct-sub-model">' + esc(s.modelLabel || '') + '</span>' +
+            '<span class="ct-sub-tok">' + esc(L.fmt.tokens(s.tokens)) + '</span>' +
+            '<b class="ct-sub-cost">' + esc(L.fmt.usd(s.costUsd)) + '</b>' +
+          '</summary><div class="ct-sub-body">' +
+            (s.task ? '<p class="ct-sub-task">' + esc(s.task) + (s.task.length >= 400 ? '…' : '') + '</p>' : '') +
+            '<p class="ct-ins-sub">' + [s.requests + ' requests', L.fmt.tokens(s.output) + ' output', s.durationMs ? L.fmt.duration(s.durationMs) : null,
+              s.background ? 'background' : null, s.finished ? null : 'still running',
+              'on Sonnet ≈ ' + L.fmt.usd(s.alt.sonnet) + ', Haiku ≈ ' + L.fmt.usd(s.alt.haiku)].filter(Boolean).map(esc).join(' · ') + '</p>' +
+            (tools ? '<p class="ct-ins-sub">Tools: ' + tools + '</p>' : '') +
+          '</div></details>';
+      }).join('') + '</div>' : '<p class="ct-ins-sub">No subagents in this session.</p>') + '</section>';
+
+    var tools = (x.tools || []);
+    if (tools.length) h += '<section class="ct-ins-sec"><h3 class="l-label">Most used tools</h3><p class="ct-ins-tools">' +
+      tools.map(function (t) { return '<span class="l-pill">' + esc(t.name.replace(/^mcp__([^_]+(?:-[^_]+)*)__/, '$1 · ')) + ' <b>' + t.count + '</b></span>'; }).join('') + '</p></section>';
+
+    h += '<p class="ct-ins-sub ct-ins-foot">Estimated from the session log at API prices (your plan may not bill this way). Updated ' + esc(L.fmt.time(new Date())) + ' · <button type="button" class="ct-more" data-act="ins-retry">Refresh</button></p>';
+    var open = {};
+    p.r.ins.querySelectorAll('details.ct-sub[open] .ct-sub-desc').forEach(function (n) { open[n.textContent] = 1; });
+    var top = p.r.ins.scrollTop;
+    p.r.ins.innerHTML = h;
+    p.r.ins.querySelectorAll('details.ct-sub .ct-sub-desc').forEach(function (n) { if (open[n.textContent]) n.closest('details').open = true; });
+    p.r.ins.scrollTop = top;
   }
 
   function atBottom(el) { return el.scrollTop + el.clientHeight >= el.scrollHeight - 40; }
@@ -753,6 +837,7 @@ var ClaudeTab = (function () {
       }
       case 'reload-logs': if (panels[pid]) loadLogs(panels[pid]); return;
       case 'view': return setPanelView(pid, b.getAttribute('data-view'));
+      case 'ins-retry': if (panels[pid]) loadInsights(panels[pid]); return;
       case 'focus': return focusSession(pid, b);
       case 'terminal': return openTerminal(pid, b);
       case 'exit': return exitSession(pid, b);
@@ -800,6 +885,12 @@ var ClaudeTab = (function () {
     if (!p || p.view === view) return;
     p.view = view;
     p.el.querySelectorAll('[data-act="view"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === view)); });
+    var ins = view === 'insights';
+    p.el.classList.toggle('is-insights', ins);
+    p.r.ins.hidden = !ins;
+    p.r.msgs.hidden = ins;
+    p.r.form.hidden = ins;
+    if (ins) { loadInsights(p); return; }
     if (p.loaded) renderEntries(p);
   }
 
