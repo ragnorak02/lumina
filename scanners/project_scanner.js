@@ -248,7 +248,7 @@ class ProjectScanner {
         this.baseDir = opts.baseDir;
         this.gamesDir = opts.gamesDir;
         this.settings = opts.settings;
-        this.seenFile = path.join(this.baseDir, 'data', 'projects-seen.json');
+        this.seenFile = path.join((this.settings && this.settings.dataDir) || path.join(this.baseDir, 'data'), 'projects-seen.json');
         this.seen = null;
         this.entries = null;          // raw scan entries (before overrides)
         this.scannedAt = null;

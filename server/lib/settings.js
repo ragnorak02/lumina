@@ -56,7 +56,13 @@ function deepMerge(base, extra) {
 class Settings {
     constructor(baseDir) {
         this.baseDir = baseDir;
-        this.file = path.join(baseDir, 'data', 'lumina.settings.json');
+        // LUMINA_SETTINGS: alternate settings file (load tests / spare instances).
+        // Lumina's per-instance state that belongs with the settings (projects-seen.json)
+        // is kept next to it, so a test instance never touches data/.
+        this.file = process.env.LUMINA_SETTINGS
+            ? path.resolve(process.env.LUMINA_SETTINGS)
+            : path.join(baseDir, 'data', 'lumina.settings.json');
+        this.dataDir = path.dirname(this.file);
         this.data = null;
         this.load();
     }

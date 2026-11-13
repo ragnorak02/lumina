@@ -87,7 +87,14 @@ async function isDir(abs, dirent) {
 }
 
 /** Collect audio files under `dir` (depth = dirs below the start dir). */
-async function walk(dir, depth, maxDepth, out) {
+async function walk(dir, depth, maxDepth, out, visited = new Set()) {
+    // Symlinks/junctions are followed, so remember real paths: a link back to an
+    // ancestor (e.g. ComfyUI output\3D\hunyuan -> lumina\assets\models\hunyuan) must not loop.
+    let real;
+    try { real = await fsp.realpath(dir); } catch { return; }
+    if (process.platform === 'win32') real = real.toLowerCase();
+    if (visited.has(real)) return;
+    visited.add(real);
     let entries;
     try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
     const subdirs = [];
@@ -101,7 +108,7 @@ async function walk(dir, depth, maxDepth, out) {
             out.push(abs);
         }
     }
-    for (const d of subdirs) await walk(d, depth + 1, maxDepth, out);
+    for (const d of subdirs) await walk(d, depth + 1, maxDepth, out, visited);
 }
 
 /** WAV duration from the header (fmt byteRate + data size); null otherwise. */

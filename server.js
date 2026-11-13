@@ -11,7 +11,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { exec, execFile, execSync } = require('child_process');
+const { exec, execFile } = require('child_process');
 const assetSync = require('./scripts/asset_sync.js');
 const assetScanner = require('./scanners/asset_scanner.js');
 const ClaudeMonitor = require('./scripts/claude-monitor.js');
@@ -22,6 +22,70 @@ const { sendInputToProcess } = require('./scripts/input-injector.js');
 const { Settings } = require('./server/lib/settings.js');
 const { resolveInside, isInside: isInsideDir } = require('./server/lib/safe-path.js');
 const launch = require('./server/lib/launch.js');
+const { mapLimit } = require('./scanners/scan_util.js');
+const BROWSE_COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base' });
+
+/* ---- Symlink/junction loop guard for /api/browse ----
+   assets/models/hunyuan/comfyui-output is a junction to ComfyUI's output folder, whose
+   3D/hunyuan is a symlink back to assets/models/hunyuan, so the tree could be expanded
+   forever. A link entry is a loop when its real path is the folder being listed, one of
+   the folders on the requested path (root, root/a, root/a/b, ...), or an ancestor of one. */
+const realKey = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+
+async function linkLoopsIn(rootDir, relDir, absDir, entries) {
+    const loops = new Set();
+    const links = entries.filter(e => e.isSymbolicLink());
+    if (!links.length) return loops;
+    const onPath = [];
+    const segs = String(relDir || '').split(/[\\/]+/).filter(Boolean);
+    const prefixes = [rootDir];
+    for (let i = 1; i <= segs.length; i++) prefixes.push(path.join(rootDir, ...segs.slice(0, i)));
+    prefixes.push(absDir);
+    for (const p of prefixes) {
+        try { onPath.push(realKey(await fs.promises.realpath(p))); } catch { /* skip */ }
+    }
+    await Promise.all(links.map(async (e) => {
+        let target;
+        try { target = realKey(await fs.promises.realpath(path.join(absDir, e.name))); } catch { return; }
+        const ancestorOrSelf = onPath.some(p => p === target || p.startsWith(target.endsWith(path.sep) ? target : target + path.sep));
+        if (ancestorOrSelf) loops.add(e.name);
+    }));
+    return loops;
+}
+
+/* ---- Event-loop lag probe (diagnostics only: LUMINA_LAG_DEBUG=1) ----
+   Logs every main-thread block > 50 ms with the request that was last
+   started, and serves GET /__lag (?reset=1) with the max/p99 delay since
+   the last reset. Off by default: nothing is created unless the env is set. */
+const lagProbe = process.env.LUMINA_LAG_DEBUG === '1' ? (() => {
+    const { monitorEventLoopDelay } = require('perf_hooks');
+    const h = monitorEventLoopDelay({ resolution: 10 });
+    h.enable();
+    const state = { lastReq: '(startup)', blocks: [], maxBlock: 0 };
+    let last = Date.now();
+    setInterval(() => {
+        const now = Date.now();
+        const block = now - last - 20;
+        last = now;
+        if (block > 50) {
+            state.maxBlock = Math.max(state.maxBlock, block);
+            state.blocks.push({ ms: block, at: new Date(now).toISOString(), lastReq: state.lastReq });
+            if (state.blocks.length > 200) state.blocks.shift();
+            console.log(`[LAG] event loop blocked ${block} ms (last request: ${state.lastReq})`);
+        }
+    }, 20).unref();
+    return {
+        note(req) { state.lastReq = req.method + ' ' + req.url; },
+        report(reset) {
+            const out = {
+                maxDelayMs: Math.round(h.max / 1e6), p99Ms: Math.round(h.percentile(99) / 1e6),
+                meanMs: Math.round(h.mean / 1e6), maxBlockMs: state.maxBlock, blocks: state.blocks.slice()
+            };
+            if (reset) { h.reset(); state.blocks = []; state.maxBlock = 0; }
+            return out;
+        }
+    };
+})() : null;
 
 const PORT = Number(process.env.LUMINA_PORT) || 3001;
 // Localhost only: launch routes start processes, so nothing else on the LAN may reach them.
@@ -38,7 +102,8 @@ const taskManager = new TaskManager(BASE_DIR);
 const tokenStore = new TokenStore(BASE_DIR);
 const mobileServer = new MobileServer(claudeMonitor, taskManager, tokenStore, { sendInputToProcess });
 const LAUNCHER_DIR = BASE_DIR;
-const GAMES_DIR = path.join(BASE_DIR, 'games');
+// LUMINA_GAMES_DIR: diagnostics/load tests only (point a spare instance at synthetic games)
+const GAMES_DIR = process.env.LUMINA_GAMES_DIR ? path.resolve(process.env.LUMINA_GAMES_DIR) : path.join(BASE_DIR, 'games');
 const GODOT_EXE = settings.get().godotExe;
 const GODOT_CONSOLE_EXE = settings.get().godotConsoleExe;
 const SCREENSHOTS_DIR = path.join(GAMES_DIR, 'screenshots');
@@ -54,158 +119,63 @@ const NON_GAME_DIRS = new Set([
     'indexes', 'scanners', 'assets', 'pipeline', 'mobile', 'data'
 ]);
 
-function discoverGameFolders() {
+const GAME_MARKERS = ['game.config.json', 'claude.md', 'project.godot'];
+
+/** gameId -> folder name for one readdir result (marker names compared case-insensitively, like Windows). */
+function gameFoldersFrom(entries, listChildren) {
     const folders = {};
-    try {
-        const entries = fs.readdirSync(GAMES_DIR, { withFileTypes: true });
-        for (const entry of entries) {
-            if (!entry.isDirectory()) continue;
-            if (NON_GAME_DIRS.has(entry.name)) continue;
-            if (entry.name.startsWith('.')) continue;
-
-            const dirPath = path.join(GAMES_DIR, entry.name);
-            // Check if it looks like a game folder
-            const hasConfig = fs.existsSync(path.join(dirPath, 'game.config.json'));
-            const hasClaudeMd = fs.existsSync(path.join(dirPath, 'claude.md'))
-                || fs.existsSync(path.join(dirPath, 'CLAUDE.md'));
-            const hasProjectGodot = fs.existsSync(path.join(dirPath, 'project.godot'));
-
-            if (hasConfig || hasClaudeMd || hasProjectGodot) {
-                // Generate id from folder name: lowercase, spaces to hyphens
-                const id = entry.name.toLowerCase().replace(/['\s]+/g, '-').replace(/[^a-z0-9-]/g, '');
-                folders[id] = entry.name;
-            }
+    for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        if (NON_GAME_DIRS.has(entry.name)) continue;
+        if (entry.name.startsWith('.')) continue;
+        const names = listChildren(entry.name);
+        if (!names) continue;
+        const lower = new Set(names.map(n => n.toLowerCase()));
+        if (GAME_MARKERS.some(m => lower.has(m))) {
+            // Generate id from folder name: lowercase, spaces to hyphens
+            const id = entry.name.toLowerCase().replace(/['\s]+/g, '-').replace(/[^a-z0-9-]/g, '');
+            folders[id] = entry.name;
         }
-    } catch (e) {
-        console.error('[WARN] Could not scan for game folders:', e.message);
     }
     return folders;
 }
 
-/* ---- Discover art assets for a game folder ---- */
-const ART_EXTS = new Set(['.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp']);
-
-function discoverGameArt(folderPath, folderName, config) {
+/** Startup only (runs once before the server listens). */
+function discoverGameFolders() {
     try {
-        var thumbnail = null;
-        var gallery = [];
-
-        // Thumbnail priority
-        // 1. game.config.json → thumbnail field
-        if (config && config.thumbnail) {
-            var cfgThumb = path.join(folderPath, config.thumbnail);
-            if (fs.existsSync(cfgThumb)) thumbnail = folderName + '/' + config.thumbnail;
-        }
-        // 2. assets/sprites/ui/icon.png
-        if (!thumbnail && fs.existsSync(path.join(folderPath, 'assets', 'sprites', 'ui', 'icon.png'))) {
-            thumbnail = folderName + '/assets/sprites/ui/icon.png';
-        }
-        // 3. icon.png (game root)
-        if (!thumbnail && fs.existsSync(path.join(folderPath, 'icon.png'))) {
-            thumbnail = folderName + '/icon.png';
-        }
-        // 4. icon.svg (game root)
-        if (!thumbnail && fs.existsSync(path.join(folderPath, 'icon.svg'))) {
-            thumbnail = folderName + '/icon.svg';
-        }
-        // 5. {projectSubdir}/icon.svg (drift pattern)
-        if (!thumbnail && config && config.launch && config.launch.projectSubdir) {
-            var subIcon = path.join(folderPath, config.launch.projectSubdir, 'icon.svg');
-            if (fs.existsSync(subIcon)) {
-                thumbnail = folderName + '/' + config.launch.projectSubdir + '/icon.svg';
-            }
-        }
-
-        // Collect gallery images (refImages/, root PNGs, aiReferenceMaterial/)
-        var seen = new Set();
-        function addImage(relPath) {
-            if (gallery.length >= 8) return;
-            if (seen.has(relPath)) return;
-            seen.add(relPath);
-            gallery.push(relPath);
-        }
-
-        // refImages/
-        var refDir = path.join(folderPath, 'refImages');
-        try {
-            var refEntries = fs.readdirSync(refDir);
-            refEntries.forEach(function(f) {
-                var ext = path.extname(f).toLowerCase();
-                if (ART_EXTS.has(ext) && !f.endsWith('.import')) {
-                    addImage(folderName + '/refImages/' + f);
-                }
-            });
-        } catch (e) { /* no refImages */ }
-
-        // Root-level PNGs/images
-        try {
-            var rootEntries = fs.readdirSync(folderPath);
-            rootEntries.forEach(function(f) {
-                var ext = path.extname(f).toLowerCase();
-                if (ART_EXTS.has(ext) && !f.endsWith('.import') && f !== 'icon.png' && f !== 'icon.svg') {
-                    addImage(folderName + '/' + f);
-                }
-            });
-        } catch (e) { /* skip */ }
-
-        // aiReferenceMaterial/
-        var aiDir = path.join(folderPath, 'aiReferenceMaterial');
-        try {
-            var aiEntries = fs.readdirSync(aiDir);
-            aiEntries.forEach(function(f) {
-                var ext = path.extname(f).toLowerCase();
-                if (ART_EXTS.has(ext) && !f.endsWith('.import')) {
-                    addImage(folderName + '/aiReferenceMaterial/' + f);
-                }
-            });
-        } catch (e) { /* no aiReferenceMaterial */ }
-
-        // 6. First refImage as thumbnail fallback
-        if (!thumbnail && gallery.length > 0) {
-            thumbnail = gallery[0];
-        }
-        // 7. First root-level PNG as thumbnail fallback
-        if (!thumbnail) {
-            try {
-                var rootFiles = fs.readdirSync(folderPath);
-                for (var i = 0; i < rootFiles.length; i++) {
-                    if (rootFiles[i].toLowerCase().endsWith('.png')) {
-                        thumbnail = folderName + '/' + rootFiles[i];
-                        break;
-                    }
-                }
-            } catch (e) { /* skip */ }
-        }
-
-        return { thumbnail: thumbnail, gallery: gallery };
+        const entries = fs.readdirSync(GAMES_DIR, { withFileTypes: true });
+        return gameFoldersFrom(entries, (name) => {
+            try { return fs.readdirSync(path.join(GAMES_DIR, name)); } catch { return null; }
+        });
     } catch (e) {
-        return { thumbnail: null, gallery: [] };
+        console.error('[WARN] Could not scan for game folders:', e.message);
+        return {};
     }
 }
 
+/** Same as discoverGameFolders, without blocking the event loop (periodic rescans). */
+async function discoverGameFoldersAsync() {
+    const entries = await fs.promises.readdir(GAMES_DIR, { withFileTypes: true });
+    const children = new Map();
+    await Promise.all(entries.filter(e => e.isDirectory()).map(async (e) => {
+        try { children.set(e.name, await fs.promises.readdir(path.join(GAMES_DIR, e.name))); } catch { /* vanished */ }
+    }));
+    return gameFoldersFrom(entries, (name) => children.get(name) || null);
+}
+
 const GAME_FOLDERS = discoverGameFolders();
-// Pick up game folders added while Lumina is running (launch/tests/file routes use this map)
+// Pick up game folders added while Lumina is running (launch/tests/file routes use this map).
+// Async: this runs inside the Electron main process, so it must never block the window.
+let gameRescanBusy = false;
 setInterval(() => {
-    try { Object.assign(GAME_FOLDERS, discoverGameFolders()); } catch (err) { /* keep last good map */ }
+    if (gameRescanBusy) return;
+    gameRescanBusy = true;
+    discoverGameFoldersAsync()
+        .then((found) => { Object.assign(GAME_FOLDERS, found); })
+        .catch(() => { /* keep last good map */ })
+        .finally(() => { gameRescanBusy = false; });
 }, 60000).unref();
 console.log(`  Discovered ${Object.keys(GAME_FOLDERS).length} game(s):`, Object.values(GAME_FOLDERS).join(', '));
-
-/* ---- Icon/color fallbacks for games without them in config ---- */
-const GAME_ICONS = {
-    akma: '\u2694\uFE0F', crystal3d: '\uD83D\uDC8E', finalfantasy3d: '\u2728',
-    fishing: '\uD83C\uDFA3', 'hwarangs-path': '\uD83C\uDFF9', kingdomdefense: '\uD83C\uDFF0',
-    mechwar: '\uD83E\uDD16', monsterbattle: '\uD83D\uDC7E', pocketdragon: '\uD83D\uDC09',
-    smashland: '\uD83D\uDCA5', zelda: '\uD83D\uDDE1\uFE0F',
-    lastfantasy: '\u2694\uFE0F', drift: '\uD83C\uDFCE\uFE0F', rythemwar: '\uD83E\uDD41'
-};
-
-const GAME_COLORS = {
-    akma: '#8b0000', crystal3d: '#4a1a6b', finalfantasy3d: '#1a3a6b',
-    fishing: '#1a5a5a', 'hwarangs-path': '#6b3a1a', kingdomdefense: '#2a5a1a',
-    mechwar: '#4a4a4a', monsterbattle: '#2c1a4a', pocketdragon: '#8b3a00',
-    smashland: '#6b1a3a', zelda: '#2e5930',
-    lastfantasy: '#1a1a6b', drift: '#3a3a3a', rythemwar: '#6b1a4a'
-};
 
 /* ---- Running game processes (gameId -> child) ---- */
 const runningGames = {};
@@ -270,339 +240,6 @@ function getCpuUsage() {
     prevCpuInfo = { idle, total };
 
     return totalDiff > 0 ? Math.round((1 - idleDiff / totalDiff) * 100) : 0;
-}
-
-/* ============================================================
-   API: GET /api/games — All game metadata, normalized
-   ============================================================ */
-function getGames(res) {
-    const results = [];
-
-    for (const [gameId, folderName] of Object.entries(GAME_FOLDERS)) {
-        const folderPath = path.join(GAMES_DIR, folderName);
-
-        // Read game.config.json
-        let config = {};
-        try {
-            const raw = fs.readFileSync(path.join(folderPath, 'game.config.json'), 'utf8');
-            config = JSON.parse(raw);
-        } catch (e) {
-            // No config file — use fallback data
-        }
-
-        // Read project_status.json (structured portfolio metadata)
-        let projectStatus = null;
-        try {
-            const statusRaw = fs.readFileSync(path.join(folderPath, 'project_status.json'), 'utf8');
-            projectStatus = JSON.parse(statusRaw);
-        } catch (e) { /* No project_status.json */ }
-
-        // Normalize engine info
-        let engine = 'Unknown';
-        let engineType = 'unknown';
-        if (typeof config.engine === 'object' && config.engine.name) {
-            engine = config.engine.name + ' ' + (config.engine.version || '');
-            engineType = config.engine.name.toLowerCase();
-        } else if (typeof config.engine === 'string') {
-            engine = config.engine;
-            const el = engine.toLowerCase();
-            if (el.indexOf('godot') !== -1 || el === 'godot') {
-                engineType = 'godot';
-                if (config.engineVersion) engine = 'Godot ' + config.engineVersion;
-            } else if (el.indexOf('unity') !== -1 || el === 'unity') {
-                engineType = 'unity';
-                if (config.engineVersion) engine = 'Unity ' + config.engineVersion;
-            } else if (el.indexOf('html') !== -1 || el === 'html5') {
-                engineType = 'html';
-                engine = 'HTML5/JS';
-            }
-        }
-
-        // Normalize version and progress
-        const meta = config.meta || config.metadata || config.extended || {};
-        const version = meta.buildVersion || config.version || '0.0.0';
-        const completion = meta.progressPercent != null ? meta.progressPercent : 0;
-        const phase = meta.currentPhase || (completion > 50 ? 'Development' : completion > 10 ? 'Prototype' : 'Concept');
-
-        // Determine launch type from config or fallback
-        let launchType = engineType;
-        if (config.launch && config.launch.type) launchType = config.launch.type;
-        if (gameId === 'zelda') launchType = 'html';
-        if (gameId === 'hwarangs-path') launchType = 'placeholder';
-
-        // Check for claude.md (case-insensitive)
-        let claudeMdPath = null;
-        if (fs.existsSync(path.join(folderPath, 'claude.md'))) {
-            claudeMdPath = folderName + '/claude.md';
-        } else if (fs.existsSync(path.join(folderPath, 'CLAUDE.md'))) {
-            claudeMdPath = folderName + '/CLAUDE.md';
-        }
-
-        // Check other standard files
-        const gameDirectionPath = fs.existsSync(path.join(folderPath, 'game_direction.md'))
-            ? folderName + '/game_direction.md' : null;
-        const achievementsPath = fs.existsSync(path.join(folderPath, 'achievements.json'))
-            ? folderName + '/achievements.json' : null;
-        const testsDir = fs.existsSync(path.join(folderPath, 'tests'))
-            ? folderName + '/tests/' : null;
-
-        // Discover test runner script
-        let hasTestRunner = false;
-        const testFiles = ['tests/run-tests.bat', 'tests/run-tests.sh', 'tests/run-tests.mjs', 'tests/run-tests.gd'];
-        for (const tf of testFiles) {
-            if (fs.existsSync(path.join(folderPath, tf))) {
-                hasTestRunner = true;
-                break;
-            }
-        }
-
-        // Tags from config features or meta
-        let tags = [];
-        if (config.features && Array.isArray(config.features)) {
-            tags = config.features.slice(0, 3);
-        } else if (meta.features && Array.isArray(meta.features)) {
-            tags = meta.features.slice(0, 3).map(f => f.length > 30 ? f.substring(0, 30) : f);
-        }
-        if (tags.length === 0) {
-            // Generate tags from genre
-            if (config.genre) {
-                if (Array.isArray(config.genre)) {
-                    tags = config.genre.slice(0, 3);
-                } else {
-                    tags = config.genre.split(/[,\/]/).map(t => t.trim()).slice(0, 3);
-                }
-            }
-        }
-
-        // Read completion from claude.md checkboxes if we have no progressPercent
-        let liveCompletion = completion;
-        if (claudeMdPath) {
-            try {
-                const mdContent = fs.readFileSync(path.join(GAMES_DIR, claudeMdPath), 'utf8');
-                const checked = (mdContent.match(/- \[x\]/gi) || []).length;
-                const total = (mdContent.match(/- \[[ x]\]/gi) || []).length;
-                if (total > 0) {
-                    const mdPct = Math.round((checked / total) * 100);
-                    // Use claude.md completion if config doesn't have explicit progressPercent
-                    if (meta.progressPercent == null) liveCompletion = mdPct;
-                }
-            } catch (e) { /* ignore */ }
-        }
-
-        // ---- Dashboard: Compliance file checks (8 standard files) ----
-        const complianceMap = {
-            'CLAUDE.md': !!claudeMdPath,
-            'game_direction.md': !!gameDirectionPath,
-            'test_plan.md': fs.existsSync(path.join(folderPath, 'test_plan.md')),
-            'status.html': fs.existsSync(path.join(folderPath, 'status.html')),
-            'game.config.json': fs.existsSync(path.join(folderPath, 'game.config.json')),
-            'project_status.json': !!projectStatus,
-            'achievements.json': !!achievementsPath,
-            'achievements_integration.md': fs.existsSync(path.join(folderPath, 'achievements_integration.md'))
-        };
-        const dashMissing = Object.keys(complianceMap).filter(k => !complianceMap[k]);
-        const complianceScore = 8 - dashMissing.length;
-
-        // ---- Dashboard: Date tracking via recursive mtime scan ----
-        const codeExts = new Set(['.gd', '.js', '.cs', '.tscn', '.tres', '.gdshader']);
-        const skipDirs = new Set(['.git', '.godot', '.claude', 'node_modules', '.import', 'addons']);
-        const projSub = (config.launch && config.launch.projectSubdir) || '';
-        const scanRoot = projSub ? path.join(folderPath, projSub) : folderPath;
-        let lastCodeMtime = 0;
-        let lastCodeFile = null;
-        const walkForMtime = (dir, depth) => {
-            if (depth > 4) return;
-            try {
-                const entries = fs.readdirSync(dir, { withFileTypes: true });
-                for (const de of entries) {
-                    if (de.isDirectory()) {
-                        if (!skipDirs.has(de.name)) walkForMtime(path.join(dir, de.name), depth + 1);
-                    } else if (de.isFile() && codeExts.has(path.extname(de.name).toLowerCase())) {
-                        try {
-                            const fullFilePath = path.join(dir, de.name);
-                            const mt = fs.statSync(fullFilePath).mtimeMs;
-                            if (mt > lastCodeMtime) {
-                                lastCodeMtime = mt;
-                                lastCodeFile = path.relative(scanRoot, fullFilePath).replace(/\\/g, '/');
-                            }
-                        } catch (e2) { /* skip */ }
-                    }
-                }
-            } catch (e) { /* dir doesn't exist */ }
-        };
-        walkForMtime(scanRoot, 0);
-        const lastCodeUpdate = lastCodeMtime > 0 ? new Date(lastCodeMtime).toISOString() : null;
-        const daysSinceUpdate = lastCodeMtime > 0
-            ? Math.floor((Date.now() - lastCodeMtime) / (1000 * 60 * 60 * 24)) : null;
-
-        // ---- Dashboard: Last git commit messages ----
-        let lastCommitMsg = null;
-        let recentCommits = [];
-        try {
-            const gitDir = path.join(folderPath, '.git');
-            if (fs.existsSync(gitDir)) {
-                const logOutput = execSync('git log -5 --format="%H||%aI||%s"', {
-                    cwd: folderPath, timeout: 3000, encoding: 'utf8',
-                    shell: true
-                }).trim();
-                if (logOutput) {
-                    const lines = logOutput.split('\n');
-                    lastCommitMsg = lines[0].split('||')[2] || null;
-                    recentCommits = lines.map(function(line) {
-                        const parts = line.split('||');
-                        return { hash: (parts[0] || '').substring(0, 7), date: parts[1] || null, message: parts[2] || '' };
-                    });
-                }
-            }
-        } catch (e) { /* no git repo or git not available */ }
-
-        // ---- Dashboard: Feature flags from project_status.json ----
-        const ps = projectStatus || {};
-        const psf = ps.features || {};
-        const psm = ps.milestones || {};
-        const featureFlags = {
-            controllerSupport: psf.controllerSupport || 'unknown',
-            firstVisualUpgrade: psm.firstGraphicsPass !== undefined
-                ? (psm.firstGraphicsPass ? 'complete' : 'missing') : 'unknown',
-            achievements: psf.achievementsSystem || 'unknown',
-            testingScripts: psf.testScripts || 'unknown',
-            documentationComplete: (complianceMap['CLAUDE.md'] && complianceMap['game_direction.md'] && complianceMap['test_plan.md'])
-                ? 'complete' : (complianceMap['CLAUDE.md'] ? 'partial' : 'missing')
-        };
-
-        // ---- Validate project_status.json required keys ----
-        const validation = { valid: true, errors: [] };
-        if (!projectStatus) {
-            validation.valid = false;
-            validation.errors.push('project_status.json missing');
-        } else {
-            const requiredKeys = ['schemaVersion', 'gameId', 'title', 'lastUpdated',
-                                  'health', 'tech', 'features', 'milestones', 'testing', 'links'];
-            for (const k of requiredKeys) {
-                if (!(k in projectStatus)) {
-                    validation.valid = false;
-                    validation.errors.push('Missing key: ' + k);
-                }
-            }
-            if (projectStatus.features) {
-                const FEATURE_KEYS = ['controllerSupport','achievementsSystem','testScripts',
-                                      'saveSystem','settingsMenu','audio','vfx'];
-                const FEATURE_VALUES = new Set(['unknown','missing','partial','complete']);
-                for (const fk of FEATURE_KEYS) {
-                    if (!(fk in projectStatus.features)) {
-                        validation.errors.push('Missing feature: ' + fk);
-                    } else if (!FEATURE_VALUES.has(projectStatus.features[fk])) {
-                        validation.errors.push('Invalid feature value: ' + fk);
-                    }
-                }
-            }
-            if (validation.errors.length > 0) validation.valid = false;
-        }
-
-        // ---- Read test_results.json for counts ----
-        let testResults = null;
-        const testResultsPath = path.join(folderPath, 'tests', 'test_results.json');
-        try {
-            testResults = JSON.parse(fs.readFileSync(testResultsPath, 'utf8'));
-        } catch (e) { /* no test results file */ }
-
-        const psTesting = projectStatus ? projectStatus.testing : null;
-        const testStatus = psTesting ? psTesting.status : 'unknown';
-        const healthColor = testStatus === 'pass' ? 'green' :
-                            testStatus === 'fail' ? 'red' :
-                            testStatus === 'error' ? 'red' : 'gray';
-
-        const dashboard = {
-            compliance: {
-                hasClaudeMd: complianceMap['CLAUDE.md'],
-                hasGameDirection: complianceMap['game_direction.md'],
-                hasTestPlan: complianceMap['test_plan.md'],
-                hasStatusHtml: complianceMap['status.html'],
-                hasGameConfig: complianceMap['game.config.json'],
-                hasProjectStatus: complianceMap['project_status.json'],
-                hasAchievements: complianceMap['achievements.json'],
-                hasAchievementsIntegration: complianceMap['achievements_integration.md'],
-                missingFiles: dashMissing,
-                complianceScore: complianceScore,
-                complianceTotal: 8
-            },
-            dates: {
-                lastCodeUpdate: lastCodeUpdate,
-                daysSinceUpdate: daysSinceUpdate,
-                lastCodeFile: lastCodeFile,
-                lastCommitMsg: lastCommitMsg,
-                recentCommits: recentCommits,
-                lastStatusUpdate: ps.lastUpdated || null,
-                lastGameplayUpdate: meta.lastGameplayUpdate || null,
-                lastArtUpdate: meta.lastArtUpdate || null
-            },
-            featureFlags: featureFlags,
-            categoryCompletion: { graphics: null, gameplay: null, menus: null, controls: null, music: null },
-            validation: validation
-        };
-
-        // ---- Discover art assets ----
-        var art = discoverGameArt(folderPath, folderName, config);
-
-        results.push({
-            id: gameId,
-            name: config.title || config.name || folderName,
-            folder: folderName,
-            art: art,
-            engine: engine,
-            engineType: engineType,
-            genre: config.genre || 'Unknown',
-            phase: phase,
-            version: version,
-            completion: liveCompletion,
-            status: gameId === 'hwarangs-path' ? 'placeholder' : 'active',
-            icon: GAME_ICONS[gameId] || '\uD83C\uDFAE',
-            color: GAME_COLORS[gameId] || '#333333',
-            tags: tags,
-            hasTestRunner: hasTestRunner,
-            health: {
-                tests: {
-                    status: healthColor,
-                    total: testResults ? testResults.testsTotal : 0,
-                    passed: testResults ? testResults.testsPassed : 0,
-                    failed: testResults ? (testResults.testsFailed || 0) : 0,
-                    lastRun: (testResults && testResults.timestamp) || (psTesting && psTesting.lastRunAt) || null
-                },
-                build: 'unknown',
-                lastCommit: meta.lastGameplayUpdate || null
-            },
-            files: {
-                claudeMd: claudeMdPath,
-                gameDirection: gameDirectionPath,
-                gameConfig: complianceMap['game.config.json'] ? folderName + '/game.config.json' : null,
-                projectStatus: projectStatus ? folderName + '/project_status.json' : null,
-                testResults: fs.existsSync(path.join(folderPath, 'tests', 'test_results.json'))
-                    ? folderName + '/tests/test_results.json' : null,
-                achievements: achievementsPath
-            },
-            launch: {
-                type: launchType,
-                projectDir: folderName
-            },
-            // Shared asset packages subscription
-            sharedAssetPackages: (config.sharedAssets && config.sharedAssets.packages) || [],
-            // Phase 2 progress fields
-            subphase: projectStatus ? (projectStatus.subphaseIndex || (projectStatus.phase && projectStatus.phase.subphaseIndex) || null) : null,
-            currentGoal: projectStatus ? ((projectStatus.phase && projectStatus.phase.currentGoal) || projectStatus.currentGoal || null) : null,
-            currentTask: projectStatus ? ((projectStatus.phase && projectStatus.phase.currentTask) || projectStatus.currentTask || null) : null,
-            workMode: projectStatus ? ((projectStatus.phase && projectStatus.phase.status) || projectStatus.workMode || null) : null,
-            // Fields from project_status.json
-            features: projectStatus ? projectStatus.features : null,
-            milestones: projectStatus ? projectStatus.milestones : null,
-            tech: projectStatus ? projectStatus.tech : null,
-            testingStatus: projectStatus ? projectStatus.testing : null,
-            projectHealth: projectStatus ? projectStatus.health : null,
-            lastStatusUpdate: projectStatus ? projectStatus.lastUpdated : null,
-            dashboard: dashboard
-        });
-    }
-
-    jsonResponse(res, 200, results);
 }
 
 /* ============================================================
@@ -1006,6 +643,11 @@ const server = http.createServer(async (req, res) => {
     const pathname = url.pathname;
     const method = req.method;
 
+    if (lagProbe) {
+        if (pathname === '/__lag') { jsonResponse(res, 200, lagProbe.report(url.searchParams.get('reset') === '1')); return; }
+        lagProbe.note(req);
+    }
+
     // ---- Route modules (server/routes/*.js) ----
     for (const { name, mod } of routeModules) {
         if (typeof mod.handle !== 'function') continue;
@@ -1020,11 +662,7 @@ const server = http.createServer(async (req, res) => {
 
     // ---- Studio OS APIs ----
 
-    // GET /api/games
-    if (pathname === '/api/games' && method === 'GET') {
-        getGames(res);
-        return;
-    }
+    // GET /api/games lives in server/routes/projects.js (async, cached scanner).
 
     // GET /api/file?path=...
     if (pathname === '/api/file' && method === 'GET') {
@@ -1490,52 +1128,37 @@ const server = http.createServer(async (req, res) => {
 
         const SKIP_DIRS = new Set(['.git', 'node_modules', '.godot', '.import']);
         try {
-            const entries = fs.readdirSync(absDir, { withFileTypes: true });
-            const result = entries
-                .filter(e => {
-                    // Follow symlinks/junctions to determine actual type for skip check
-                    let isDir = e.isDirectory();
-                    if (e.isSymbolicLink()) {
-                        try { isDir = fs.statSync(path.join(absDir, e.name)).isDirectory(); } catch (_) { return false; }
-                    }
-                    if (e.name.startsWith('.') && isDir && SKIP_DIRS.has(e.name)) return false;
-                    return true;
-                })
-                .map(e => {
-                    const entryPath = dir ? dir + '/' + e.name : e.name;
-                    const full = path.join(absDir, e.name);
-                    let size = null;
-                    let mtime = null;
-                    let isDir = e.isDirectory();
-
-                    // Follow symlinks/junctions to get real type
-                    if (e.isSymbolicLink()) {
-                        try {
-                            const st = fs.statSync(full);
-                            isDir = st.isDirectory();
-                        } catch (_) { isDir = false; }
-                    }
-
-                    // Get stats for all entries (files get size, dirs get mtime for sorting)
-                    try {
-                        const st = fs.statSync(full);
-                        mtime = st.mtime.toISOString();
-                        if (!isDir) size = st.size;
-                    } catch (_) {}
-
-                    return {
-                        name: e.name,
-                        type: isDir ? 'dir' : 'file',
-                        path: entryPath.replace(/\\/g, '/'),
-                        size: size,
-                        mtime: mtime,
-                        ext: !isDir ? path.extname(e.name).toLowerCase() : null
-                    };
-                })
-                .sort((a, b) => {
-                    if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
-                    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+            // Async + one stat per entry (stat follows symlinks/junctions): a 2,000-file
+            // ComfyUI output folder used to block the Electron main process for ~70 ms.
+            const entries = await fs.promises.readdir(absDir, { withFileTypes: true });
+            const stats = await mapLimit(entries, 32, (e) =>
+                fs.promises.stat(path.join(absDir, e.name)).catch(() => null));
+            const loops = await linkLoopsIn(rootDir, dir, absDir, entries);
+            const result = [];
+            entries.forEach((e, i) => {
+                const st = stats[i];
+                let isDir = e.isDirectory();
+                if (e.isSymbolicLink()) {
+                    if (!st) return;            // broken link: hidden, as before
+                    if (loops.has(e.name)) return; // link back onto the current path: hidden (cycle)
+                    isDir = st.isDirectory();
+                }
+                if (e.name.startsWith('.') && isDir && SKIP_DIRS.has(e.name)) return;
+                const entryPath = dir ? dir + '/' + e.name : e.name;
+                result.push({
+                    name: e.name,
+                    type: isDir ? 'dir' : 'file',
+                    path: entryPath.replace(/\\/g, '/'),
+                    size: st && !isDir ? st.size : null,
+                    mtime: st ? st.mtime.toISOString() : null,
+                    ext: !isDir ? path.extname(e.name).toLowerCase() : null
                 });
+            });
+            // One collator instead of localeCompare(..., options) per comparison (same order, far cheaper)
+            result.sort((a, b) => {
+                if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
+                return BROWSE_COLLATOR.compare(a.name, b.name);
+            });
 
             jsonResponse(res, 200, { dir: dir, entries: result });
         } catch (e) {
@@ -1982,6 +1605,8 @@ const server = http.createServer(async (req, res) => {
         return conceptTags[base] || conceptTags[base.replace(/_\d+$/, '')] || null;
     }
 
+    // Cycle-safe by construction: readdir dirents report junctions/symlinks as links (not
+    // directories), so links are never descended (see docs/fix-reports/lockups.md, Symlink loop).
     function walkModels(rootKey, relDir, depth, out) {
         if (depth > 4) return;
         const absDir = path.join(MODEL_ROOTS[rootKey], relDir);

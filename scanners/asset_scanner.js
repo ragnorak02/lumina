@@ -77,9 +77,23 @@ function findPreview(filePath) {
     return null;
 }
 
-function scanDirectory(dirPath) {
+/* Directory links are not followed (readdir reports junctions/symlinks as links, not
+   directories), and every real path is visited once, so link cycles such as
+   assets/models/hunyuan/comfyui-output -> ComfyUI output -> 3D/hunyuan -> back here
+   can never recurse. */
+function realKey(p) {
+    try {
+        var r = fs.realpathSync.native(p);
+        return process.platform === 'win32' ? r.toLowerCase() : r;
+    } catch (e) { return null; }
+}
+
+function scanDirectory(dirPath, visited) {
     var results = [];
-    if (!fs.existsSync(dirPath)) return results;
+    visited = visited || new Set();
+    var key = realKey(dirPath);
+    if (!key || visited.has(key)) return results;
+    visited.add(key);
 
     var entries;
     try { entries = fs.readdirSync(dirPath, { withFileTypes: true }); }
@@ -91,7 +105,7 @@ function scanDirectory(dirPath) {
 
         if (entry.isDirectory()) {
             // Recurse into subdirectories
-            results = results.concat(scanDirectory(fullPath));
+            results = results.concat(scanDirectory(fullPath, visited));
         } else if (entry.isFile()) {
             var ext = path.extname(entry.name).toLowerCase();
             if (MODEL_EXTENSIONS.has(ext)) {
@@ -156,10 +170,11 @@ function buildAssetEntry(filePath) {
 
 function scan() {
     var allFiles = [];
+    var visited = new Set();
 
     for (var i = 0; i < SCAN_DIRS.length; i++) {
         var dirPath = path.join(BASE_DIR, SCAN_DIRS[i]);
-        var found = scanDirectory(dirPath);
+        var found = scanDirectory(dirPath, visited);
         allFiles = allFiles.concat(found);
     }
 
