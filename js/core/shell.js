@@ -486,31 +486,10 @@
     if (en) window.open(en.dataset.href, '_blank', 'noopener');
   });
 
-  function setDot(id, state, label) {
-    var el = document.getElementById(id);
-    if (!el) return;
-    var dot = el.querySelector('.l-dot');
-    dot.className = 'l-dot' + (state && state !== 'off' ? ' ' + state : '');
-    if (label) el.title = label;
-  }
   function refreshStatus() {
     L.api('/api/usage', { silent: true })
-      .then(function (u) { setDot('status-server', 'ok', 'Lumina server running'); renderUsage(u); })
-      .catch(function (err) {
-        if (err.status === 404) { setDot('status-server', 'ok'); renderUsage({}); }
-        else { setDot('status-server', 'bad', 'Lumina server unreachable'); }
-      });
-    L.api('/api/devices/batocera/status', { silent: true })
-      .then(function (s) {
-        var label = s.state === 'ok' ? 'Batocera online · SSH + Claude' : s.state === 'warn' ? 'Batocera: ' + (s.ssh ? 'SSH up, no Claude session' : 'Claude session, SSH unreachable') : 'Batocera off';
-        setDot('status-batocera', s.state, label);
-      })
-      .catch(function () { setDot('status-batocera', 'off', 'Batocera status unavailable'); });
-    L.api('/api/claude/mobile/status', { silent: true })
-      .then(function (s) { setDot('status-mobile', s && s.running ? 'ok' : 'off', s && s.running ? 'Phone companion running' : 'Phone companion stopped'); })
-      .catch(function () { setDot('status-mobile', 'off'); });
-    var up = document.getElementById('status-updated');
-    if (up) up.textContent = 'Updated ' + L.fmt.time(new Date());
+      .then(renderUsage)
+      .catch(function () { renderUsage({}); });
   }
   if (!isDocked) {
     renderUsage({});

@@ -97,10 +97,10 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #161b26;
-  --panel: #1e2433;
-  --panel-2: #242b3b;
-  --panel-3: #2c3446;
+  --bg: #1b2130;
+  --panel: #232a3b;
+  --panel-2: #2a3244;
+  --panel-3: #323b4f;
   --text: #e7ecf2;
   --muted: #b1bbca;
   --faint: #828c9c;
@@ -202,9 +202,6 @@ a { color: var(--accent); }
   background: var(--wordmark); -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .shell-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.shell-status { display: grid; grid-template-columns: auto auto; gap: 2px 16px; font-size: var(--fz-12); font-weight: 600; color: var(--muted); line-height: 1.35; white-space: nowrap; }
-.shell-status .l-dot { margin-right: 6px; width: 7px; height: 7px; }
-.shell-status .shell-updated { font-weight: 500; }
 .shell-tools { gap: 8px; }
 .shell-tool {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
@@ -530,7 +527,6 @@ body.is-docked .mode-content { padding: 10px; }
 /* Keep the header on one row on smaller monitors */
 @media (max-width: 2200px) {
   #app-shell .shell-wordmark { display: none; }
-  #app-shell .shell-status .shell-updated { display: none; }
 }
 @media (max-width: 2000px) {
   #app-shell .l-tab { padding: 0 9px; font-size: 13px; }
@@ -540,17 +536,15 @@ body.is-docked .mode-content { padding: 10px; }
 }
 @media (max-width: 1700px) {
   #app-shell .l-tab svg { display: none; }
-  #app-shell .shell-status { grid-template-columns: auto; gap: 0; }
-  #app-shell .shell-status #status-mobile { display: none; }
   #app-shell .shell-sep:first-of-type { display: none; }
 }
 
 /* Light theme: blue-lavender game area */
 :root { --area-tint: linear-gradient(180deg, #b8c6eb 0%, #c2bae6 100%); --row-alt: #b7c0db; --row-base: #c9d0e6; }
-:root[data-theme="dark"] { --area-tint: linear-gradient(180deg, #1d2740 0%, #241f3d 100%); --row-alt: #232b3f; --row-base: #1c2336; }
+:root[data-theme="dark"] { --area-tint: linear-gradient(180deg, #222d48 0%, #2a2545 100%); --row-alt: #29324a; --row-base: #222a3e; }
 
 /* Header toolbar: coloured band (blue → violet) in both themes */
 :root { --shell-bg: linear-gradient(90deg, #9fb4ea 0%, #a9b0ec 50%, #b6a6e6 100%); --shell-line: rgba(40, 50, 120, 0.28); }
-:root[data-theme="dark"] { --shell-bg: linear-gradient(90deg, #1f3260 0%, #29295e 55%, #352558 100%); --shell-line: rgba(160, 180, 255, 0.22); }
+:root[data-theme="dark"] { --shell-bg: linear-gradient(90deg, #26396a 0%, #303168 55%, #3c2c62 100%); --shell-line: rgba(160, 180, 255, 0.22); }
 #app-shell { background: var(--shell-bg); border-color: var(--shell-line); }
 #app-shell .shell-sep { background: var(--shell-line); }
