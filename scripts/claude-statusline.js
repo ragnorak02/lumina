@@ -86,6 +86,21 @@ function luminaBlock(prev, input, nowMs) {
     return { base, raw: cur, total, dayStart, firstSeenDay };
 }
 
+/** Process identity for scripts/claude-monitor.js (session -> process binding).
+ *  CLAUDE_PID is set by Claude Code in the environment of child processes and
+ *  names the claude.exe that owns this session; ppid is the fallback (it may be
+ *  a short-lived shell). Pure env/process reads: no spawning, ~0 ms. */
+function procInfo() {
+    const out = { ppid: num(process.ppid) };
+    try {
+        const cp = num(process.env.CLAUDE_PID);
+        if (cp && cp > 0) out.claudePid = cp;
+        const ep = process.env.CLAUDE_CODE_ENTRYPOINT;
+        if (ep) out.entrypoint = String(ep).slice(0, 40);
+    } catch { /* ignore */ }
+    return out;
+}
+
 function pctLeft(win) {
     const used = win ? num(win.used_percentage) : null;
     if (used === null) return null;
@@ -125,7 +140,7 @@ function main(raw) {
             const file = path.join(STATUS_DIR, sid + '.json');
             const prev = readJson(file);
             lumina = luminaBlock(prev, input, nowMs);
-            const out = { ...input, receivedAt: new Date(nowMs).toISOString(), lumina };
+            const out = { ...input, receivedAt: new Date(nowMs).toISOString(), lumina, proc: procInfo() };
             writeAtomic(file, JSON.stringify(out));
         }
         const rl = input.rate_limits;

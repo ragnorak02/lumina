@@ -23,6 +23,11 @@ const CONFIG = {
   WATCHDOG_RESTART_DELAY_MS: 5000,
   SELF_PROCESS_NAME: 'lumina',
   MAX_PROMPT_LENGTH: 10000,
+  STATUS_DIR: path.join(__dirname, '..', 'data', 'claude-status'),
+  // Status files untouched this long cannot belong to a running process
+  STATUS_MAX_AGE_MS: 7 * 24 * 3600_000,
+  // No status update AND no transcript line for this long -> report 'idle'
+  STATUS_IDLE_MS: 10 * 60_000,
 };
 
 /* ---- Context model sizes ---- */
@@ -85,59 +90,64 @@ function scanForClaudeProcesses() {
         try {
           let parsed = JSON.parse(raw);
           if (!Array.isArray(parsed)) parsed = [parsed];
-
-          const selfPid = process.pid;
-          const selfPpid = process.ppid;
-
-          const agents = parsed
-            .filter((proc) => {
-              if (proc.ProcessId === selfPid || proc.ProcessId === selfPpid) return false;
-              const cmdLine = (proc.CommandLine || '').toLowerCase();
-              const procName = (proc.Name || '').toLowerCase();
-              if (!cmdLine) return false;
-
-              // Skip our own Electron/Lumina process
-              if (cmdLine.includes(CONFIG.SELF_PROCESS_NAME) && cmdLine.includes('electron')) return false;
-              // Skip PowerShell scanner processes
-              if (procName.includes('powershell') && cmdLine.includes('get-ciminstance')) return false;
-              // Skip ClaudeCount
-              if (cmdLine.includes('claudecount')) return false;
-
-              // Only keep processes that are actual Claude CLI sessions:
-              // 1. cmd.exe with "claude" in args (launched via `start cmd /k ... && claude`)
-              // 2. claude.exe / node.exe running claude directly
-              // Skip bash.exe / sh.exe subprocesses (spawned by Claude for tool use)
-              if (procName === 'bash.exe' || procName === 'sh.exe') return false;
-
-              // The process must have "claude" in its command line
-              if (!cmdLine.includes('claude')) return false;
-
-              // If it's claude.exe itself, check it's not a subprocess of another claude
-              // (we want the top-level cmd.exe or the claude.exe with --dangerously-skip-permissions)
-              if (procName === 'claude.exe') {
-                // Only keep if it has CLI flags (indicates it's the main session, not a spawned child)
-                if (!cmdLine.includes('--') && !cmdLine.includes('claude ')) return false;
-              }
-
-              return true;
-            })
-            .map((proc) => normalizeAgent(proc));
-
-          // Deduplicate: if a cmd.exe is parent of a claude.exe, keep only the cmd.exe
-          const pidSet = new Set(agents.map(a => a.pid));
-          const deduped = agents.filter((a) => {
-            // If this agent's parent is also in our list, skip this one (it's a child)
-            if (a.parentPid && pidSet.has(a.parentPid)) return false;
-            return true;
-          });
-
-          resolve(deduped);
+          resolve(filterSessionProcesses(parsed, { selfPids: [process.pid, process.ppid] }));
         } catch {
           resolve([]);
         }
       }
     );
   });
+}
+
+/* A real interactive Claude CLI session is one of:
+     - cmd.exe / powershell.exe / pwsh.exe whose command runs `claude` (Lumina launcher:
+       cmd /k "cd /d "<dir>" && claude ...")
+     - claude.exe itself (direct launch from a terminal)
+     - node.exe running the npm claude-code CLI
+   Everything else that merely mentions "claude" in its command line is noise:
+   ClaudeExplorerButton.exe, the chrome native host (cmd.exe ...\.claude\chrome\...bat),
+   the statusLine hook (node ...claude-statusline.js), tool shells (bash.exe), etc. */
+const CLAUDE_WORD_RE = /(^|[\s&|;("'\/\\])claude(\.exe|\.cmd)?(?=["'\s)]|$)/i;
+const LAUNCHER_NAMES = new Set(['cmd.exe', 'powershell.exe', 'pwsh.exe']);
+const NOISE_RE = /chrome-native-host|claude-statusline|claudecount|get-ciminstance|\bmcp\s+serve\b/i;
+
+function isSessionProcess(proc) {
+  const cmdLine = String(proc.CommandLine || '');
+  const procName = String(proc.Name || '').toLowerCase();
+  if (!cmdLine) return false;
+  const lower = cmdLine.toLowerCase();
+  if (NOISE_RE.test(cmdLine)) return false;
+  // Skip our own Electron/Lumina process
+  if (lower.includes(CONFIG.SELF_PROCESS_NAME) && lower.includes('electron')) return false;
+  if (procName === 'claude.exe') return true;
+  if (LAUNCHER_NAMES.has(procName)) {
+    // The command must actually invoke claude as a word (not just a path under .claude\)
+    const tail = cmdLine.replace(/^\s*"[^"]*"|^\s*\S+/, ''); // drop the launcher's own exe path
+    return CLAUDE_WORD_RE.test(tail);
+  }
+  if (procName === 'node.exe') return /@anthropic-ai[\\/]claude-code|claude-code[\\/]cli(\.m?js)?/i.test(cmdLine);
+  return false;
+}
+
+/**
+ * Pure: raw Win32_Process rows -> normalized session agents (launcher shells win over
+ * their claude.exe child; the child's pid is kept as agent.claudePid).
+ */
+function filterSessionProcesses(rows, opts = {}) {
+  const self = new Set((opts.selfPids || []).filter(Boolean));
+  const kept = (rows || []).filter(p => p && !self.has(p.ProcessId) && isSessionProcess(p)).map(normalizeAgent);
+  const pidSet = new Set(kept.map(a => a.pid));
+  const byPid = new Map(kept.map(a => [a.pid, a]));
+  // Remember the claude.exe child of each launcher before dropping it
+  for (const a of kept) {
+    if (a.parentPid && pidSet.has(a.parentPid) && String(a.name).toLowerCase() === 'claude.exe') {
+      const parent = byPid.get(a.parentPid);
+      if (parent && !parent.claudePid) parent.claudePid = a.pid;
+    }
+  }
+  for (const a of kept) if (!a.claudePid && String(a.name).toLowerCase() === 'claude.exe') a.claudePid = a.pid;
+  // Deduplicate: if a cmd.exe is parent of a claude.exe, keep only the cmd.exe
+  return kept.filter(a => !(a.parentPid && pidSet.has(a.parentPid)));
 }
 
 function normalizeAgent(proc) {
@@ -176,6 +186,7 @@ function normalizeAgent(proc) {
     name: proc.Name || 'unknown',
     commandLine: cmdLine,
     parentPid: proc.ParentProcessId || null,
+    claudePid: null,
     startTime,
     sessionId: null,
     sessionFile: null,
@@ -194,9 +205,8 @@ function normalizeAgent(proc) {
    Session Discovery & Correlation (from ClaudeCount sessionWatcher.js)
    ============================================================ */
 
-async function discoverSessions() {
+async function discoverSessions(projectsDir = CONFIG.CLAUDE_PROJECTS_DIR) {
   const sessions = [];
-  const projectsDir = CONFIG.CLAUDE_PROJECTS_DIR;
 
   try { await fs.promises.access(projectsDir); } catch { return sessions; }
 
@@ -224,13 +234,167 @@ async function discoverSessions() {
   } catch { /* ignore */ }
 
   sessions.sort((a, b) => b.lastModified - a.lastModified);
+  // NOTE: the old version kept only the newest transcript per project folder, so a
+  // second session in the same folder could never get its own transcript and was
+  // matched to another project's file instead. Keep them all; correlation filters.
+  return sessions;
+}
 
-  // Deduplicate: keep only the most recently modified session per project directory
-  const perProject = new Map();
-  for (const s of sessions) {
-    if (!perProject.has(s.projectPath)) perProject.set(s.projectPath, s);
+/* ============================================================
+   Statusline sessions (ground truth) — data/claude-status/<session_id>.json
+   written by scripts/claude-statusline.js on every Claude Code status refresh.
+   ============================================================ */
+
+function normPath(p) {
+  if (!p) return '';
+  return String(p).replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+}
+
+/** Claude Code's ~/.claude/projects/<slug> name for a working directory. */
+function projectSlug(p) {
+  return String(p || '').replace(/[^A-Za-z0-9]/g, '-');
+}
+
+function numOrNull(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Pure: one parsed status file -> compact record (null when unusable). */
+function parseStatusRecord(d, mtimeMs) {
+  if (!d || typeof d !== 'object') return null;
+  const sessionId = String(d.session_id || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 100);
+  if (!sessionId) return null;
+  const ws = d.workspace || {};
+  const cwd = ws.project_dir || d.cwd || ws.current_dir || null;
+  const received = d.receivedAt ? Date.parse(d.receivedAt) : NaN;
+  const cw = d.context_window || {};
+  const cu = cw.current_usage || null;
+  const contextUsed = cu
+    ? (numOrNull(cu.input_tokens) || 0) + (numOrNull(cu.cache_creation_input_tokens) || 0) + (numOrNull(cu.cache_read_input_tokens) || 0)
+    : null;
+  const proc = d.proc || {};
+  const model = d.model || {};
+  return {
+    sessionId,
+    cwd,
+    currentDir: ws.current_dir || d.cwd || null,
+    transcriptPath: d.transcript_path || null,
+    updatedAt: Number.isFinite(received) ? received : (mtimeMs || 0),
+    sessionName: d.session_name ? String(d.session_name).slice(0, 120) : null,
+    model: model.id || null,
+    modelName: model.display_name || null,
+    contextUsed,
+    contextMax: numOrNull(cw.context_window_size),
+    claudePid: numOrNull(proc.claudePid),
+    ppid: numOrNull(proc.ppid),
+    birthMs: null, // transcript creation time, filled by readStatusDir
+  };
+}
+
+/**
+ * Read every <sid>.json in the status dir (mtime-cached). Files older than maxAgeMs
+ * are ignored: they cannot belong to a process that is running now.
+ */
+async function readStatusDir(dir, cache, opts = {}) {
+  const now = opts.now || Date.now();
+  const maxAgeMs = opts.maxAgeMs || CONFIG.STATUS_MAX_AGE_MS;
+  let names = [];
+  try { names = await fs.promises.readdir(dir); } catch { return []; }
+  const out = [];
+  const seen = new Set();
+  await Promise.all(names.map(async (n) => {
+    if (!n.endsWith('.json') || n.startsWith('_') || n.includes('.tmp')) return;
+    const f = path.join(dir, n);
+    seen.add(f);
+    try {
+      const st = await fs.promises.stat(f);
+      if (now - st.mtimeMs > maxAgeMs) return;
+      let c = cache ? cache.get(f) : null;
+      if (!c || c.mtimeMs !== st.mtimeMs) {
+        const rec = parseStatusRecord(JSON.parse(await fs.promises.readFile(f, 'utf8')), st.mtimeMs);
+        if (rec && rec.transcriptPath) {
+          try { rec.birthMs = (await fs.promises.stat(rec.transcriptPath)).birthtimeMs || null; } catch { /* gone */ }
+        }
+        c = { mtimeMs: st.mtimeMs, rec };
+        if (cache) cache.set(f, c);
+      }
+      if (c.rec) out.push(c.rec);
+    } catch { /* partial write / bad JSON: skip this round */ }
+  }));
+  if (cache) for (const k of cache.keys()) if (!seen.has(k)) cache.delete(k);
+  return out;
+}
+
+/**
+ * Pure: bind running session processes to statusline sessions.
+ *   Pass 1 (exact): status.proc.claudePid / ppid equals the agent's pid or its claude.exe child.
+ *   Pass 2 (cwd):   same project folder, status updated after the process started, and the
+ *                   status does NOT carry a pid of some other process. Several processes in
+ *                   one folder are paired by transcript creation time vs process start.
+ * Each session_id is bound to at most one agent. Returns Map pid -> { status, source, ambiguous }.
+ */
+function matchAgentsToStatuses(agents, statuses, opts = {}) {
+  const result = new Map();
+  const claimed = new Set();
+  const startMs = (a) => (a.startTime ? new Date(a.startTime).getTime() : 0) || 0;
+  const live = (agents || []).filter(a => a && a.status !== 'terminated');
+  const byRecent = (x, y) => y.updatedAt - x.updatedAt;
+
+  // Pass 1 — pid
+  for (const a of live) {
+    const ids = new Set([a.pid, a.claudePid].filter(Boolean));
+    const cands = statuses
+      .filter(s => !claimed.has(s.sessionId))
+      .filter(s => (s.claudePid && ids.has(s.claudePid)) || (s.ppid && ids.has(s.ppid)))
+      .filter(s => s.updatedAt >= startMs(a) - 5000) // pid reuse guard
+      .sort(byRecent);
+    if (cands.length) {
+      claimed.add(cands[0].sessionId);
+      result.set(a.pid, { status: cands[0], source: 'statusline-pid', ambiguous: false });
+    }
   }
-  return Array.from(perProject.values());
+
+  // Pass 2 — cwd
+  const groups = new Map();
+  for (const a of live) {
+    if (result.has(a.pid) || !a.cwd) continue;
+    const k = normPath(a.cwd);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(a);
+  }
+  for (const [k, group] of groups) {
+    const cands = statuses.filter(s => !claimed.has(s.sessionId) && !s.claudePid && normPath(s.cwd) === k);
+    if (!cands.length) continue;
+    if (group.length === 1) {
+      const a = group[0];
+      const ok = cands.filter(s => s.updatedAt >= startMs(a) - 60_000).sort(byRecent);
+      if (ok.length) {
+        claimed.add(ok[0].sessionId);
+        result.set(a.pid, { status: ok[0], source: 'statusline-cwd', ambiguous: false });
+      }
+      continue;
+    }
+    // Several processes in one folder: pair by |transcript birth - process start|
+    const pairs = [];
+    for (const a of group) {
+      for (const s of cands) {
+        if (s.updatedAt < startMs(a) - 60_000) continue;
+        const ref = s.birthMs || s.updatedAt;
+        const after = ref >= startMs(a) - 60_000;
+        pairs.push({ a, s, score: Math.abs(ref - startMs(a)) + (after ? 0 : 1e12) });
+      }
+    }
+    pairs.sort((x, y) => x.score - y.score);
+    const used = new Set();
+    for (const p of pairs) {
+      if (used.has(p.a.pid) || claimed.has(p.s.sessionId)) continue;
+      used.add(p.a.pid);
+      claimed.add(p.s.sessionId);
+      result.set(p.a.pid, { status: p.s, source: 'statusline-cwd', ambiguous: true });
+    }
+  }
+  return result;
 }
 
 async function readLastJsonlLine(filePath) {
@@ -250,7 +414,13 @@ async function readLastJsonlLine(filePath) {
 async function correlateAgentSession(agent, sessions, claimedFiles) {
   if (!agent.startTime) return null;
   const agentStartMs = agent.startTime.getTime();
-  const available = sessions.filter((s) => !claimedFiles || !claimedFiles.has(s.sessionFile));
+  let available = sessions.filter((s) => !claimedFiles || !claimedFiles.has(normPath(s.sessionFile)));
+  // Only ever consider transcripts of the agent's own project folder when we know it —
+  // matching across folders is what produced the wrong-project labels.
+  if (agent.cwd) {
+    const slug = projectSlug(agent.cwd).toLowerCase();
+    available = available.filter((s) => String(s.projectPath).toLowerCase() === slug);
+  }
   if (available.length === 0) return null;
 
   // Strategy 1: birthTime matching
@@ -439,8 +609,19 @@ function extractModelInfo(logLines) {
    ============================================================ */
 
 class ClaudeMonitor extends EventEmitter {
-  constructor() {
+  /**
+   * @param {object} [opts] test hooks — scan: async () => agents (default: live
+   *   PowerShell scan), statusDir, projectsDir. server.js calls `new ClaudeMonitor()`.
+   */
+  constructor(opts = {}) {
     super();
+    this._scan = typeof opts.scan === 'function' ? opts.scan : scanForClaudeProcesses;
+    this._statusDir = opts.statusDir || CONFIG.STATUS_DIR;
+    this._projectsDir = opts.projectsDir || CONFIG.CLAUDE_PROJECTS_DIR;
+    this._statusCache = new Map();
+    this._statuses = [];
+    this._ticking = false;
+    this._lastSig = '';
     this._agents = new Map();
     this._watchers = new Map();
     this._claimedFiles = new Set();
@@ -475,35 +656,67 @@ class ClaudeMonitor extends EventEmitter {
   /* ---- Public API ---- */
 
   getAgents() {
-    return Array.from(this._agents.values())
-      .filter(a => !this._archived.has(a.pid))
+    const now = Date.now();
+    const all = Array.from(this._agents.values()).filter(a => !this._archived.has(a.pid));
+    // One panel per session: an ended process whose session is now owned by a live
+    // process (e.g. `claude --resume` in a new terminal) is hidden.
+    const liveSids = new Set(all.filter(a => a.status !== 'terminated' && a.sessionId).map(a => a.sessionId));
+    return all
+      .filter(a => !(a.status === 'terminated' && a.sessionId && liveSids.has(a.sessionId)))
       .map((agent) => {
-        const attentionState = deriveAttentionState(agent);
+        const st = agent.statusRec || null;
         const modelInfo = extractModelInfo(agent.logLines || []);
+        const lastLine = agent.logLines?.length > 0 ? agent.logLines[agent.logLines.length - 1] : null;
+        const lastLineMs = lastLine && lastLine.timestamp ? new Date(lastLine.timestamp).getTime() : 0;
+        const statusAgeMs = st ? Math.max(0, now - st.updatedAt) : null;
+        const statusStale = st ? statusAgeMs > CONFIG.STATUS_IDLE_MS : null;
+
+        let attentionState = deriveAttentionState(agent);
+        // Statusline says nothing has happened for a while and the transcript agrees:
+        // report idle instead of guessing "running"/"stalled"/"starting".
+        if (agent.status !== 'terminated' && st && statusStale &&
+            (!lastLineMs || now - lastLineMs > CONFIG.STATUS_IDLE_MS) &&
+            (attentionState === 'running' || attentionState === 'unknown' || attentionState === 'stalled' || attentionState === 'inactive')) {
+          attentionState = 'idle';
+        }
+
+        const model = (st && st.model) || modelInfo.model || agent.model;
+        const contextUsed = (st && st.contextUsed !== null && st.contextUsed !== undefined)
+          ? st.contextUsed : (agent.contextUsedCached || modelInfo.contextUsed || 0);
+        const lastActivityMs = Math.max(lastLineMs || 0, st ? st.updatedAt : 0);
         return {
           pid: agent.pid,
           name: agent.projectGroup || deriveProjectGroup(agent.cwd) || agent.name,
           cwd: agent.cwd || null,
-          model: modelInfo.model || agent.model,
+          model,
           tokens: agent.totalTokensCached || modelInfo.tokens || agent.tokens || 0,
-          contextUsed: agent.contextUsedCached || modelInfo.contextUsed || 0,
-          contextMax: MODEL_CONTEXT[modelInfo.model] || 200000,
+          contextUsed,
+          contextMax: (st && st.contextMax) || MODEL_CONTEXT[model] || 200000,
           status: agent.status,
           attentionState,
           promptInfo: extractPromptInfo(agent),
           lastOutput: extractLastOutput(agent),
           started: agent.startTime ? agent.startTime.toISOString() : null,
-          lastActivity: agent.logLines?.length > 0 && agent.logLines[agent.logLines.length - 1].timestamp
-            ? agent.logLines[agent.logLines.length - 1].timestamp
+          lastActivity: lastActivityMs
+            ? new Date(lastActivityMs).toISOString()
             : new Date(agent.lastSeen).toISOString(),
           sessionFile: agent.sessionFile,
-          sessionId: agent.sessionFile ? path.basename(agent.sessionFile, '.jsonl') : null,
+          sessionId: agent.sessionId || (agent.sessionFile ? path.basename(agent.sessionFile, '.jsonl') : null),
           parentPid: agent.parentPid,
           windowTitle: agent.windowTitle,
           commandLine: agent.commandLine,
           logLineCount: agent.logLines ? agent.logLines.length : 0,
           projectGroup: agent.projectGroup,
           terminatedAt: agent.terminatedAt ? new Date(agent.terminatedAt).toISOString() : null,
+          // --- added (statusline matching); older clients ignore these ---
+          claudePid: agent.claudePid || null,
+          sessionSource: agent.sessionSource || null,      // 'statusline-pid' | 'statusline-cwd' | 'heuristic' | null
+          sessionAmbiguous: !!agent.sessionAmbiguous,      // several sessions in one folder, paired by start time
+          sessionName: st ? st.sessionName : null,
+          modelName: st ? st.modelName : null,
+          statusUpdatedAt: st ? new Date(st.updatedAt).toISOString() : null,
+          statusAgeMs,
+          statusStale,
         };
       });
   }
@@ -609,8 +822,10 @@ class ClaudeMonitor extends EventEmitter {
   /* ---- Internal Polling ---- */
 
   async _tick() {
+    if (this._ticking) return; // a slow PowerShell scan must not overlap the next one
+    this._ticking = true;
     try {
-      const scanned = await scanForClaudeProcesses();
+      const scanned = await this._scan();
       this._consecutiveFailures = 0;
       const scannedPids = new Set(scanned.map(a => a.pid));
       const added = [];
@@ -633,6 +848,7 @@ class ClaudeMonitor extends EventEmitter {
           existing.lastSeen = Date.now();
           existing.status = 'active';
           if (agent.windowTitle) existing.windowTitle = agent.windowTitle;
+          if (agent.claudePid) existing.claudePid = agent.claudePid;
         }
       }
 
@@ -646,13 +862,18 @@ class ClaudeMonitor extends EventEmitter {
         }
       }
 
-      if (added.length > 0) await this._batchCorrelate(added);
-
       this._tickCount++;
+      // Statusline first (every tick, cheap + mtime-cached), heuristic only for leftovers
+      const rebound = await this._reconcileStatusline();
+      const unmatchedNew = added.filter(a => !a.sessionId);
+      if (unmatchedNew.length > 0) await this._batchCorrelate(unmatchedNew);
       if (this._tickCount % 5 === 0) await this._retryUnmatchedCorrelations();
 
-      // Only broadcast if something actually changed (agents added/removed)
-      if (added.length > 0 || removed.length > 0) {
+      // Broadcast when agents were added/removed, a session binding changed, or a
+      // derived state (attention / idle) flipped.
+      const sig = this._signature();
+      if (added.length > 0 || removed.length > 0 || rebound || sig !== this._lastSig) {
+        this._lastSig = sig;
         this._emitUpdate();
       }
     } catch (err) {
@@ -661,7 +882,15 @@ class ClaudeMonitor extends EventEmitter {
       if (this._consecutiveFailures >= CONFIG.WATCHDOG_MAX_FAILURES) {
         this._restartLoop();
       }
+    } finally {
+      this._ticking = false;
     }
+  }
+
+  _signature() {
+    return this.getAgents()
+      .map(a => [a.pid, a.status, a.sessionId, a.attentionState, a.statusStale, a.sessionSource, a.name].join('|'))
+      .join(';');
   }
 
   _emitUpdate() {
@@ -681,32 +910,127 @@ class ClaudeMonitor extends EventEmitter {
     }, CONFIG.WATCHDOG_RESTART_DELAY_MS);
   }
 
-  async _batchCorrelate(agents) {
-    try {
-      const sessions = await discoverSessions();
-      for (const agent of agents) {
-        const match = await correlateAgentSession(agent, sessions, this._claimedFiles);
-        if (match && !this._claimedFiles.has(match.sessionFile)) {
-          this._claimedFiles.add(match.sessionFile);
-          agent.sessionId = match.sessionId;
-          agent.sessionFile = match.sessionFile;
-
-          // Derive CWD from session's project path
-          const sessionCwd = await this._readSessionCwd(match.sessionFile);
-          if (sessionCwd) {
-            agent.cwd = sessionCwd;
-            agent.projectGroup = deriveProjectGroup(sessionCwd);
-          } else if (!agent.projectGroup) {
-            agent.projectGroup = deriveProjectGroup(match.projectPath);
-          }
-
-          await this._bootstrapLogLines(agent);
-          this._startWatching(agent);
-        }
-      }
-    } catch (err) {
-      console.error('[ClaudeMonitor] Batch correlation failed:', err.message);
+  /** Transcript files no heuristic may claim for `forAgent`. */
+  _claimedFilesFor(forAgent) {
+    const claimed = new Set();
+    for (const [, a] of this._agents) {
+      if (a === forAgent || !a.sessionFile) continue;
+      if (a.status === 'terminated' && !a.sessionSource) continue;
+      claimed.add(normPath(a.sessionFile));
     }
+    // A statusline session that names its own process belongs to that process only
+    for (const s of this._statuses || []) {
+      if (!s.transcriptPath) continue;
+      const ids = forAgent ? [forAgent.pid, forAgent.claudePid] : [];
+      if (s.claudePid && !ids.includes(s.claudePid)) claimed.add(normPath(s.transcriptPath));
+    }
+    return claimed;
+  }
+
+  /**
+   * Bind live agents to statusline sessions (ground truth). Returns true when any
+   * agent's session changed.
+   */
+  async _reconcileStatusline() {
+    let statuses = [];
+    try { statuses = await readStatusDir(this._statusDir, this._statusCache); } catch { statuses = []; }
+    this._statuses = statuses;
+    const matches = matchAgentsToStatuses(Array.from(this._agents.values()), statuses);
+    let changed = false;
+    const boundSids = new Set();
+    for (const [pid, m] of matches) {
+      const agent = this._agents.get(pid);
+      if (!agent) continue;
+      const s = m.status;
+      boundSids.add(s.sessionId);
+      agent.statusRec = s;
+      agent.sessionAmbiguous = m.ambiguous;
+      if (s.cwd && normPath(s.cwd) !== normPath(agent.cwd)) {
+        agent.cwd = s.cwd;
+        agent.projectGroup = deriveProjectGroup(s.cwd);
+      } else if (s.cwd && !agent.projectGroup) {
+        agent.projectGroup = deriveProjectGroup(s.cwd);
+      }
+      if (agent.sessionId !== s.sessionId || agent.sessionSource !== m.source) {
+        const file = s.transcriptPath ||
+          path.join(this._projectsDir, projectSlug(s.cwd), s.sessionId + '.jsonl');
+        if (agent.sessionId !== s.sessionId) await this._bindSession(agent, s.sessionId, file);
+        agent.sessionSource = m.source;
+        changed = true;
+      }
+    }
+    // Live agents that hold (via heuristic or an older match) a session that the
+    // statusline now attributes to another process lose it, so nothing is shown twice.
+    for (const [pid, agent] of this._agents) {
+      if (matches.has(pid) || agent.status === 'terminated') continue;
+      if (agent.statusRec && !statuses.some(s => s.sessionId === agent.statusRec.sessionId)) agent.statusRec = null;
+      if (agent.sessionId && boundSids.has(agent.sessionId)) {
+        this._unbindSession(agent);
+        changed = true;
+      } else if (agent.statusRec && agent.statusRec.sessionId === agent.sessionId) {
+        // keep showing the last status we had for this session (it may be stale -> idle)
+        const fresh = statuses.find(s => s.sessionId === agent.sessionId);
+        if (fresh) agent.statusRec = fresh;
+      } else if (agent.sessionId && !agent.statusRec) {
+        const own = statuses.find(s => s.sessionId === agent.sessionId &&
+          (!s.claudePid || s.claudePid === agent.pid || s.claudePid === agent.claudePid));
+        if (own) agent.statusRec = own;
+      }
+    }
+    return changed;
+  }
+
+  async _bindSession(agent, sessionId, sessionFile) {
+    if (this._watchers.has(agent.pid)) { try { this._watchers.get(agent.pid)(); } catch {} this._watchers.delete(agent.pid); }
+    agent.sessionId = sessionId;
+    agent.sessionFile = sessionFile;
+    agent.logLines = [];
+    agent.totalTokensCached = 0;
+    agent.contextUsedCached = 0;
+    agent._prevContextTokens = 0;
+    agent.model = null;
+    let exists = false;
+    try { exists = fs.statSync(sessionFile).isFile(); } catch { exists = false; }
+    if (exists) {
+      await this._bootstrapLogLines(agent);
+      try { this._startWatching(agent); } catch { /* file vanished */ }
+    }
+  }
+
+  _unbindSession(agent) {
+    if (this._watchers.has(agent.pid)) { try { this._watchers.get(agent.pid)(); } catch {} this._watchers.delete(agent.pid); }
+    agent.sessionId = null;
+    agent.sessionFile = null;
+    agent.sessionSource = null;
+    agent.sessionAmbiguous = false;
+    agent.statusRec = null;
+    agent.logLines = [];
+    agent.totalTokensCached = 0;
+    agent.contextUsedCached = 0;
+  }
+
+  /** Fallback for sessions with no statusline file yet (older Claude, first turn). */
+  async _correlateHeuristic(agents) {
+    const sessions = await discoverSessions(this._projectsDir);
+    for (const agent of agents) {
+      if (agent.sessionId || agent.status === 'terminated') continue;
+      const match = await correlateAgentSession(agent, sessions, this._claimedFilesFor(agent));
+      if (!match) continue;
+      const sessionCwd = await this._readSessionCwd(match.sessionFile);
+      if (sessionCwd) {
+        agent.cwd = sessionCwd;
+        agent.projectGroup = deriveProjectGroup(sessionCwd);
+      } else if (!agent.projectGroup) {
+        agent.projectGroup = deriveProjectGroup(match.projectPath);
+      }
+      await this._bindSession(agent, match.sessionId, match.sessionFile);
+      agent.sessionSource = 'heuristic';
+    }
+  }
+
+  async _batchCorrelate(agents) {
+    try { await this._correlateHeuristic(agents); }
+    catch (err) { console.error('[ClaudeMonitor] Batch correlation failed:', err.message); }
   }
 
   async _retryUnmatchedCorrelations() {
@@ -715,25 +1039,7 @@ class ClaudeMonitor extends EventEmitter {
       if (!agent.sessionId && agent.status === 'active') unmatched.push(agent);
     }
     if (unmatched.length === 0) return;
-
-    try {
-      const sessions = await discoverSessions();
-      for (const agent of unmatched) {
-        const match = await correlateAgentSession(agent, sessions, this._claimedFiles);
-        if (match) {
-          this._claimedFiles.add(match.sessionFile);
-          agent.sessionId = match.sessionId;
-          agent.sessionFile = match.sessionFile;
-          const sessionCwd = await this._readSessionCwd(match.sessionFile);
-          if (sessionCwd) {
-            agent.cwd = sessionCwd;
-            agent.projectGroup = deriveProjectGroup(sessionCwd);
-          }
-          await this._bootstrapLogLines(agent);
-          this._startWatching(agent);
-        }
-      }
-    } catch { /* ignore */ }
+    try { await this._correlateHeuristic(unmatched); } catch { /* ignore */ }
   }
 
   _startWatching(agent) {
@@ -826,3 +1132,9 @@ class ClaudeMonitor extends EventEmitter {
 }
 
 module.exports = ClaudeMonitor;
+// Pure helpers, exported for scripts/test-claude-monitor.js
+module.exports._internals = {
+  CONFIG, isSessionProcess, filterSessionProcesses, normalizeAgent, parseStatusRecord,
+  readStatusDir, matchAgentsToStatuses, correlateAgentSession, discoverSessions,
+  normPath, projectSlug, deriveProjectGroup,
+};

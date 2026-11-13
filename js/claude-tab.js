@@ -104,6 +104,17 @@ var ClaudeTab = (function () {
   }
   function stripAnsi(s) { return String(s || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, ''); }
   // Junk processes the monitor sometimes reports (helper .exe with no session or folder)
+  // Hover text: which session this panel shows and how the monitor knows
+  function sessionTitle(a) {
+    var src = { 'statusline-pid': 'matched by process (status line)', 'statusline-cwd': 'matched by folder (status line)', heuristic: 'matched by folder + time (no status line yet)' }[a.sessionSource] || 'not matched to a session yet';
+    var lines = [a.cwd || 'Working folder unknown'];
+    if (a.sessionName) lines.push('Session: ' + a.sessionName);
+    var sid = sessionIdOf(a);
+    if (sid) lines.push('ID: ' + sid);
+    lines.push(src + (a.sessionAmbiguous ? ' — several sessions in this folder' : ''));
+    if (a.statusUpdatedAt) lines.push('Last status: ' + new Date(a.statusUpdatedAt).toLocaleTimeString());
+    return lines.join('\n');
+  }
   function isRealAgent(a) { return !!(a && (a.cwd || a.sessionFile || !/\.exe$/i.test(a.name || ''))); }
 
   /* ---------- ANSI (CLI view) → theme-token classes ---------- */
@@ -280,7 +291,7 @@ var ClaudeTab = (function () {
     if (!els.kpis) return;
     var live = agents.filter(function (a) { return !isEnded(a); });
     var waiting = live.filter(isWaiting);
-    var idle = live.filter(function (a) { return a.attentionState === 'inactive'; });
+    var idle = live.filter(function (a) { return a.attentionState === 'inactive' || a.attentionState === 'idle'; });
     var names = live.map(function (a) { return a.name; });
     var activeSub = knownPids === null ? 'Looking for sessions…' :
       (names.length ? names.slice(0, 3).join(' · ') + (names.length > 3 ? ' +' + (names.length - 3) : '') : 'No Claude sessions running');
@@ -319,12 +330,17 @@ var ClaudeTab = (function () {
       els.chips.innerHTML = '<span class="ct-chips-empty">No Claude sessions detected</span>';
       return;
     }
+    var nameCount = {};
+    agents.forEach(function (a) { nameCount[a.name] = (nameCount[a.name] || 0) + 1; });
     els.chips.innerHTML = agents.map(function (a) {
       var st = stateOf(a);
       var u = usageFor(a);
       var on = selected.indexOf(a.pid) >= 0;
-      return '<button type="button" class="ct-chip' + (isEnded(a) ? ' is-ended' : '') + '" data-act="chip" data-pid="' + a.pid + '" aria-pressed="' + on + '" title="' + esc((on ? 'Hide ' : 'Show ') + a.name + ' panel' + (a.cwd ? ' — ' + a.cwd : '')) + '">' +
-        L.icon('claude', 18) + '<span class="ct-chip-name">' + esc(a.name || ('PID ' + a.pid)) + '</span>' +
+      // Two sessions in one folder: tell them apart by session name (or PID)
+      var label = a.name || ('PID ' + a.pid);
+      if (a.name && nameCount[a.name] > 1) label += ' · ' + (a.sessionName || ('PID ' + a.pid));
+      return '<button type="button" class="ct-chip' + (isEnded(a) ? ' is-ended' : '') + '" data-act="chip" data-pid="' + a.pid + '" aria-pressed="' + on + '" title="' + esc((on ? 'Hide ' : 'Show ') + a.name + ' panel\n' + sessionTitle(a)) + '">' +
+        L.icon('claude', 18) + '<span class="ct-chip-name">' + esc(label) + '</span>' +
         '<span class="ct-chip-status"><span class="l-dot ' + st.tone + '"></span>' + esc(st.label) + '</span>' +
         (u && u.costUsd !== undefined ? '<span class="ct-chip-cost">' + esc(L.fmt.usd(u.costUsd)) + '</span>' : '') +
         '</button>';
@@ -462,8 +478,8 @@ var ClaudeTab = (function () {
   function updatePanel(p, a) {
     var r = p.r, st = stateOf(a);
     r.name.textContent = a.name || ('PID ' + a.pid);
-    r.path.textContent = a.cwd || 'Working folder unknown';
-    r.path.title = a.cwd || '';
+    r.path.textContent = (a.cwd || 'Working folder unknown') + (a.sessionName ? ' · ' + a.sessionName : '');
+    r.path.title = sessionTitle(a);
     r.status.className = 'l-pill' + (st.tone ? ' ' + st.tone : '');
     r.status.innerHTML = '<span class="l-dot ' + st.tone + '"></span>' + esc(st.label);
     p.el.classList.toggle('is-waiting', isWaiting(a));
@@ -487,7 +503,8 @@ var ClaudeTab = (function () {
     renderCost(p, a);
 
     var w = a.attentionState;
-    var waitText = w === 'waiting_permission' ? 'Waiting for your approval' : (w === 'waiting_input' || w === 'inactive') ? 'Waiting for your reply' : '';
+    var waitText = w === 'waiting_permission' ? 'Waiting for your approval' : (w === 'waiting_input' || w === 'inactive') ? 'Waiting for your reply' :
+      (w === 'idle' && a.statusAgeMs) ? 'No activity for ' + (a.statusAgeMs < 5400000 ? Math.round(a.statusAgeMs / 60000) + ' min' : Math.round(a.statusAgeMs / 3600000) + ' h') : '';
     r.wait.hidden = !waitText || !p.loaded;
     r.wait.className = 'l-pill ct-wait' + (isWaiting(a) ? ' warn' : '');
     r.wait.textContent = waitText;
