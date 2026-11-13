@@ -1,12 +1,13 @@
 /* ============================================================
    pipeline-tab.js — Pipeline tab (window.PipelineTab)
 
-   Three sub-views behind one segmented toolbar:
+   Four sub-views behind one segmented toolbar:
      Inbox           js/inbox-tab.js        (window.ArtInbox)
      Concept Review  js/concept-reviewer.js (window.ConceptReviewer)
      Generated       borrows the Hunyuan browser DOM from #mode-hunyuan
+     Models          js/tabs/models-board.js (window.ModelsBoard)
 
-   Deep link: #pipeline/inbox | #pipeline/concepts | #pipeline/generated
+   Deep link: #pipeline/inbox | #pipeline/concepts | #pipeline/generated | #pipeline/models
    The last sub-view is remembered (localStorage 'lumina-pipeline-sub').
    Keyboard: one Lumina.hotkeys binding, dispatched to the visible sub-view.
    ============================================================ */
@@ -17,9 +18,9 @@ var PipelineTab = (function () {
     var L = window.Lumina;
     var TAB = 'pipeline';
     var SUB_KEY = 'lumina-pipeline-sub';
-    var SUBS = ['inbox', 'concepts', 'generated'];
-    var SUB_ALIASES = { review: 'concepts', concept: 'concepts', 'concept-review': 'concepts', hunyuan: 'generated' };
-    var SUB_LABELS = { inbox: 'Inbox', concepts: 'Concept Review', generated: 'Generated' };
+    var SUBS = ['inbox', 'concepts', 'generated', 'models'];
+    var SUB_ALIASES = { review: 'concepts', concept: 'concepts', 'concept-review': 'concepts', hunyuan: 'generated', board: 'models', model: 'models' };
+    var SUB_LABELS = { inbox: 'Inbox', concepts: 'Concept Review', generated: 'Generated', models: 'Models' };
 
     var STAGES = ['concept', 'curated', 'queued', 'converting', 'raw', 'modeling', 'rigging', 'review', 'approved', 'synced'];
     var STAGE_LABELS = {
@@ -32,7 +33,9 @@ var PipelineTab = (function () {
                 ['1–9', 'toggle game'], ['S', 'star'], ['N', 'name'], ['Esc', 'leave field']],
         concepts: [['Click', 'select'], ['Shift+Click', 'range'], ['Ctrl+A', 'select all'], ['Esc', 'deselect / close'],
                    ['Enter', 'open / approve'], ['Del', 'reject'], ['← →', 'preview nav'], ['S', 'star']],
-        generated: []
+        generated: [],
+        models: [['← → ↑ ↓', 'move between cards'], ['Enter', 'open'], ['Esc', 'close'], ['← →', 'switch run (detail)'],
+                 ['S', 'star (detail)'], ['/', 'search'], ['N', 'new from concept']]
     };
 
     /* ---- State ---- */
@@ -41,7 +44,7 @@ var PipelineTab = (function () {
     var currentSub = 'concepts';
     var activeSub = null;          // sub-view whose resources are currently "entered"
     var summaryOpen = false;
-    var inited = { inbox: false, concepts: false };
+    var inited = { inbox: false, concepts: false, models: false };
     var hunyuanBorrowed = false;
 
     function loadSub() {
@@ -89,6 +92,7 @@ var PipelineTab = (function () {
               '<section class="pl-view" id="pl-inbox-container" data-view="inbox" hidden></section>' +
               '<section class="pl-view" id="pl-concept-container" data-view="concepts" hidden></section>' +
               '<section class="pl-view l-card pl-generated" id="pl-hunyuan-container" data-view="generated" hidden></section>' +
+              '<section class="pl-view" id="pl-models-container" data-view="models" hidden></section>' +
               '<div class="pl-hints" id="pl-hints" aria-label="Keyboard shortcuts"></div>' +
             '</div>';
 
@@ -101,7 +105,8 @@ var PipelineTab = (function () {
         els.views = {
             inbox: rootEl.querySelector('#pl-inbox-container'),
             concepts: rootEl.querySelector('#pl-concept-container'),
-            generated: rootEl.querySelector('#pl-hunyuan-container')
+            generated: rootEl.querySelector('#pl-hunyuan-container'),
+            models: rootEl.querySelector('#pl-models-container')
         };
 
         els.seg.addEventListener('click', function (e) {
@@ -193,6 +198,9 @@ var PipelineTab = (function () {
             window.ConceptReviewer.show();
         } else if (sub === 'generated') {
             borrowHunyuan();
+        } else if (sub === 'models' && window.ModelsBoard) {
+            if (!inited.models) { inited.models = true; window.ModelsBoard.init(els.views.models); }
+            window.ModelsBoard.onShow();
         }
     }
 
@@ -202,6 +210,7 @@ var PipelineTab = (function () {
         if (sub === 'inbox' && window.ArtInbox) window.ArtInbox.hide();
         else if (sub === 'concepts' && window.ConceptReviewer) window.ConceptReviewer.hide();
         else if (sub === 'generated') returnHunyuan();
+        else if (sub === 'models' && window.ModelsBoard) window.ModelsBoard.onHide();
     }
 
     function switchSub(sub) {
@@ -262,6 +271,7 @@ var PipelineTab = (function () {
         if (currentSub === 'inbox' && window.ArtInbox) jobs.push(window.ArtInbox.refresh());
         else if (window.ArtInbox) jobs.push(window.ArtInbox.refreshCount());
         if (currentSub === 'concepts' && window.ConceptReviewer) jobs.push(window.ConceptReviewer.refresh());
+        if (currentSub === 'models' && window.ModelsBoard) jobs.push(window.ModelsBoard.refresh());
         if (currentSub === 'generated') {
             if (window.HunyuanTab && typeof window.HunyuanTab.refresh === 'function') jobs.push(window.HunyuanTab.refresh());
             else {
@@ -277,6 +287,7 @@ var PipelineTab = (function () {
         if (!rootEl || L.tabs.current() !== TAB) return;
         if (currentSub === 'inbox' && window.ArtInbox && window.ArtInbox.handleKey) window.ArtInbox.handleKey(e);
         else if (currentSub === 'concepts' && window.ConceptReviewer && window.ConceptReviewer.handleKey) window.ConceptReviewer.handleKey(e);
+        else if (currentSub === 'models' && window.ModelsBoard && window.ModelsBoard.handleKey) window.ModelsBoard.handleKey(e);
     }
 
     function onHashChange() {
@@ -327,6 +338,12 @@ var PipelineTab = (function () {
         onShow: onShow,
         onHide: onHide,
         show: function (sub) { if (L.tabs.current() !== TAB) L.tabs.show(TAB); switchSub(sub); },
+        /** Open the Models board, optionally on one model's detail */
+        showModel: function (id) {
+            if (L.tabs.current() !== TAB) L.tabs.show(TAB);
+            switchSub('models');
+            if (id && window.ModelsBoard && window.ModelsBoard.open) window.ModelsBoard.open(id);
+        },
         currentSub: function () { return currentSub; },
         setInboxCount: setInboxCount
     };

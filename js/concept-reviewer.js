@@ -423,6 +423,7 @@ window.ConceptReviewer = (function () {
         }
         if (f === 'generated') {
             h += '<button type="button" class="l-btn sm" data-action="sync-models" title="Organize into subfolders and copy matching 3D models from ComfyUI output">' + L.icon('refresh', 16) + 'Sync models</button>';
+            h += '<button type="button" class="l-btn sm" data-action="view-models" title="Runs, approval and game assignment live on the Models board">' + L.icon('board', 16) + 'View in Models</button>';
         }
         els.actionbar.innerHTML = h;
     }
@@ -579,7 +580,14 @@ window.ConceptReviewer = (function () {
         else if (action === 'sync-models') doSyncModels(btn);
         else if (action === 'open-folder') openFolder(currentFolder);
         else if (action === 'refresh') loadFolder(currentFolder);
+        else if (action === 'view-models') viewInModels();
     }
+
+    /** Hand over to Pipeline › Models (optionally on one model's detail) */
+    function viewInModels(id) {
+        if (window.PipelineTab && window.PipelineTab.showModel) window.PipelineTab.showModel(id || null);
+    }
+    function modelIdOf(img) { return img.subfolder || String(img.filename || '').replace(/\.[^.]+$/, ''); }
 
     function openMoreMenu(anchor) {
         var isVirtual = FOLDERS[currentFolder].virtual;
@@ -740,7 +748,7 @@ window.ConceptReviewer = (function () {
                 }).then(function () { queued++; }).catch(function (err) { failed.push(item.file + ': ' + err.message); });
             });
         }, Promise.resolve()).then(function () {
-            if (!failed.length) L.toast(plural(queued, 'model') + ' queued in ComfyUI (' + faceCount.toLocaleString() + ' faces)', 'ok');
+            if (!failed.length) L.toast(plural(queued, 'model') + ' queued in ComfyUI (' + faceCount.toLocaleString() + ' faces)', 'ok', { action: { label: 'View in Models', onClick: function () { viewInModels(); } } });
             else L.toast(queued + ' queued, ' + failed.length + ' failed — ' + failed[0], 'bad', { duration: 9000 });
         });
     }
@@ -905,6 +913,7 @@ window.ConceptReviewer = (function () {
             items.push({ label: 'Move to ' + FOLDERS[f].label, icon: 'folder', disabled: !FOLDER_PATHS[folder], onClick: function () { moveTo([img.filename], folder, f); } });
         });
         items.push('-');
+        if (folder === 'generated') items.push({ label: 'View in Models', icon: 'board', onClick: function () { viewInModels(modelIdOf(img)); } });
         items.push({ label: 'Assign games…', icon: 'gamepad', onClick: function () { openGamesModal(img); } });
         items.push({ label: 'Packages…', icon: 'board', onClick: function () { openPackagesModal(img); } });
         L.menu(anchor, items);
