@@ -22,7 +22,7 @@ const WEB_PREFS = {
 ipcMain.on('lumina:set-theme', (_e, mode) => {
     // Drives the native Windows title bar colour
     nativeTheme.themeSource = mode === 'dark' ? 'dark' : 'light';
-    const bg = mode === 'dark' ? '#0b0d10' : '#eef1f4';
+    const bg = mode === 'dark' ? '#1b2130' : '#b3bcd6';
     BrowserWindow.getAllWindows().forEach(w => { try { w.setBackgroundColor(bg); } catch (_) {} });
 });
 ipcMain.on('lumina:quit', () => app.quit());
@@ -30,6 +30,14 @@ ipcMain.handle('lumina:copy-image', (_e, dataUrl) => {
     if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) return false;
     clipboard.writeImage(nativeImage.createFromDataURL(dataUrl));
     return true;
+});
+// Native screenshot of the calling window → clipboard. Fast, exact pixels, no DOM cloning.
+ipcMain.handle('lumina:capture-window', async (e) => {
+    const img = await e.sender.capturePage();
+    if (img.isEmpty()) return { ok: false };
+    clipboard.writeImage(img);
+    const size = img.getSize();
+    return { ok: true, width: size.width, height: size.height };
 });
 
 /* ---- App settings ---- */

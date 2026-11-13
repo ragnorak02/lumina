@@ -170,35 +170,54 @@
   L.theme.onChange(syncThemeButton);
   syncThemeButton();
 
+  /* Screenshot → clipboard.
+     Desktop app: native window capture (electron-preload captureWindow).
+     Browser: one frame of this tab via screen sharing (the browser asks first).
+     html2canvas was removed: it cannot parse modern CSS colours, froze the page
+     and leaked a hidden copy of the page on every click. */
   function screenshot(btn) {
-    function capture() {
-      btn.classList.add('is-busy');
-      return window.html2canvas(document.body, {
-        backgroundColor: L.theme.token('--bg') || null,
-        scale: window.devicePixelRatio || 1,
-        useCORS: true,
-        logging: false
-      }).then(function (canvas) {
-        var dataUrl = canvas.toDataURL('image/png');
-        if (window.luminaShell && window.luminaShell.copyImage) {
-          return window.luminaShell.copyImage(dataUrl).then(function () { L.toast('Screenshot copied', 'ok'); });
-        }
-        return new Promise(function (resolve, reject) {
-          canvas.toBlob(function (blob) {
-            if (!blob || !navigator.clipboard || typeof ClipboardItem === 'undefined') return reject(new Error('Clipboard unavailable'));
-            navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(resolve, reject);
-          }, 'image/png');
-        }).then(function () { L.toast('Screenshot copied', 'ok'); });
-      }).catch(function (err) {
-        L.toast('Screenshot failed: ' + err.message, 'bad');
-      }).finally(function () { btn.classList.remove('is-busy'); });
+    if (btn.classList.contains('is-busy')) return;
+    btn.classList.add('is-busy');
+    var done = function () { btn.classList.remove('is-busy'); };
+    var fail = function (err) {
+      if (err && err.name === 'NotAllowedError') L.toast('Screenshot cancelled', 'info');
+      else L.toast('Screenshot failed: ' + (err && err.message || err), 'bad');
+    };
+    var shellApi = window.luminaShell;
+    if (shellApi && shellApi.captureWindow) {
+      shellApi.captureWindow().then(function (r) {
+        if (r && r.ok) L.toast('Screenshot copied (' + r.width + '×' + r.height + ')', 'ok');
+        else fail(new Error('empty capture'));
+      }, fail).then(done);
+      return;
     }
-    if (window.html2canvas) return capture();
-    var s = document.createElement('script');
-    s.src = 'js/html2canvas.min.js';
-    s.onload = capture;
-    s.onerror = function () { L.toast('Screenshot library failed to load', 'bad'); };
-    document.head.appendChild(s);
+    browserCapture().then(function () { L.toast('Screenshot copied', 'ok'); }, fail).then(done);
+  }
+  function browserCapture() {
+    var md = navigator.mediaDevices;
+    if (!md || !md.getDisplayMedia || !navigator.clipboard || typeof ClipboardItem === 'undefined') {
+      return Promise.reject(new Error('not supported in this browser — use the Lumina desktop app or Win+Shift+S'));
+    }
+    return md.getDisplayMedia({ video: { displaySurface: 'browser' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include' })
+      .then(function (stream) {
+        var video = document.createElement('video');
+        video.muted = true; video.srcObject = stream;
+        var stop = function () { stream.getTracks().forEach(function (t) { t.stop(); }); };
+        return video.play().then(function () {
+          return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
+        }).then(function () {
+          var canvas = document.createElement('canvas');
+          canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+          canvas.getContext('2d').drawImage(video, 0, 0);
+          stop();
+          return new Promise(function (resolve, reject) {
+            canvas.toBlob(function (blob) {
+              if (!blob) return reject(new Error('empty capture'));
+              navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(resolve, reject);
+            }, 'image/png');
+          });
+        }, function (err) { stop(); throw err; });
+      });
   }
 
   /* ---------- Main menu (☰) ---------- */
