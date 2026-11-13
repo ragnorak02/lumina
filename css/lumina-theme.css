@@ -97,13 +97,13 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #0b0d10;
-  --panel: #11151b;
-  --panel-2: #161b22;
-  --panel-3: #1c222b;
+  --bg: #161b26;
+  --panel: #1e2433;
+  --panel-2: #242b3b;
+  --panel-3: #2c3446;
   --text: #e7ecf2;
-  --muted: #a9b3bf;
-  --faint: #737d89;
+  --muted: #b1bbca;
+  --faint: #828c9c;
   --line: rgba(231, 236, 242, 0.10);
   --line-strong: rgba(231, 236, 242, 0.20);
   --chip: rgba(231, 236, 242, 0.06);
@@ -124,7 +124,7 @@
   --bad-soft: rgba(251, 113, 133, 0.14);
   --bad-text: #fda4af;
   --idle: #6b7480;
-  --table-head-bg: #17263d;
+  --table-head-bg: #243a63;
   --table-head-fg: #bae6fd;
 
   --claude-soft: rgba(217, 119, 87, 0.16);
@@ -547,4 +547,10 @@ body.is-docked .mode-content { padding: 10px; }
 
 /* Light theme: blue-lavender game area */
 :root { --area-tint: linear-gradient(180deg, #b8c6eb 0%, #c2bae6 100%); --row-alt: #b7c0db; --row-base: #c9d0e6; }
-:root[data-theme="dark"] { --area-tint: none; --row-alt: color-mix(in srgb, var(--panel-2) 70%, transparent); --row-base: transparent; }
+:root[data-theme="dark"] { --area-tint: linear-gradient(180deg, #1d2740 0%, #241f3d 100%); --row-alt: #232b3f; --row-base: #1c2336; }
+
+/* Header toolbar: coloured band (blue → violet) in both themes */
+:root { --shell-bg: linear-gradient(90deg, #9fb4ea 0%, #a9b0ec 50%, #b6a6e6 100%); --shell-line: rgba(40, 50, 120, 0.28); }
+:root[data-theme="dark"] { --shell-bg: linear-gradient(90deg, #1f3260 0%, #29295e 55%, #352558 100%); --shell-line: rgba(160, 180, 255, 0.22); }
+#app-shell { background: var(--shell-bg); border-color: var(--shell-line); }
+#app-shell .shell-sep { background: var(--shell-line); }
