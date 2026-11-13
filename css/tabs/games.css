@@ -44,6 +44,7 @@
 #mode-games .gm-main {
   flex: 1 1 auto; min-width: 0; overflow: auto;
   display: flex; flex-direction: column; gap: var(--gap); padding: 14px 16px 16px;
+  background: var(--area-tint);
 }
 #mode-games .gm-main > * { flex: none; }
 
@@ -251,8 +252,9 @@
 #mode-games .gm-sortarrow { margin-left: 4px; font-size: var(--fz-12); }
 #mode-games .gm-table td { padding: 6px 6px; font-size: var(--fz-13); height: 88px; }
 #mode-games .gm-table tbody tr { cursor: pointer; }
-#mode-games .gm-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--panel-2) 70%, transparent); }
-#mode-games .gm-table tbody tr:hover td { background: var(--panel-2); }
+#mode-games .gm-table tbody tr td { background: var(--row-base); }
+#mode-games .gm-table tbody tr:nth-child(even) td { background: var(--row-alt); }
+#mode-games .gm-table tbody tr:hover td { background: var(--panel-3); }
 #mode-games .gm-table tbody tr:focus-visible { outline: none; }
 #mode-games .gm-table tbody tr:focus-visible td, #mode-games .gm-table tbody tr.is-pad-focus td { background: var(--accent-soft); }
 #mode-games .gm-table tbody tr.is-pad-focus td:first-child, #mode-games .gm-table tbody tr:focus-visible td:first-child { box-shadow: inset 4px 0 0 var(--accent); }

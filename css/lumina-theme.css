@@ -15,17 +15,17 @@
 
 :root {
   /* Surfaces & text */
-  --bg: #dfe4ee;
-  --panel: #f3f5fa;
-  --panel-2: #e9edf5;
-  --panel-3: #dfe4ef;
+  --bg: #b3bcd6;
+  --panel: #cbd2e7;
+  --panel-2: #c0c8e0;
+  --panel-3: #b4bdd8;
   --text: #0c1116;
-  --muted: #565c63;
-  --faint: #8a9199;
-  --line: rgba(12, 17, 22, 0.10);
-  --line-strong: rgba(12, 17, 22, 0.18);
-  --chip: rgba(12, 17, 22, 0.05);
-  --track: rgba(12, 17, 22, 0.09);
+  --muted: #3f4659;
+  --faint: #5f6679;
+  --line: rgba(24, 34, 70, 0.14);
+  --line-strong: rgba(24, 34, 70, 0.24);
+  --chip: rgba(24, 34, 70, 0.07);
+  --track: rgba(24, 34, 70, 0.13);
   --overlay: rgba(12, 17, 22, 0.45);
 
   /* Accents & status */
@@ -44,8 +44,8 @@
   --bad-text: #be123c;
   --idle: #9aa3ad;
   --gold: #f5b301;
-  --table-head-bg: #d6e4ff;
-  --table-head-fg: #1e3a8a;
+  --table-head-bg: #a5b7e6;
+  --table-head-fg: #1b2a66;
 
   /* Claude */
   --claude: #d97757;
@@ -77,7 +77,7 @@
   --shadow: 0 1px 2px rgba(12, 17, 22, 0.06);
   --shadow-hover: 0 10px 30px rgba(12, 17, 22, 0.14);
   --shadow-pop: 0 12px 40px rgba(12, 17, 22, 0.18);
-  --seg-active-bg: #fbfcff;
+  --seg-active-bg: #dae0f2;
   --seg-active-shadow: 0 1px 2px rgba(12, 17, 22, 0.14);
   --focus: 0 0 0 3px rgba(37, 99, 235, 0.35);
 
@@ -544,3 +544,7 @@ body.is-docked .mode-content { padding: 10px; }
   #app-shell .shell-status #status-mobile { display: none; }
   #app-shell .shell-sep:first-of-type { display: none; }
 }
+
+/* Light theme: blue-lavender game area */
+:root { --area-tint: linear-gradient(180deg, #b8c6eb 0%, #c2bae6 100%); --row-alt: #b7c0db; --row-base: #c9d0e6; }
+:root[data-theme="dark"] { --area-tint: none; --row-alt: color-mix(in srgb, var(--panel-2) 70%, transparent); --row-base: transparent; }
