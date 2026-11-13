@@ -269,6 +269,11 @@ Lumina MUST NOT:
 - [x] Server hardening: localhost-only bind, safe launches (server/lib/launch.js), path containment
 - [ ] Claude Count: match sessions to processes by status-line session_id (monitor heuristic sometimes mislabels)
 
+## Fix list (reported 2026-11-13, not started)
+- [ ] Screenshot button (header, top right) never works. Cause: html2canvas 1.4.1 throws "unsupported color function" on modern CSS (color-mix). Each click also freezes the page ~0.7 s and leaves a hidden full-page copy (iframe) behind. Plan: capture natively in Electron (webContents.capturePage via IPC); browser fallback only.
+- [ ] Lumina locks up. Prime suspect: the screenshot leak above (memory grows with every click). Re-check after that fix. Second suspect: the server runs inside the Electron main process, so any slow synchronous server work (e.g. the 60 s sync GAME_FOLDERS rescan in server.js) freezes the window.
+- [ ] Theme orb: merge the day and night looks into one design (details to be agreed with Nick).
+
 ---
 
 # Non-Negotiable Rules
