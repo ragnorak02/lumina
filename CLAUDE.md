@@ -274,7 +274,7 @@ Lumina MUST NOT:
 - [x] Approve into versioned master library (shared_assets/3d/<category>/<id>/ + asset.meta.json + catalog)
 - [x] Assign models to games (package per game) + sync with in-sync / update-available / locally-modified status
 - [x] Pipeline › Models board (runs, 3D viewer, all actions)
-- [ ] Migrate existing concepts/models (scripts/migrate-pipeline-runs.js; dry run done)
+- [x] Migrate existing concepts/models (38 models, 61 runs, --include-comfy; docs/fix-reports/pipeline-migration-executed.json)
 - [ ] First real ComfyUI generate through the new flow
 
 ## Fix list (reported 2026-11-13; done — see docs/fix-report-2026-11-13.md)

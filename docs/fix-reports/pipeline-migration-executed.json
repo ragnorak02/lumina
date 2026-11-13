@@ -1,0 +1,6674 @@
+{
+  "tool": "scripts/migrate-pipeline-runs.js",
+  "generatedAt": "2026-11-13T18:13Z",
+  "mode": "execute",
+  "pipelineDir": "Z:/Development/lumina/pipeline",
+  "comfyOutput": "Z:/ComfyUI-Hunyuan/output",
+  "options": {
+    "includeComfy": true
+  },
+  "summary": {
+    "assets": 38,
+    "assetsWithRuns": 38,
+    "waiting": 0,
+    "fromLooseImages": 4,
+    "runs": 61,
+    "multiRunAssets": [
+      "alchemistFemale1",
+      "goblinMale2",
+      "koboldFemale2",
+      "koboldGuardMale1",
+      "koboldGuardMale2",
+      "mermanFemale1",
+      "mermanFemale2",
+      "mermanKnightFemale1",
+      "pandaMale1",
+      "pirateFemale1",
+      "pirateMale1",
+      "priestMale1",
+      "princess1",
+      "rangerFemale1",
+      "rangerFemale2",
+      "taighe1-front",
+      "teacherFemale2",
+      "wizardFemale1",
+      "wizardFemale2",
+      "wizardFemale3",
+      "wizardMale1",
+      "yuna"
+    ],
+    "starred": [
+      "princess1",
+      "teacherFemale2"
+    ],
+    "comfyGlbsInOutputRoot": 423,
+    "comfyMatched": 122,
+    "orphans": 301,
+    "orphansExcludingIntermediates": 145,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "executed": [
+    "alchemistFemale1",
+    "goblinchiefMale1",
+    "goblinMale2",
+    "koboldFemale1",
+    "koboldFemale2",
+    "koboldGuardMale1",
+    "koboldGuardMale2",
+    "koboldKing1",
+    "koboldKing2",
+    "koboldMale1",
+    "koboldMale2",
+    "koboldQueen1",
+    "koboldQueen2",
+    "koboldQueen3",
+    "koboldQueen5",
+    "koboldwarriorFemale1",
+    "koboldwarriorFemale2",
+    "mermanFemale1",
+    "mermanFemale2",
+    "mermanKnightFemale1",
+    "pandaMale1",
+    "pirateFemale1",
+    "pirateMale1",
+    "priestMale1",
+    "princess1",
+    "rangerFemale1",
+    "rangerFemale2",
+    "sailorFemale1",
+    "sailorMale1",
+    "sailorMale2",
+    "taekwondoFemale1",
+    "taighe1-front",
+    "teacherFemale2",
+    "wizardFemale1",
+    "wizardFemale2",
+    "wizardFemale3",
+    "wizardMale1",
+    "yuna"
+  ],
+  "assets": [
+    {
+      "id": "alchemistFemale1",
+      "kind": "folder",
+      "dir": "concepts/generated/alchemistFemale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/alchemistFemale1/alchemistFemale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Alchemist Female 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "alchemistFemale2 (conceptImage)",
+        "alchemistFemale3 (conceptImage)"
+      ],
+      "createdAt": "2026-03-25T21:58Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker alchemistFemale2: - -> converting (ComfyUI generation queued (20000 faces) from alchemistFemale1.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker alchemistFemale3: - -> converting (ComfyUI generation queued (20000 faces) from alchemistFemale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/alchemistFemale2.glb",
+          "previewFrom": null,
+          "sizeBytes": 1586624,
+          "faceCount": 20000,
+          "trackerId": "alchemistFemale2",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:25Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/alchemistFemale3.glb",
+          "previewFrom": null,
+          "sizeBytes": 1716568,
+          "faceCount": 20000,
+          "trackerId": "alchemistFemale3",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:24Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "alchemistFemale2_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 362140,
+          "mtime": "2026-03-26T03:24Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "alchemistFemale2.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1586624,
+          "mtime": "2026-03-26T03:25Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "alchemistFemale3_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 361184,
+          "mtime": "2026-03-29T21:23Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "alchemistFemale3.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1716568,
+          "mtime": "2026-03-29T21:24Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "goblinchiefMale1",
+      "kind": "folder",
+      "dir": "concepts/generated/goblinchiefMale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/goblinchiefMale1/goblinchiefMale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Goblinchief Male 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "goblinchiefMale1 (name)"
+      ],
+      "createdAt": "2026-03-25T03:35Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:38Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker goblinchiefMale1: - -> converting (ComfyUI generation queued (20000 faces) from goblinchiefMale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/goblinchiefMale1/goblinchiefMale1.glb",
+          "previewFrom": null,
+          "sizeBytes": 2518136,
+          "faceCount": 20000,
+          "trackerId": "goblinchiefMale1",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:38Z",
+          "finishedAt": "2026-03-25T03:40Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "goblinchiefMale1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 363448,
+          "mtime": "2026-03-25T03:39Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "goblinchiefMale1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 2518136,
+          "mtime": "2026-03-25T03:40Z",
+          "preview": null,
+          "sameAsFolderGlb": "goblinchiefMale1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "goblinMale2",
+      "kind": "folder",
+      "dir": "concepts/generated/goblinMale2",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/goblinMale2/goblinMale2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Goblin Male 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "goblinMale3 (conceptImage)"
+      ],
+      "createdAt": "2026-03-25T02:42Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:30Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker goblinMale3: - -> converting (ComfyUI generation queued (20000 faces) from goblinMale2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/goblinMale2/goblinMale2.glb",
+          "previewFrom": "concepts/generated/goblinMale2/goblinMale2.glb.png",
+          "sizeBytes": 1669400,
+          "faceCount": null,
+          "trackerId": null,
+          "starred": false,
+          "queuedAt": null,
+          "finishedAt": "2026-03-25T02:45Z",
+          "workflow": null
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/goblinMale3.glb",
+          "previewFrom": null,
+          "sizeBytes": 1636180,
+          "faceCount": 20000,
+          "trackerId": "goblinMale3",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:30Z",
+          "finishedAt": "2026-03-25T03:36Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "goblinMale2_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361508,
+          "mtime": "2026-03-25T02:44Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "goblinMale2.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1669400,
+          "mtime": "2026-03-25T02:45Z",
+          "preview": "goblinMale2.glb.png",
+          "sameAsFolderGlb": "goblinMale2.glb",
+          "imported": false
+        },
+        {
+          "file": "goblinMale3_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 362216,
+          "mtime": "2026-03-25T03:35Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "goblinMale3.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1636180,
+          "mtime": "2026-03-25T03:36Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "koboldFemale1",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldFemale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldFemale1/koboldFemale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold Female 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldFemale1 (name)"
+      ],
+      "createdAt": "2026-03-25T02:59Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:15Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldFemale1: - -> converting (ComfyUI generation queued (20000 faces) from koboldFemale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/koboldFemale1/koboldFemale1.glb",
+          "previewFrom": null,
+          "sizeBytes": 1602996,
+          "faceCount": 20000,
+          "trackerId": "koboldFemale1",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:15Z",
+          "finishedAt": "2026-03-25T03:24Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldFemale1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 362420,
+          "mtime": "2026-03-25T03:23Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldFemale1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1602996,
+          "mtime": "2026-03-25T03:24Z",
+          "preview": null,
+          "sameAsFolderGlb": "koboldFemale1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "koboldFemale2",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldFemale2",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldFemale2/koboldFemale2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold Female 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldFemale3 (conceptImage)",
+        "koboldFemale4 (conceptImage)",
+        "koboldFemale5 (conceptImage)"
+      ],
+      "createdAt": "2026-03-26T03:01Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldFemale3: - -> converting (ComfyUI generation queued (20000 faces) from koboldFemale2.png)"
+        },
+        {
+          "at": "2026-03-29T14:18Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker koboldFemale4: - -> converting (ComfyUI generation queued (20000 faces) from koboldFemale2.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-003",
+          "note": "tracker koboldFemale5: - -> converting (ComfyUI generation queued (20000 faces) from koboldFemale2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/koboldFemale3.glb",
+          "previewFrom": null,
+          "sizeBytes": 2944064,
+          "faceCount": 20000,
+          "trackerId": "koboldFemale3",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:03Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/koboldFemale4.glb",
+          "previewFrom": null,
+          "sizeBytes": 2763232,
+          "faceCount": 20000,
+          "trackerId": "koboldFemale4",
+          "starred": false,
+          "queuedAt": "2026-03-29T14:18Z",
+          "finishedAt": "2026-03-29T14:20Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-003",
+          "source": "comfyui-output",
+          "from": "comfyui:output/koboldFemale5.glb",
+          "previewFrom": null,
+          "sizeBytes": 2798520,
+          "faceCount": 20000,
+          "trackerId": "koboldFemale5",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:04Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldFemale3_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 358516,
+          "mtime": "2026-03-26T03:01Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldFemale3.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 2944064,
+          "mtime": "2026-03-26T03:03Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "koboldFemale4_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 360844,
+          "mtime": "2026-03-29T14:19Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldFemale4.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 2763232,
+          "mtime": "2026-03-29T14:20Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "koboldFemale5_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 357792,
+          "mtime": "2026-03-29T21:03Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldFemale5.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 2798520,
+          "mtime": "2026-03-29T21:04Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "koboldGuardMale1",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldGuardMale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldGuardMale1/koboldGuardMale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold Guard Male 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldguardMale4 (conceptImage)",
+        "koboldguardMale6 (conceptImage)"
+      ],
+      "createdAt": "2026-03-26T02:24Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldguardMale4: - -> converting (ComfyUI generation queued (20000 faces) from koboldGuardMale1.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker koboldguardMale6: - -> converting (ComfyUI generation queued (20000 faces) from koboldGuardMale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/koboldguardMale4.glb",
+          "previewFrom": null,
+          "sizeBytes": 3133324,
+          "faceCount": 20000,
+          "trackerId": "koboldguardMale4",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:06Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/koboldguardMale6.glb",
+          "previewFrom": null,
+          "sizeBytes": 3216988,
+          "faceCount": 20000,
+          "trackerId": "koboldguardMale6",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:14Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldguardMale4_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 357856,
+          "mtime": "2026-03-26T03:05Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldguardMale4.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 3133324,
+          "mtime": "2026-03-26T03:06Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "koboldguardMale6_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 359716,
+          "mtime": "2026-03-29T21:13Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldguardMale6.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 3216988,
+          "mtime": "2026-03-29T21:14Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "koboldGuardMale2",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldGuardMale2",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldGuardMale2/koboldGuardMale2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold Guard Male 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldguardMale3 (conceptImage)",
+        "koboldguardMale5 (conceptImage)"
+      ],
+      "createdAt": "2026-03-26T02:26Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldguardMale3: - -> converting (ComfyUI generation queued (20000 faces) from koboldGuardMale2.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker koboldguardMale5: - -> converting (ComfyUI generation queued (20000 faces) from koboldGuardMale2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/koboldguardMale3.glb",
+          "previewFrom": null,
+          "sizeBytes": 2717708,
+          "faceCount": 20000,
+          "trackerId": "koboldguardMale3",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:04Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/koboldguardMale5.glb",
+          "previewFrom": null,
+          "sizeBytes": 2729516,
+          "faceCount": 20000,
+          "trackerId": "koboldguardMale5",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:13Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldguardMale3_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 359980,
+          "mtime": "2026-03-26T03:03Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldguardMale3.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 2717708,
+          "mtime": "2026-03-26T03:04Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "koboldguardMale5_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 360076,
+          "mtime": "2026-03-29T21:11Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldguardMale5.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 2729516,
+          "mtime": "2026-03-29T21:13Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "koboldKing1",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldKing1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldKing1/koboldKing1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold King 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldKing1_1 (name)"
+      ],
+      "createdAt": "2026-03-25T22:03Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldKing1_1: - -> converting (ComfyUI generation queued (20000 faces) from koboldKing1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/koboldKing1/koboldKing1_1.glb",
+          "previewFrom": null,
+          "sizeBytes": 2980900,
+          "faceCount": 20000,
+          "trackerId": "koboldKing1_1",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:15Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldKing1_1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361348,
+          "mtime": "2026-03-26T03:11Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldKing1_1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 2980900,
+          "mtime": "2026-03-26T03:15Z",
+          "preview": null,
+          "sameAsFolderGlb": "koboldKing1_1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "koboldKing2",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldKing2",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldKing2/koboldKing2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold King 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldKing2_1 (name)"
+      ],
+      "createdAt": "2026-03-26T02:23Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldKing2_1: - -> converting (ComfyUI generation queued (20000 faces) from koboldKing2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/koboldKing2/koboldKing2_1.glb",
+          "previewFrom": null,
+          "sizeBytes": 2860276,
+          "faceCount": 20000,
+          "trackerId": "koboldKing2_1",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:08Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldKing2_1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361048,
+          "mtime": "2026-03-26T03:07Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldKing2_1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 2860276,
+          "mtime": "2026-03-26T03:08Z",
+          "preview": null,
+          "sameAsFolderGlb": "koboldKing2_1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "koboldMale1",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldMale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldMale1/koboldMale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold Male 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldMale1 (name)"
+      ],
+      "createdAt": "2026-03-25T02:57Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:15Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldMale1: - -> converting (ComfyUI generation queued (20000 faces) from koboldMale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/koboldMale1/koboldMale1.glb",
+          "previewFrom": null,
+          "sizeBytes": 1805728,
+          "faceCount": 20000,
+          "trackerId": "koboldMale1",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:15Z",
+          "finishedAt": "2026-03-25T03:18Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldMale1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 362320,
+          "mtime": "2026-03-25T03:17Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldMale1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1805728,
+          "mtime": "2026-03-25T03:18Z",
+          "preview": null,
+          "sameAsFolderGlb": "koboldMale1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "koboldMale2",
+      "kind": "loose",
+      "dir": "concepts/generated/koboldMale2",
+      "createDir": true,
+      "concept": {
+        "from": "concepts/generated/koboldMale2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold Male 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldMale3 (conceptImage)"
+      ],
+      "createdAt": "2026-03-29T14:17Z",
+      "history": [
+        {
+          "at": "2026-04-03T13:44Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldMale3: - -> converting (ComfyUI generation queued (20000 faces) from koboldMale2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/koboldMale3.glb",
+          "previewFrom": null,
+          "sizeBytes": 2865884,
+          "faceCount": 20000,
+          "trackerId": "koboldMale3",
+          "starred": false,
+          "queuedAt": "2026-04-03T13:44Z",
+          "finishedAt": "2026-04-03T13:46Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldMale3_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 359188,
+          "mtime": "2026-04-03T13:45Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldMale3.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 2865884,
+          "mtime": "2026-04-03T13:46Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "koboldQueen1",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldQueen1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldQueen1/koboldQueen1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold Queen 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldQueen1_1 (name)"
+      ],
+      "createdAt": "2026-03-25T19:37Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldQueen1_1: - -> converting (ComfyUI generation queued (20000 faces) from koboldQueen1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/koboldQueen1/koboldQueen1_1.glb",
+          "previewFrom": null,
+          "sizeBytes": 2166328,
+          "faceCount": 20000,
+          "trackerId": "koboldQueen1_1",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:30Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldQueen1_1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 362360,
+          "mtime": "2026-03-26T03:29Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldQueen1_1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 2166328,
+          "mtime": "2026-03-26T03:30Z",
+          "preview": null,
+          "sameAsFolderGlb": "koboldQueen1_1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "koboldQueen2",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldQueen2",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldQueen2/koboldQueen2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold Queen 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldQueen2_1 (name)"
+      ],
+      "createdAt": "2026-03-25T21:57Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldQueen2_1: - -> converting (ComfyUI generation queued (20000 faces) from koboldQueen2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/koboldQueen2/koboldQueen2_1.glb",
+          "previewFrom": null,
+          "sizeBytes": 2618012,
+          "faceCount": 20000,
+          "trackerId": "koboldQueen2_1",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:28Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldQueen2_1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361120,
+          "mtime": "2026-03-26T03:27Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldQueen2_1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 2618012,
+          "mtime": "2026-03-26T03:28Z",
+          "preview": null,
+          "sameAsFolderGlb": "koboldQueen2_1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "koboldQueen3",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldQueen3",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldQueen3/koboldQueen3.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold Queen 3",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldQueen3_1 (name)"
+      ],
+      "createdAt": "2026-03-25T21:57Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldQueen3_1: - -> converting (ComfyUI generation queued (20000 faces) from koboldQueen3.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/koboldQueen3/koboldQueen3_1.glb",
+          "previewFrom": null,
+          "sizeBytes": 2417988,
+          "faceCount": 20000,
+          "trackerId": "koboldQueen3_1",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:27Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldQueen3_1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361612,
+          "mtime": "2026-03-26T03:26Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldQueen3_1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 2417988,
+          "mtime": "2026-03-26T03:27Z",
+          "preview": null,
+          "sameAsFolderGlb": "koboldQueen3_1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "koboldQueen5",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldQueen5",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldQueen5/koboldQueen5.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Kobold Queen 5",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldQueen5_1 (name)"
+      ],
+      "createdAt": "2026-03-25T22:03Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldQueen5_1: - -> converting (ComfyUI generation queued (20000 faces) from koboldQueen5.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/koboldQueen5/koboldQueen5_1.glb",
+          "previewFrom": null,
+          "sizeBytes": 2654548,
+          "faceCount": 20000,
+          "trackerId": "koboldQueen5_1",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:17Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldQueen5_1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361768,
+          "mtime": "2026-03-26T03:16Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldQueen5_1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 2654548,
+          "mtime": "2026-03-26T03:17Z",
+          "preview": null,
+          "sameAsFolderGlb": "koboldQueen5_1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "koboldwarriorFemale1",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldwarriorFemale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldwarriorFemale1/koboldwarriorFemale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Koboldwarrior Female 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldwarriorFemale1 (name)"
+      ],
+      "createdAt": "2026-03-25T03:01Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:15Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldwarriorFemale1: - -> converting (ComfyUI generation queued (20000 faces) from koboldwarriorFemale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/koboldwarriorFemale1/koboldwarriorFemale1.glb",
+          "previewFrom": null,
+          "sizeBytes": 2352676,
+          "faceCount": 20000,
+          "trackerId": "koboldwarriorFemale1",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:15Z",
+          "finishedAt": "2026-03-25T03:21Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldwarriorFemale1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 360264,
+          "mtime": "2026-03-25T03:19Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldwarriorFemale1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 2352676,
+          "mtime": "2026-03-25T03:21Z",
+          "preview": null,
+          "sameAsFolderGlb": "koboldwarriorFemale1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "koboldwarriorFemale2",
+      "kind": "folder",
+      "dir": "concepts/generated/koboldwarriorFemale2",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/koboldwarriorFemale2/koboldwarriorFemale2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Koboldwarrior Female 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "koboldwarriorFemale2 (name)"
+      ],
+      "createdAt": "2026-03-25T03:26Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:30Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker koboldwarriorFemale2: - -> converting (ComfyUI generation queued (20000 faces) from koboldwarriorFemale2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/koboldwarriorFemale2/koboldwarriorFemale2.glb",
+          "previewFrom": null,
+          "sizeBytes": 2456996,
+          "faceCount": 20000,
+          "trackerId": "koboldwarriorFemale2",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:30Z",
+          "finishedAt": "2026-03-25T03:31Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "koboldwarriorFemale2_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 362020,
+          "mtime": "2026-03-25T03:30Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "koboldwarriorFemale2.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 2456996,
+          "mtime": "2026-03-25T03:31Z",
+          "preview": null,
+          "sameAsFolderGlb": "koboldwarriorFemale2.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "mermanFemale1",
+      "kind": "folder",
+      "dir": "concepts/generated/mermanFemale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/mermanFemale1/mermanFemale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Merman Female 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "mermanFemale4 (conceptImage)",
+        "mermanFemale6 (conceptImage)"
+      ],
+      "createdAt": "2026-03-26T21:57Z",
+      "history": [
+        {
+          "at": "2026-03-29T14:18Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker mermanFemale4: - -> converting (ComfyUI generation queued (20000 faces) from mermanFemale1.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker mermanFemale6: - -> converting (ComfyUI generation queued (20000 faces) from mermanFemale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/mermanFemale4.glb",
+          "previewFrom": null,
+          "sizeBytes": 1820920,
+          "faceCount": 20000,
+          "trackerId": "mermanFemale4",
+          "starred": false,
+          "queuedAt": "2026-03-29T14:18Z",
+          "finishedAt": "2026-03-29T14:26Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/mermanFemale6.glb",
+          "previewFrom": null,
+          "sizeBytes": 1871096,
+          "faceCount": 20000,
+          "trackerId": "mermanFemale6",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:11Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "mermanFemale4_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 361396,
+          "mtime": "2026-03-29T14:25Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "mermanFemale4.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1820920,
+          "mtime": "2026-03-29T14:26Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "mermanFemale6_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 361496,
+          "mtime": "2026-03-29T21:10Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "mermanFemale6.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1871096,
+          "mtime": "2026-03-29T21:11Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "mermanFemale2",
+      "kind": "folder",
+      "dir": "concepts/generated/mermanFemale2",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/mermanFemale2/mermanFemale2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Merman Female 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "mermanFemale3 (conceptImage)",
+        "mermanFemale5 (conceptImage)"
+      ],
+      "createdAt": "2026-03-29T14:03Z",
+      "history": [
+        {
+          "at": "2026-03-29T14:18Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker mermanFemale3: - -> converting (ComfyUI generation queued (20000 faces) from mermanFemale2.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker mermanFemale5: - -> converting (ComfyUI generation queued (20000 faces) from mermanFemale2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/mermanFemale3.glb",
+          "previewFrom": null,
+          "sizeBytes": 1676604,
+          "faceCount": 20000,
+          "trackerId": "mermanFemale3",
+          "starred": false,
+          "queuedAt": "2026-03-29T14:18Z",
+          "finishedAt": "2026-03-29T14:23Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/mermanFemale5.glb",
+          "previewFrom": null,
+          "sizeBytes": 1746500,
+          "faceCount": 20000,
+          "trackerId": "mermanFemale5",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:08Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "mermanFemale3_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 361300,
+          "mtime": "2026-03-29T14:22Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "mermanFemale3.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1676604,
+          "mtime": "2026-03-29T14:23Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "mermanFemale5_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 362488,
+          "mtime": "2026-03-29T21:06Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "mermanFemale5.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1746500,
+          "mtime": "2026-03-29T21:08Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "mermanKnightFemale1",
+      "kind": "folder",
+      "dir": "concepts/generated/mermanKnightFemale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/mermanKnightFemale1/mermanKnightFemale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Merman Knight Female 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "mermanknightFemale2 (conceptImage)",
+        "mermanknightFemale3 (conceptImage)"
+      ],
+      "createdAt": "2026-03-29T14:04Z",
+      "history": [
+        {
+          "at": "2026-03-29T14:18Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker mermanknightFemale2: - -> converting (ComfyUI generation queued (20000 faces) from mermanKnightFemale1.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker mermanknightFemale3: - -> converting (ComfyUI generation queued (20000 faces) from mermanKnightFemale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/mermanknightFemale2.glb",
+          "previewFrom": null,
+          "sizeBytes": 2356816,
+          "faceCount": 20000,
+          "trackerId": "mermanknightFemale2",
+          "starred": false,
+          "queuedAt": "2026-03-29T14:18Z",
+          "finishedAt": "2026-03-29T14:21Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/mermanknightFemale3.glb",
+          "previewFrom": null,
+          "sizeBytes": 2411036,
+          "faceCount": 20000,
+          "trackerId": "mermanknightFemale3",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:06Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "mermanknightFemale2_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 360820,
+          "mtime": "2026-03-29T14:20Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "mermanknightFemale2.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 2356816,
+          "mtime": "2026-03-29T14:21Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "mermanknightFemale3_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 361064,
+          "mtime": "2026-03-29T21:05Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "mermanknightFemale3.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 2411036,
+          "mtime": "2026-03-29T21:06Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "pandaMale1",
+      "kind": "folder",
+      "dir": "concepts/generated/pandaMale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/pandaMale1/pandaMale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Panda Male 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "pandaMale5 (conceptImage)",
+        "pandaMale6 (conceptImage)"
+      ],
+      "createdAt": "2026-03-29T14:02Z",
+      "history": [
+        {
+          "at": "2026-03-29T14:18Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker pandaMale5: - -> converting (ComfyUI generation queued (20000 faces) from pandaMale1.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker pandaMale6: - -> converting (ComfyUI generation queued (20000 faces) from pandaMale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/pandaMale5.glb",
+          "previewFrom": null,
+          "sizeBytes": 1576428,
+          "faceCount": 20000,
+          "trackerId": "pandaMale5",
+          "starred": false,
+          "queuedAt": "2026-03-29T14:18Z",
+          "finishedAt": "2026-03-29T14:24Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/pandaMale6.glb",
+          "previewFrom": null,
+          "sizeBytes": 1562840,
+          "faceCount": 20000,
+          "trackerId": "pandaMale6",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:09Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "pandaMale5_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 359284,
+          "mtime": "2026-03-29T14:23Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "pandaMale5.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1576428,
+          "mtime": "2026-03-29T14:24Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "pandaMale6_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 357856,
+          "mtime": "2026-03-29T21:08Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "pandaMale6.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1562840,
+          "mtime": "2026-03-29T21:09Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "pirateFemale1",
+      "kind": "folder",
+      "dir": "concepts/generated/pirateFemale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/pirateFemale1/pirateFemale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Pirate Female 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "pirateFemale5 (conceptImage)"
+      ],
+      "createdAt": "2026-03-24T17:53Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:30Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker pirateFemale5: - -> converting (ComfyUI generation queued (20000 faces) from pirateFemale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/pirateFemale1/pirateFemale1.glb",
+          "previewFrom": "concepts/generated/pirateFemale1/pirateFemale1.glb.png",
+          "sizeBytes": 1587728,
+          "faceCount": null,
+          "trackerId": null,
+          "starred": false,
+          "queuedAt": null,
+          "finishedAt": "2026-03-24T18:23Z",
+          "workflow": null
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/pirateFemale5.glb",
+          "previewFrom": null,
+          "sizeBytes": 1578060,
+          "faceCount": 20000,
+          "trackerId": "pirateFemale5",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:30Z",
+          "finishedAt": "2026-03-25T03:38Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "pirateFemale1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361292,
+          "mtime": "2026-03-24T18:22Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "pirateFemale1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1587728,
+          "mtime": "2026-03-24T18:23Z",
+          "preview": "pirateFemale1.glb.png",
+          "sameAsFolderGlb": "pirateFemale1.glb",
+          "imported": false
+        },
+        {
+          "file": "pirateFemale5_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 361304,
+          "mtime": "2026-03-25T03:37Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "pirateFemale5.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1578060,
+          "mtime": "2026-03-25T03:38Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "pirateMale1",
+      "kind": "folder",
+      "dir": "concepts/generated/pirateMale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/pirateMale1/pirateMale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Pirate Male 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "raw",
+      "targetGame": "projectRagnorak",
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "pirateMale10 (conceptImage)"
+      ],
+      "createdAt": "2026-03-24T10:00Z",
+      "history": [
+        {
+          "at": "2026-03-24T10:00Z",
+          "event": "migrate",
+          "run": "run-002",
+          "note": "tracker pirateMale10: - -> concept (ChatGPT concept art)"
+        },
+        {
+          "at": "2026-03-24T12:00Z",
+          "event": "migrate",
+          "run": "run-002",
+          "note": "tracker pirateMale10: concept -> curated (Approved in concept reviewer)"
+        },
+        {
+          "at": "2026-03-24T17:32Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker pirateMale10: curated -> converting (ComfyUI generation queued (20000 faces) from pirateMale1.png)"
+        },
+        {
+          "at": "2026-03-24T17:32Z",
+          "event": "done",
+          "run": "run-002",
+          "note": "tracker pirateMale10: converting -> raw (3D model generated)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/pirateMale1/pirateMale1.glb",
+          "previewFrom": "concepts/generated/pirateMale1/pirateMale1.glb.png",
+          "sizeBytes": 1571476,
+          "faceCount": null,
+          "trackerId": null,
+          "starred": false,
+          "queuedAt": null,
+          "finishedAt": "2026-03-24T17:49Z",
+          "workflow": null
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/pirateMale10.glb",
+          "previewFrom": null,
+          "sizeBytes": 1530156,
+          "faceCount": 20000,
+          "trackerId": "pirateMale10",
+          "starred": false,
+          "queuedAt": "2026-03-24T17:32Z",
+          "finishedAt": "2026-03-24T17:32Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "pirateMale1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 362096,
+          "mtime": "2026-03-24T17:48Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "pirateMale1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1571476,
+          "mtime": "2026-03-24T17:49Z",
+          "preview": "pirateMale1.glb.png",
+          "sameAsFolderGlb": "pirateMale1.glb",
+          "imported": false
+        },
+        {
+          "file": "pirateMale10_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 360988,
+          "mtime": "2026-03-24T21:31Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "pirateMale10.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1530156,
+          "mtime": "2026-03-24T21:32Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "priestMale1",
+      "kind": "folder",
+      "dir": "concepts/generated/priestMale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/priestMale1/priestMale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Priest Male 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "priestMale2 (conceptImage)",
+        "priestMale3 (conceptImage)"
+      ],
+      "createdAt": "2026-03-25T21:58Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker priestMale2: - -> converting (ComfyUI generation queued (20000 faces) from priestMale1.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker priestMale3: - -> converting (ComfyUI generation queued (20000 faces) from priestMale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/priestMale2.glb",
+          "previewFrom": null,
+          "sizeBytes": 1445188,
+          "faceCount": 20000,
+          "trackerId": "priestMale2",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:23Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/priestMale3.glb",
+          "previewFrom": null,
+          "sizeBytes": 1483624,
+          "faceCount": 20000,
+          "trackerId": "priestMale3",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:23Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "priestMale2_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 360292,
+          "mtime": "2026-03-26T03:22Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "priestMale2.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1445188,
+          "mtime": "2026-03-26T03:23Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "priestMale3_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 362608,
+          "mtime": "2026-03-29T21:21Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "priestMale3.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1483624,
+          "mtime": "2026-03-29T21:23Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "princess1",
+      "kind": "loose",
+      "dir": "concepts/generated/princess1",
+      "createDir": true,
+      "concept": {
+        "from": "concepts/generated/princess1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Princess 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": true,
+      "starredFrom": [
+        "comfyui:output/princess1.glb"
+      ],
+      "polish": false,
+      "trackerIds": [
+        "princess1_1 (name)"
+      ],
+      "createdAt": "2026-03-22T22:57Z",
+      "history": [
+        {
+          "at": "2026-04-03T13:52Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker princess1_1: - -> converting (ComfyUI generation queued (20000 faces) from princess1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/princess1.glb",
+          "previewFrom": "comfyui:output/princess1.glb.png",
+          "sizeBytes": 1378192,
+          "faceCount": null,
+          "trackerId": null,
+          "starred": true,
+          "queuedAt": null,
+          "finishedAt": "2026-03-22T23:00Z",
+          "workflow": null
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/princess1_1.glb",
+          "previewFrom": null,
+          "sizeBytes": 1437932,
+          "faceCount": 20000,
+          "trackerId": "princess1_1",
+          "starred": false,
+          "queuedAt": "2026-04-03T13:52Z",
+          "finishedAt": "2026-04-03T13:53Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "princess1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361792,
+          "mtime": "2026-03-22T22:58Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "princess1_1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 360472,
+          "mtime": "2026-04-03T13:52Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "princess1_1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1437932,
+          "mtime": "2026-04-03T13:53Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "princess1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1378192,
+          "mtime": "2026-03-22T23:00Z",
+          "preview": "princess1.glb.png",
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "rangerFemale1",
+      "kind": "folder",
+      "dir": "concepts/generated/rangerFemale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/rangerFemale1/rangerFemale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Ranger Female 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "rangerFemale1 (name)",
+        "rangerFemale3 (conceptImage)"
+      ],
+      "createdAt": "2026-03-25T03:38Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:38Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker rangerFemale1: - -> converting (ComfyUI generation queued (20000 faces) from rangerFemale1.png)"
+        },
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker rangerFemale3: - -> converting (ComfyUI generation queued (20000 faces) from rangerFemale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/rangerFemale1/rangerFemale1.glb",
+          "previewFrom": null,
+          "sizeBytes": 1484552,
+          "faceCount": 20000,
+          "trackerId": "rangerFemale1",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:38Z",
+          "finishedAt": "2026-03-25T03:42Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/rangerFemale3.glb",
+          "previewFrom": null,
+          "sizeBytes": 1489944,
+          "faceCount": 20000,
+          "trackerId": "rangerFemale3",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:31Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "rangerFemale1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361640,
+          "mtime": "2026-03-25T03:41Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "rangerFemale1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1484552,
+          "mtime": "2026-03-25T03:42Z",
+          "preview": null,
+          "sameAsFolderGlb": "rangerFemale1.glb",
+          "imported": false
+        },
+        {
+          "file": "rangerFemale3_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 361916,
+          "mtime": "2026-03-26T03:30Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "rangerFemale3.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1489944,
+          "mtime": "2026-03-26T03:31Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "rangerFemale2",
+      "kind": "folder",
+      "dir": "concepts/generated/rangerFemale2",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/rangerFemale2/rangerFemale2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Ranger Female 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "rangerFemale4 (conceptImage)",
+        "rangerFemale5 (conceptImage)"
+      ],
+      "createdAt": "2026-03-25T03:47Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker rangerFemale4: - -> converting (ComfyUI generation queued (20000 faces) from rangerFemale2.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker rangerFemale5: - -> converting (ComfyUI generation queued (20000 faces) from rangerFemale2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/rangerFemale4.glb",
+          "previewFrom": null,
+          "sizeBytes": 1498216,
+          "faceCount": 20000,
+          "trackerId": "rangerFemale4",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:33Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/rangerFemale5.glb",
+          "previewFrom": null,
+          "sizeBytes": 1507876,
+          "faceCount": 20000,
+          "trackerId": "rangerFemale5",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:26Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "rangerFemale4_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 361088,
+          "mtime": "2026-03-26T03:32Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "rangerFemale4.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1498216,
+          "mtime": "2026-03-26T03:33Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "rangerFemale5_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 361648,
+          "mtime": "2026-03-29T21:25Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "rangerFemale5.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1507876,
+          "mtime": "2026-03-29T21:26Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "sailorFemale1",
+      "kind": "folder",
+      "dir": "concepts/generated/sailorFemale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/sailorFemale1/sailorFemale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Sailor Female 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "sailorFemale1 (name)"
+      ],
+      "createdAt": "2026-03-25T03:04Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:30Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker sailorFemale1: - -> converting (ComfyUI generation queued (20000 faces) from sailorFemale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/sailorFemale1/sailorFemale1.glb",
+          "previewFrom": null,
+          "sizeBytes": 1632872,
+          "faceCount": 20000,
+          "trackerId": "sailorFemale1",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:30Z",
+          "finishedAt": "2026-03-25T03:35Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "sailorFemale1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 360860,
+          "mtime": "2026-03-25T03:33Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "sailorFemale1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1632872,
+          "mtime": "2026-03-25T03:35Z",
+          "preview": null,
+          "sameAsFolderGlb": "sailorFemale1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "sailorMale1",
+      "kind": "folder",
+      "dir": "concepts/generated/sailorMale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/sailorMale1/sailorMale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Sailor Male 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "sailorMale1 (name)"
+      ],
+      "createdAt": "2026-03-25T03:00Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:15Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker sailorMale1: - -> converting (ComfyUI generation queued (20000 faces) from sailorMale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/sailorMale1/sailorMale1.glb",
+          "previewFrom": null,
+          "sizeBytes": 1568864,
+          "faceCount": 20000,
+          "trackerId": "sailorMale1",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:15Z",
+          "finishedAt": "2026-03-25T03:17Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "sailorMale1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361604,
+          "mtime": "2026-03-25T03:16Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "sailorMale1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1568864,
+          "mtime": "2026-03-25T03:17Z",
+          "preview": null,
+          "sameAsFolderGlb": "sailorMale1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "sailorMale2",
+      "kind": "folder",
+      "dir": "concepts/generated/sailorMale2",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/sailorMale2/sailorMale2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Sailor Male 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "sailorMale2 (name)"
+      ],
+      "createdAt": "2026-03-25T03:02Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:15Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker sailorMale2: - -> converting (ComfyUI generation queued (20000 faces) from sailorMale2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/sailorMale2/sailorMale2.glb",
+          "previewFrom": null,
+          "sizeBytes": 1550096,
+          "faceCount": 20000,
+          "trackerId": "sailorMale2",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:15Z",
+          "finishedAt": "2026-03-25T03:22Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "sailorMale2_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 361988,
+          "mtime": "2026-03-25T03:21Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "sailorMale2.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1550096,
+          "mtime": "2026-03-25T03:22Z",
+          "preview": null,
+          "sameAsFolderGlb": "sailorMale2.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "taekwondoFemale1",
+      "kind": "folder",
+      "dir": "concepts/generated/taekwondoFemale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/taekwondoFemale1/taekwondoFemale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Taekwondo Female 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "taekwondoFemale1 (name)"
+      ],
+      "createdAt": "2026-03-25T03:12Z",
+      "history": [
+        {
+          "at": "2026-03-25T03:30Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker taekwondoFemale1: - -> converting (ComfyUI generation queued (20000 faces) from taekwondoFemale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "concept-folder",
+          "from": "concepts/generated/taekwondoFemale1/taekwondoFemale1.glb",
+          "previewFrom": null,
+          "sizeBytes": 1505656,
+          "faceCount": 20000,
+          "trackerId": "taekwondoFemale1",
+          "starred": false,
+          "queuedAt": "2026-03-25T03:30Z",
+          "finishedAt": "2026-03-25T03:33Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "taekwondoFemale1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 360980,
+          "mtime": "2026-03-25T03:32Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "taekwondoFemale1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1505656,
+          "mtime": "2026-03-25T03:33Z",
+          "preview": null,
+          "sameAsFolderGlb": "taekwondoFemale1.glb",
+          "imported": false
+        }
+      ]
+    },
+    {
+      "id": "taighe1-front",
+      "kind": "folder",
+      "dir": "concepts/generated/taighe1-front",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/taighe1-front/taighe1-front.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Taighe 1 Front",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "taighe1-front_1 (name)",
+        "taighe1-front2 (conceptImage)"
+      ],
+      "createdAt": "2026-03-22T02:55Z",
+      "history": [
+        {
+          "at": "2026-03-25T02:32Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker taighe1-front2: - -> converting (ComfyUI generation queued (125000 faces) from taighe1-front.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker taighe1-front_1: - -> converting (ComfyUI generation queued (20000 faces) from taighe1-front.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/taighe1-front2.glb",
+          "previewFrom": null,
+          "sizeBytes": 4569300,
+          "faceCount": 125000,
+          "trackerId": "taighe1-front2",
+          "starred": false,
+          "queuedAt": "2026-03-25T02:32Z",
+          "finishedAt": "2026-03-25T02:35Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/taighe1-front_1.glb",
+          "previewFrom": null,
+          "sizeBytes": 1694456,
+          "faceCount": 20000,
+          "trackerId": "taighe1-front_1",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:28Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "taighe1-front_1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 359896,
+          "mtime": "2026-03-29T21:27Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "taighe1-front_1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1694456,
+          "mtime": "2026-03-29T21:28Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "taighe1-front2_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 2249688,
+          "mtime": "2026-03-25T02:33Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "taighe1-front2.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 4569300,
+          "mtime": "2026-03-25T02:35Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "teacherFemale2",
+      "kind": "loose",
+      "dir": "concepts/generated/teacherFemale2",
+      "createDir": true,
+      "concept": {
+        "from": "concepts/generated/teacherFemale2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Teacher Female 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": true,
+      "starredFrom": [
+        "comfyui:output/teacherFemale4.glb"
+      ],
+      "polish": false,
+      "trackerIds": [
+        "teacherFemale4 (conceptImage)"
+      ],
+      "createdAt": "2026-03-22T21:25Z",
+      "history": [
+        {
+          "at": "2026-04-03T13:52Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker teacherFemale4: - -> converting (ComfyUI generation queued (20000 faces) from teacherFemale2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/teacherFemale2.glb",
+          "previewFrom": "comfyui:output/teacherFemale2.glb.png",
+          "sizeBytes": 1592276,
+          "faceCount": null,
+          "trackerId": null,
+          "starred": false,
+          "queuedAt": null,
+          "finishedAt": "2026-03-22T21:27Z",
+          "workflow": null
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/teacherFemale4.glb",
+          "previewFrom": null,
+          "sizeBytes": 1549900,
+          "faceCount": 20000,
+          "trackerId": "teacherFemale4",
+          "starred": true,
+          "queuedAt": "2026-04-03T13:52Z",
+          "finishedAt": "2026-04-03T13:55Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "teacherFemale2_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 362548,
+          "mtime": "2026-03-22T21:26Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "teacherFemale2.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 1592276,
+          "mtime": "2026-03-22T21:27Z",
+          "preview": "teacherFemale2.glb.png",
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "teacherFemale4_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 360964,
+          "mtime": "2026-04-03T13:54Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "teacherFemale4.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1549900,
+          "mtime": "2026-04-03T13:55Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "wizardFemale1",
+      "kind": "folder",
+      "dir": "concepts/generated/wizardFemale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/wizardFemale1/wizardFemale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Wizard Female 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "wizardFemale6 (conceptImage)",
+        "wizardFemale9 (conceptImage)"
+      ],
+      "createdAt": "2026-03-25T21:58Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker wizardFemale6: - -> converting (ComfyUI generation queued (20000 faces) from wizardFemale1.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker wizardFemale9: - -> converting (ComfyUI generation queued (20000 faces) from wizardFemale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/wizardFemale6.glb",
+          "previewFrom": null,
+          "sizeBytes": 1970268,
+          "faceCount": 20000,
+          "trackerId": "wizardFemale6",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:22Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/wizardFemale9.glb",
+          "previewFrom": null,
+          "sizeBytes": 1691148,
+          "faceCount": 20000,
+          "trackerId": "wizardFemale9",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:21Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "wizardFemale6_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 361508,
+          "mtime": "2026-03-26T03:21Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "wizardFemale6.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1970268,
+          "mtime": "2026-03-26T03:22Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "wizardFemale9_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 360352,
+          "mtime": "2026-03-29T21:20Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "wizardFemale9.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1691148,
+          "mtime": "2026-03-29T21:21Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "wizardFemale2",
+      "kind": "folder",
+      "dir": "concepts/generated/wizardFemale2",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/wizardFemale2/wizardFemale2.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Wizard Female 2",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "wizardFemale5 (conceptImage)",
+        "wizardFemale8 (conceptImage)"
+      ],
+      "createdAt": "2026-03-25T22:00Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker wizardFemale5: - -> converting (ComfyUI generation queued (20000 faces) from wizardFemale2.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker wizardFemale8: - -> converting (ComfyUI generation queued (20000 faces) from wizardFemale2.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/wizardFemale5.glb",
+          "previewFrom": null,
+          "sizeBytes": 1489416,
+          "faceCount": 20000,
+          "trackerId": "wizardFemale5",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:20Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/wizardFemale8.glb",
+          "previewFrom": null,
+          "sizeBytes": 1458312,
+          "faceCount": 20000,
+          "trackerId": "wizardFemale8",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:19Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "wizardFemale5_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 360604,
+          "mtime": "2026-03-26T03:19Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "wizardFemale5.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1489416,
+          "mtime": "2026-03-26T03:20Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "wizardFemale8_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 359704,
+          "mtime": "2026-03-29T21:18Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "wizardFemale8.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1458312,
+          "mtime": "2026-03-29T21:19Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "wizardFemale3",
+      "kind": "folder",
+      "dir": "concepts/generated/wizardFemale3",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/wizardFemale3/wizardFemale3.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Wizard Female 3",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "wizardFemale4 (conceptImage)",
+        "wizardFemale7 (conceptImage)"
+      ],
+      "createdAt": "2026-03-25T22:02Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker wizardFemale4: - -> converting (ComfyUI generation queued (20000 faces) from wizardFemale3.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker wizardFemale7: - -> converting (ComfyUI generation queued (20000 faces) from wizardFemale3.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/wizardFemale4.glb",
+          "previewFrom": null,
+          "sizeBytes": 1951116,
+          "faceCount": 20000,
+          "trackerId": "wizardFemale4",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:19Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/wizardFemale7.glb",
+          "previewFrom": null,
+          "sizeBytes": 1852408,
+          "faceCount": 20000,
+          "trackerId": "wizardFemale7",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:18Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "wizardFemale4_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 356812,
+          "mtime": "2026-03-26T03:17Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "wizardFemale4.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1951116,
+          "mtime": "2026-03-26T03:19Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "wizardFemale7_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 360424,
+          "mtime": "2026-03-29T21:17Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "wizardFemale7.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1852408,
+          "mtime": "2026-03-29T21:18Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "wizardMale1",
+      "kind": "folder",
+      "dir": "concepts/generated/wizardMale1",
+      "createDir": false,
+      "concept": {
+        "from": "concepts/generated/wizardMale1/wizardMale1.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Wizard Male 1",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 20000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "wizardMale2 (conceptImage)",
+        "wizardMale3 (conceptImage)"
+      ],
+      "createdAt": "2026-03-25T22:29Z",
+      "history": [
+        {
+          "at": "2026-03-26T03:01Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker wizardMale2: - -> converting (ComfyUI generation queued (20000 faces) from wizardMale1.png)"
+        },
+        {
+          "at": "2026-03-29T21:03Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker wizardMale3: - -> converting (ComfyUI generation queued (20000 faces) from wizardMale1.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/wizardMale2.glb",
+          "previewFrom": null,
+          "sizeBytes": 1999784,
+          "faceCount": 20000,
+          "trackerId": "wizardMale2",
+          "starred": false,
+          "queuedAt": "2026-03-26T03:01Z",
+          "finishedAt": "2026-03-26T03:10Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/wizardMale3.glb",
+          "previewFrom": null,
+          "sizeBytes": 1840292,
+          "faceCount": 20000,
+          "trackerId": "wizardMale3",
+          "starred": false,
+          "queuedAt": "2026-03-29T21:03Z",
+          "finishedAt": "2026-03-29T21:16Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "wizardMale2_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 366076,
+          "mtime": "2026-03-26T03:08Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "wizardMale2.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1999784,
+          "mtime": "2026-03-26T03:10Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "wizardMale3_00001_.glb",
+          "via": "tracker",
+          "intermediate": true,
+          "sizeBytes": 366016,
+          "mtime": "2026-03-29T21:15Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "wizardMale3.glb",
+          "via": "tracker",
+          "intermediate": false,
+          "sizeBytes": 1840292,
+          "mtime": "2026-03-29T21:16Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    },
+    {
+      "id": "yuna",
+      "kind": "loose",
+      "dir": "concepts/generated/yuna",
+      "createDir": true,
+      "concept": {
+        "from": "concepts/generated/yuna.png",
+        "to": "concept.png",
+        "copy": true
+      },
+      "name": "Yuna",
+      "status": "review",
+      "waiting": false,
+      "faceCount": 200000,
+      "category": "characters",
+      "stage": "converting",
+      "targetGame": null,
+      "starred": false,
+      "starredFrom": [],
+      "polish": false,
+      "trackerIds": [
+        "yuna_1 (name)",
+        "yuna_2 (name)"
+      ],
+      "createdAt": "2026-03-14T15:32Z",
+      "history": [
+        {
+          "at": "2026-04-03T13:45Z",
+          "event": "generate",
+          "run": "run-001",
+          "note": "tracker yuna_1: - -> converting (ComfyUI generation queued (200000 faces) from yuna.png)"
+        },
+        {
+          "at": "2026-04-03T13:50Z",
+          "event": "generate",
+          "run": "run-002",
+          "note": "tracker yuna_2: - -> converting (ComfyUI generation queued (20000 faces) from yuna.png)"
+        }
+      ],
+      "runs": [
+        {
+          "id": "run-001",
+          "source": "comfyui-output",
+          "from": "comfyui:output/yuna_1.glb",
+          "previewFrom": null,
+          "sizeBytes": 4697712,
+          "faceCount": 200000,
+          "trackerId": "yuna_1",
+          "starred": false,
+          "queuedAt": "2026-04-03T13:45Z",
+          "finishedAt": "2026-04-03T13:48Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        },
+        {
+          "id": "run-002",
+          "source": "comfyui-output",
+          "from": "comfyui:output/yuna_2.glb",
+          "previewFrom": null,
+          "sizeBytes": 764732,
+          "faceCount": 20000,
+          "trackerId": "yuna_2",
+          "starred": false,
+          "queuedAt": "2026-04-03T13:50Z",
+          "finishedAt": "2026-04-03T13:52Z",
+          "workflow": "pipeline/workflows/hunyuan_character.json"
+        }
+      ],
+      "comfyMatches": [
+        {
+          "file": "yuna_1_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 3601404,
+          "mtime": "2026-04-03T13:46Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "yuna_1.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 4697712,
+          "mtime": "2026-04-03T13:48Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        },
+        {
+          "file": "yuna_2_00001_.glb",
+          "via": "name",
+          "intermediate": true,
+          "sizeBytes": 360868,
+          "mtime": "2026-04-03T13:51Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": false
+        },
+        {
+          "file": "yuna_2.glb",
+          "via": "name",
+          "intermediate": false,
+          "sizeBytes": 764732,
+          "mtime": "2026-04-03T13:52Z",
+          "preview": null,
+          "sameAsFolderGlb": null,
+          "imported": true
+        }
+      ]
+    }
+  ],
+  "skipped": [],
+  "warnings": [],
+  "orphans": [
+    {
+      "file": "allyMale1_00001_.glb",
+      "base": "allyMale1",
+      "intermediate": true,
+      "sizeBytes": 366592,
+      "mtime": "2026-03-23T01:29Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "allyMale1.glb",
+      "base": "allyMale1",
+      "intermediate": false,
+      "sizeBytes": 1590324,
+      "mtime": "2026-03-23T01:31Z",
+      "preview": "allyMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "allyMale2_00001_.glb",
+      "base": "allyMale2",
+      "intermediate": true,
+      "sizeBytes": 1531428,
+      "mtime": "2026-03-23T01:37Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "allyMale2.glb",
+      "base": "allyMale2",
+      "intermediate": false,
+      "sizeBytes": 4062144,
+      "mtime": "2026-03-23T01:39Z",
+      "preview": "allyMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "allyMale3_00001_.glb",
+      "base": "allyMale3",
+      "intermediate": true,
+      "sizeBytes": 1532868,
+      "mtime": "2026-03-23T01:49Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "allyMale3.glb",
+      "base": "allyMale3",
+      "intermediate": false,
+      "sizeBytes": 3679560,
+      "mtime": "2026-03-23T01:50Z",
+      "preview": "allyMale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "amaro_00001_.glb",
+      "base": "amaro",
+      "intermediate": true,
+      "sizeBytes": 1440440,
+      "mtime": "2026-03-16T19:11Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "amaro.glb",
+      "base": "amaro",
+      "intermediate": false,
+      "sizeBytes": 3384264,
+      "mtime": "2026-03-16T19:13Z",
+      "preview": "amaro.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "amaro1_00001_.glb",
+      "base": "amaro1",
+      "intermediate": true,
+      "sizeBytes": 362872,
+      "mtime": "2026-03-22T05:01Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "amaro1.glb",
+      "base": "amaro1",
+      "intermediate": false,
+      "sizeBytes": 1817140,
+      "mtime": "2026-03-22T05:02Z",
+      "preview": "amaro1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "bandit_00001_.glb",
+      "base": "bandit",
+      "intermediate": true,
+      "sizeBytes": 903320,
+      "mtime": "2026-03-21T15:41Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "bandit.glb",
+      "base": "bandit",
+      "intermediate": false,
+      "sizeBytes": 2530900,
+      "mtime": "2026-03-21T15:42Z",
+      "preview": "bandit.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale1_00001_.glb",
+      "base": "banditFemale1",
+      "intermediate": true,
+      "sizeBytes": 362540,
+      "mtime": "2026-03-22T04:58Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale1.glb",
+      "base": "banditFemale1",
+      "intermediate": false,
+      "sizeBytes": 1632344,
+      "mtime": "2026-03-22T05:00Z",
+      "preview": "banditFemale1.glb.png",
+      "tracker": null,
+      "starred": true
+    },
+    {
+      "file": "banditFemale2_00001_.glb",
+      "base": "banditFemale2",
+      "intermediate": true,
+      "sizeBytes": 362420,
+      "mtime": "2026-03-22T19:37Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale2.glb",
+      "base": "banditFemale2",
+      "intermediate": false,
+      "sizeBytes": 1529736,
+      "mtime": "2026-03-22T19:38Z",
+      "preview": "banditFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale3_00001_.glb",
+      "base": "banditFemale3",
+      "intermediate": true,
+      "sizeBytes": 360968,
+      "mtime": "2026-03-23T17:51Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale3.glb",
+      "base": "banditFemale3",
+      "intermediate": false,
+      "sizeBytes": 1734324,
+      "mtime": "2026-03-23T17:52Z",
+      "preview": "banditFemale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale5_00001_.glb",
+      "base": "banditFemale5",
+      "intermediate": true,
+      "sizeBytes": 1530992,
+      "mtime": "2026-03-23T18:01Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale5.glb",
+      "base": "banditFemale5",
+      "intermediate": false,
+      "sizeBytes": 3168452,
+      "mtime": "2026-03-23T18:03Z",
+      "preview": "banditFemale5.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale6_00001_.glb",
+      "base": "banditFemale6",
+      "intermediate": true,
+      "sizeBytes": 360868,
+      "mtime": "2026-03-23T18:07Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale6.glb",
+      "base": "banditFemale6",
+      "intermediate": false,
+      "sizeBytes": 1990068,
+      "mtime": "2026-03-23T18:08Z",
+      "preview": "banditFemale6.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale7_00001_.glb",
+      "base": "banditFemale7",
+      "intermediate": true,
+      "sizeBytes": 360968,
+      "mtime": "2026-03-23T19:43Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale7.glb",
+      "base": "banditFemale7",
+      "intermediate": false,
+      "sizeBytes": 1777444,
+      "mtime": "2026-03-23T19:45Z",
+      "preview": "banditFemale7.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale8_00001_.glb",
+      "base": "banditFemale8",
+      "intermediate": true,
+      "sizeBytes": 360908,
+      "mtime": "2026-03-23T19:46Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale8.glb",
+      "base": "banditFemale8",
+      "intermediate": false,
+      "sizeBytes": 1900116,
+      "mtime": "2026-03-23T19:47Z",
+      "preview": "banditFemale8.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale9_00001_.glb",
+      "base": "banditFemale9",
+      "intermediate": true,
+      "sizeBytes": 361484,
+      "mtime": "2026-03-23T19:48Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale9.glb",
+      "base": "banditFemale9",
+      "intermediate": false,
+      "sizeBytes": 1927008,
+      "mtime": "2026-03-23T19:50Z",
+      "preview": "banditFemale9.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale10_00001_.glb",
+      "base": "banditFemale10",
+      "intermediate": true,
+      "sizeBytes": 360920,
+      "mtime": "2026-03-23T21:35Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditFemale10.glb",
+      "base": "banditFemale10",
+      "intermediate": false,
+      "sizeBytes": 2029840,
+      "mtime": "2026-03-23T21:37Z",
+      "preview": "banditFemale10.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditLeaderMale1_00001_.glb",
+      "base": "banditLeaderMale1",
+      "intermediate": true,
+      "sizeBytes": 361496,
+      "mtime": "2026-03-22T21:02Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditLeaderMale1.glb",
+      "base": "banditLeaderMale1",
+      "intermediate": false,
+      "sizeBytes": 2304312,
+      "mtime": "2026-03-22T21:03Z",
+      "preview": "banditLeaderMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditMale1_00001_.glb",
+      "base": "banditMale1",
+      "intermediate": true,
+      "sizeBytes": 360508,
+      "mtime": "2026-03-23T18:11Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditMale1.glb",
+      "base": "banditMale1",
+      "intermediate": false,
+      "sizeBytes": 1738772,
+      "mtime": "2026-03-23T18:12Z",
+      "preview": "banditMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditMale2_00001_.glb",
+      "base": "banditMale2",
+      "intermediate": true,
+      "sizeBytes": 363056,
+      "mtime": "2026-03-21T21:21Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditMale2_00002_.glb",
+      "base": "banditMale2",
+      "intermediate": true,
+      "sizeBytes": 360640,
+      "mtime": "2026-03-23T18:13Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "banditMale2.glb",
+      "base": "banditMale2",
+      "intermediate": false,
+      "sizeBytes": 1678288,
+      "mtime": "2026-03-23T18:15Z",
+      "preview": "banditMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "bear_00001_.glb",
+      "base": "bear",
+      "intermediate": true,
+      "sizeBytes": 450652,
+      "mtime": "2026-03-16T18:42Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "bear.glb",
+      "base": "bear",
+      "intermediate": false,
+      "sizeBytes": 1818772,
+      "mtime": "2026-03-16T18:44Z",
+      "preview": "bear.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "bear1A_00001_.glb",
+      "base": "bear1A",
+      "intermediate": true,
+      "sizeBytes": 365312,
+      "mtime": "2026-03-22T17:16Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "bear1A.glb",
+      "base": "bear1A",
+      "intermediate": false,
+      "sizeBytes": 1580812,
+      "mtime": "2026-03-22T17:17Z",
+      "preview": "bear1A.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "bear1G_00001_.glb",
+      "base": "bear1G",
+      "intermediate": true,
+      "sizeBytes": 365584,
+      "mtime": "2026-03-22T17:18Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "bear1G.glb",
+      "base": "bear1G",
+      "intermediate": false,
+      "sizeBytes": 1706248,
+      "mtime": "2026-03-22T17:19Z",
+      "preview": "bear1G.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "bear2_00001_.glb",
+      "base": "bear2",
+      "intermediate": true,
+      "sizeBytes": 374692,
+      "mtime": "2026-03-22T04:55Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "bear2.glb",
+      "base": "bear2",
+      "intermediate": false,
+      "sizeBytes": 2022812,
+      "mtime": "2026-03-22T04:57Z",
+      "preview": "bear2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "blacksmithMale1_00001_.glb",
+      "base": "blacksmithMale1",
+      "intermediate": true,
+      "sizeBytes": 361724,
+      "mtime": "2026-03-22T18:11Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "blacksmithMale1.glb",
+      "base": "blacksmithMale1",
+      "intermediate": false,
+      "sizeBytes": 1827820,
+      "mtime": "2026-03-22T18:12Z",
+      "preview": "blacksmithMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "blacksmithTest_00001_.glb",
+      "base": "blacksmithTest",
+      "intermediate": true,
+      "sizeBytes": 1442180,
+      "mtime": "2026-03-16T21:04Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "blacksmithTest.glb",
+      "base": "blacksmithTest",
+      "intermediate": false,
+      "sizeBytes": 3664076,
+      "mtime": "2026-03-16T21:05Z",
+      "preview": "blacksmithTest.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "chemistFemale1_00001_.glb",
+      "base": "chemistFemale1",
+      "intermediate": true,
+      "sizeBytes": 362024,
+      "mtime": "2026-03-23T02:42Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "chemistFemale1.glb",
+      "base": "chemistFemale1",
+      "intermediate": false,
+      "sizeBytes": 1708852,
+      "mtime": "2026-03-23T02:44Z",
+      "preview": "chemistFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "chemistMale1_00001_.glb",
+      "base": "chemistMale1",
+      "intermediate": true,
+      "sizeBytes": 362108,
+      "mtime": "2026-03-23T02:36Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "chemistMale1.glb",
+      "base": "chemistMale1",
+      "intermediate": false,
+      "sizeBytes": 1647900,
+      "mtime": "2026-03-23T02:37Z",
+      "preview": "chemistMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dancerFemale1_00001_.glb",
+      "base": "dancerFemale1",
+      "intermediate": true,
+      "sizeBytes": 358432,
+      "mtime": "2026-03-21T20:28Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dancerFemale1_00002_.glb",
+      "base": "dancerFemale1",
+      "intermediate": true,
+      "sizeBytes": 358636,
+      "mtime": "2026-03-22T02:49Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dancerFemale1.glb",
+      "base": "dancerFemale1",
+      "intermediate": false,
+      "sizeBytes": 2357364,
+      "mtime": "2026-03-22T02:50Z",
+      "preview": "dancerFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dancerFemale2_00001_.glb",
+      "base": "dancerFemale2",
+      "intermediate": true,
+      "sizeBytes": 370876,
+      "mtime": "2026-03-22T17:47Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dancerFemale2_00002_.glb",
+      "base": "dancerFemale2",
+      "intermediate": true,
+      "sizeBytes": 361676,
+      "mtime": "2026-03-22T18:00Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dancerFemale2.glb",
+      "base": "dancerFemale2",
+      "intermediate": false,
+      "sizeBytes": 2077708,
+      "mtime": "2026-03-22T18:01Z",
+      "preview": "dancerFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dariftu1_00001_.glb",
+      "base": "dariftu1",
+      "intermediate": true,
+      "sizeBytes": 1544060,
+      "mtime": "2026-03-22T23:44Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dariftu1.glb",
+      "base": "dariftu1",
+      "intermediate": false,
+      "sizeBytes": 4201368,
+      "mtime": "2026-03-22T23:45Z",
+      "preview": "dariftu1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dariftu2_00001_.glb",
+      "base": "dariftu2",
+      "intermediate": true,
+      "sizeBytes": 1172852,
+      "mtime": "2026-03-22T23:50Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dariftu2.glb",
+      "base": "dariftu2",
+      "intermediate": false,
+      "sizeBytes": 3529204,
+      "mtime": "2026-03-22T23:51Z",
+      "preview": "dariftu2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "darkPriestMale1_00001_.glb",
+      "base": "darkPriestMale1",
+      "intermediate": true,
+      "sizeBytes": 360808,
+      "mtime": "2026-03-21T21:07Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "darkPriestMale1.glb",
+      "base": "darkPriestMale1",
+      "intermediate": false,
+      "sizeBytes": 2061892,
+      "mtime": "2026-03-21T21:09Z",
+      "preview": "darkPriestMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dragoonFemale1_00001_.glb",
+      "base": "dragoonFemale1",
+      "intermediate": true,
+      "sizeBytes": 361916,
+      "mtime": "2026-03-23T02:57Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dragoonFemale1.glb",
+      "base": "dragoonFemale1",
+      "intermediate": false,
+      "sizeBytes": 2663872,
+      "mtime": "2026-03-23T02:58Z",
+      "preview": "dragoonFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dragoonFemale2_00001_.glb",
+      "base": "dragoonFemale2",
+      "intermediate": true,
+      "sizeBytes": 1530980,
+      "mtime": "2026-03-23T02:59Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "dragoonFemale2.glb",
+      "base": "dragoonFemale2",
+      "intermediate": false,
+      "sizeBytes": 4393456,
+      "mtime": "2026-03-23T03:00Z",
+      "preview": "dragoonFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "elf1_00001_.glb",
+      "base": "elf1",
+      "intermediate": true,
+      "sizeBytes": 360136,
+      "mtime": "2026-03-22T21:11Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "elf1.glb",
+      "base": "elf1",
+      "intermediate": false,
+      "sizeBytes": 2562952,
+      "mtime": "2026-03-22T21:12Z",
+      "preview": "elf1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "engineerFemale1_00001_.glb",
+      "base": "engineerFemale1",
+      "intermediate": true,
+      "sizeBytes": 362600,
+      "mtime": "2026-03-22T02:41Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "engineerFemale1.glb",
+      "base": "engineerFemale1",
+      "intermediate": false,
+      "sizeBytes": 2453576,
+      "mtime": "2026-03-22T02:42Z",
+      "preview": "engineerFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "engineerMale1_00001_.glb",
+      "base": "engineerMale1",
+      "intermediate": true,
+      "sizeBytes": 366544,
+      "mtime": "2026-03-22T17:34Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "engineerMale1.glb",
+      "base": "engineerMale1",
+      "intermediate": false,
+      "sizeBytes": 1889172,
+      "mtime": "2026-03-22T17:35Z",
+      "preview": "engineerMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "engineerMale2_00001_.glb",
+      "base": "engineerMale2",
+      "intermediate": true,
+      "sizeBytes": 362768,
+      "mtime": "2026-03-22T17:42Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "engineerMale2.glb",
+      "base": "engineerMale2",
+      "intermediate": false,
+      "sizeBytes": 1738020,
+      "mtime": "2026-03-22T17:43Z",
+      "preview": "engineerMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "farmerFemale1_00001_.glb",
+      "base": "farmerFemale1",
+      "intermediate": true,
+      "sizeBytes": 365024,
+      "mtime": "2026-03-21T20:49Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "farmerFemale1_00002_.glb",
+      "base": "farmerFemale1",
+      "intermediate": true,
+      "sizeBytes": 360908,
+      "mtime": "2026-03-23T22:27Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "farmerFemale1.glb",
+      "base": "farmerFemale1",
+      "intermediate": false,
+      "sizeBytes": 1762096,
+      "mtime": "2026-03-23T22:28Z",
+      "preview": "farmerFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "farmerMale1_00001_.glb",
+      "base": "farmerMale1",
+      "intermediate": true,
+      "sizeBytes": 373600,
+      "mtime": "2026-03-21T20:44Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "farmerMale1_00002_.glb",
+      "base": "farmerMale1",
+      "intermediate": true,
+      "sizeBytes": 360692,
+      "mtime": "2026-03-23T22:03Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "farmerMale1.glb",
+      "base": "farmerMale1",
+      "intermediate": false,
+      "sizeBytes": 1768008,
+      "mtime": "2026-03-23T22:05Z",
+      "preview": "farmerMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "femSoldier_00001_.glb",
+      "base": "femSoldier",
+      "intermediate": true,
+      "sizeBytes": 1170536,
+      "mtime": "2026-03-16T18:55Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "femSoldier_00002_.glb",
+      "base": "femSoldier",
+      "intermediate": true,
+      "sizeBytes": 1170080,
+      "mtime": "2026-03-16T18:59Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "fisherFemale1_00001_.glb",
+      "base": "fisherFemale1",
+      "intermediate": true,
+      "sizeBytes": 362192,
+      "mtime": "2026-03-21T21:02Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "fisherFemale1.glb",
+      "base": "fisherFemale1",
+      "intermediate": false,
+      "sizeBytes": 1832772,
+      "mtime": "2026-03-21T21:03Z",
+      "preview": "fisherFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "fisherFemale2_00001_.glb",
+      "base": "fisherFemale2",
+      "intermediate": true,
+      "sizeBytes": 362092,
+      "mtime": "2026-03-22T19:13Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "fisherFemale2.glb",
+      "base": "fisherFemale2",
+      "intermediate": false,
+      "sizeBytes": 1643152,
+      "mtime": "2026-03-22T19:14Z",
+      "preview": "fisherFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "fortuneTellerFemale_00001_.glb",
+      "base": "fortuneTellerFemale",
+      "intermediate": true,
+      "sizeBytes": 361268,
+      "mtime": "2026-03-21T20:17Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "fortuneTellerFemale.glb",
+      "base": "fortuneTellerFemale",
+      "intermediate": false,
+      "sizeBytes": 2099584,
+      "mtime": "2026-03-21T20:18Z",
+      "preview": "fortuneTellerFemale.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "goblin1_00001_.glb",
+      "base": "goblin1",
+      "intermediate": true,
+      "sizeBytes": 374896,
+      "mtime": "2026-03-22T02:54Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "goblin1.glb",
+      "base": "goblin1",
+      "intermediate": false,
+      "sizeBytes": 2306472,
+      "mtime": "2026-03-22T02:55Z",
+      "preview": "goblin1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "goblinMale1_00001_.glb",
+      "base": "goblinMale1",
+      "intermediate": true,
+      "sizeBytes": 374260,
+      "mtime": "2026-03-22T02:57Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "goblinMale1.glb",
+      "base": "goblinMale1",
+      "intermediate": false,
+      "sizeBytes": 1674324,
+      "mtime": "2026-03-22T02:58Z",
+      "preview": "goblinMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "guardMale1_00001_.glb",
+      "base": "guardMale1",
+      "intermediate": true,
+      "sizeBytes": 272380,
+      "mtime": "2026-03-21T21:53Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "guardMale1.glb",
+      "base": "guardMale1",
+      "intermediate": false,
+      "sizeBytes": 2260908,
+      "mtime": "2026-03-21T21:54Z",
+      "preview": "guardMale1.glb.png",
+      "tracker": null,
+      "starred": true
+    },
+    {
+      "file": "heroSoldierMale1_00001_.glb",
+      "base": "heroSoldierMale1",
+      "intermediate": true,
+      "sizeBytes": 362860,
+      "mtime": "2026-03-22T21:17Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "heroSoldierMale1.glb",
+      "base": "heroSoldierMale1",
+      "intermediate": false,
+      "sizeBytes": 2187956,
+      "mtime": "2026-03-22T21:18Z",
+      "preview": "heroSoldierMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "hunterMale1_00001_.glb",
+      "base": "hunterMale1",
+      "intermediate": true,
+      "sizeBytes": 361316,
+      "mtime": "2026-03-22T02:45Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "hunterMale1.glb",
+      "base": "hunterMale1",
+      "intermediate": false,
+      "sizeBytes": 1735924,
+      "mtime": "2026-03-22T02:46Z",
+      "preview": "hunterMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "Hy21_Mesh.glb",
+      "base": "Hy21_Mesh",
+      "intermediate": false,
+      "sizeBytes": 2292304,
+      "mtime": "2026-03-16T18:40Z",
+      "preview": "Hy21_Mesh.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "innFemale_00001_.glb",
+      "base": "innFemale",
+      "intermediate": true,
+      "sizeBytes": 362192,
+      "mtime": "2026-03-21T18:50Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "innFemale.glb",
+      "base": "innFemale",
+      "intermediate": false,
+      "sizeBytes": 1422356,
+      "mtime": "2026-03-21T18:51Z",
+      "preview": "innFemale.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "inventorFemale1_00001_.glb",
+      "base": "inventorFemale1",
+      "intermediate": true,
+      "sizeBytes": 1531116,
+      "mtime": "2026-03-23T01:58Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "inventorFemale1.glb",
+      "base": "inventorFemale1",
+      "intermediate": false,
+      "sizeBytes": 4232848,
+      "mtime": "2026-03-23T01:59Z",
+      "preview": "inventorFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "inventorFemale2_00001_.glb",
+      "base": "inventorFemale2",
+      "intermediate": true,
+      "sizeBytes": 360944,
+      "mtime": "2026-03-23T02:04Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "inventorFemale2.glb",
+      "base": "inventorFemale2",
+      "intermediate": false,
+      "sizeBytes": 2512704,
+      "mtime": "2026-03-23T02:06Z",
+      "preview": "inventorFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "inventorFemale3_00001_.glb",
+      "base": "inventorFemale3",
+      "intermediate": true,
+      "sizeBytes": 2251092,
+      "mtime": "2026-03-23T02:08Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "inventorFemale3.glb",
+      "base": "inventorFemale3",
+      "intermediate": false,
+      "sizeBytes": 5342112,
+      "mtime": "2026-03-23T02:10Z",
+      "preview": "inventorFemale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "inventorMale1_00001_.glb",
+      "base": "inventorMale1",
+      "intermediate": true,
+      "sizeBytes": 362240,
+      "mtime": "2026-03-23T01:44Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "inventorMale1.glb",
+      "base": "inventorMale1",
+      "intermediate": false,
+      "sizeBytes": 1751344,
+      "mtime": "2026-03-23T01:45Z",
+      "preview": "inventorMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "inventorMale2_00001_.glb",
+      "base": "inventorMale2",
+      "intermediate": true,
+      "sizeBytes": 1532820,
+      "mtime": "2026-03-23T01:46Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "inventorMale2.glb",
+      "base": "inventorMale2",
+      "intermediate": false,
+      "sizeBytes": 3534204,
+      "mtime": "2026-03-23T01:47Z",
+      "preview": "inventorMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "jesterFemale1_00001_.glb",
+      "base": "jesterFemale1",
+      "intermediate": true,
+      "sizeBytes": 361052,
+      "mtime": "2026-03-24T19:34Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "jesterFemale1.glb",
+      "base": "jesterFemale1",
+      "intermediate": false,
+      "sizeBytes": 2676764,
+      "mtime": "2026-03-24T19:35Z",
+      "preview": "jesterFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "jesterMale1_00001_.glb",
+      "base": "jesterMale1",
+      "intermediate": true,
+      "sizeBytes": 360956,
+      "mtime": "2026-03-24T19:29Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "jesterMale1.glb",
+      "base": "jesterMale1",
+      "intermediate": false,
+      "sizeBytes": 2752552,
+      "mtime": "2026-03-24T19:31Z",
+      "preview": "jesterMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "king1_00001_.glb",
+      "base": "king1",
+      "intermediate": true,
+      "sizeBytes": 1532180,
+      "mtime": "2026-03-22T04:28Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "king1.glb",
+      "base": "king1",
+      "intermediate": false,
+      "sizeBytes": 3869812,
+      "mtime": "2026-03-22T04:29Z",
+      "preview": "king1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "kingTest.glb",
+      "base": "kingTest",
+      "intermediate": false,
+      "sizeBytes": 3737404,
+      "mtime": "2026-03-16T20:49Z",
+      "preview": "kingTest.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "lowPolyEnemyMale1_00001_.glb",
+      "base": "lowPolyEnemyMale1",
+      "intermediate": true,
+      "sizeBytes": 362404,
+      "mtime": "2026-03-23T02:22Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "lowPolyEnemyMale1.glb",
+      "base": "lowPolyEnemyMale1",
+      "intermediate": false,
+      "sizeBytes": 1348436,
+      "mtime": "2026-03-23T02:23Z",
+      "preview": "lowPolyEnemyMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mageFemale1_00001_.glb",
+      "base": "mageFemale1",
+      "intermediate": true,
+      "sizeBytes": 363044,
+      "mtime": "2026-03-22T19:30Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mageFemale1.glb",
+      "base": "mageFemale1",
+      "intermediate": false,
+      "sizeBytes": 1295596,
+      "mtime": "2026-03-22T19:31Z",
+      "preview": "mageFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "maleMonk1_00001_.glb",
+      "base": "maleMonk1",
+      "intermediate": true,
+      "sizeBytes": 364712,
+      "mtime": "2026-03-22T04:45Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "maleMonk1.glb",
+      "base": "maleMonk1",
+      "intermediate": false,
+      "sizeBytes": 1667516,
+      "mtime": "2026-03-22T04:46Z",
+      "preview": "maleMonk1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "martialArtistFemale1_00001_.glb",
+      "base": "martialArtistFemale1",
+      "intermediate": true,
+      "sizeBytes": 362348,
+      "mtime": "2026-03-23T02:50Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "martialArtistFemale1.glb",
+      "base": "martialArtistFemale1",
+      "intermediate": false,
+      "sizeBytes": 1847292,
+      "mtime": "2026-03-23T02:51Z",
+      "preview": "martialArtistFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "martialArtistFemale2_00001_.glb",
+      "base": "martialArtistFemale2",
+      "intermediate": true,
+      "sizeBytes": 362648,
+      "mtime": "2026-03-23T02:54Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "martialArtistFemale2.glb",
+      "base": "martialArtistFemale2",
+      "intermediate": false,
+      "sizeBytes": 1776040,
+      "mtime": "2026-03-23T02:56Z",
+      "preview": "martialArtistFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "martialArtistFemale3_00001_.glb",
+      "base": "martialArtistFemale3",
+      "intermediate": true,
+      "sizeBytes": 361696,
+      "mtime": "2026-03-23T03:08Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "martialArtistFemale3.glb",
+      "base": "martialArtistFemale3",
+      "intermediate": false,
+      "sizeBytes": 1824348,
+      "mtime": "2026-03-23T03:09Z",
+      "preview": "martialArtistFemale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "martialArtistMale1_00001_.glb",
+      "base": "martialArtistMale1",
+      "intermediate": true,
+      "sizeBytes": 363260,
+      "mtime": "2026-03-23T02:45Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "martialArtistMale1.glb",
+      "base": "martialArtistMale1",
+      "intermediate": false,
+      "sizeBytes": 2014216,
+      "mtime": "2026-03-23T02:46Z",
+      "preview": "martialArtistMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale1_00001_.glb",
+      "base": "mercenaryFemale1",
+      "intermediate": true,
+      "sizeBytes": 361736,
+      "mtime": "2026-03-22T23:20Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale1.glb",
+      "base": "mercenaryFemale1",
+      "intermediate": false,
+      "sizeBytes": 1552480,
+      "mtime": "2026-03-22T23:21Z",
+      "preview": "mercenaryFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale2_00001_.glb",
+      "base": "mercenaryFemale2",
+      "intermediate": true,
+      "sizeBytes": 362236,
+      "mtime": "2026-03-22T23:23Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale2.glb",
+      "base": "mercenaryFemale2",
+      "intermediate": false,
+      "sizeBytes": 1390000,
+      "mtime": "2026-03-22T23:25Z",
+      "preview": "mercenaryFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale3_00001_.glb",
+      "base": "mercenaryFemale3",
+      "intermediate": true,
+      "sizeBytes": 361124,
+      "mtime": "2026-03-22T23:26Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale3.glb",
+      "base": "mercenaryFemale3",
+      "intermediate": false,
+      "sizeBytes": 1384372,
+      "mtime": "2026-03-22T23:27Z",
+      "preview": "mercenaryFemale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale4_00001_.glb",
+      "base": "mercenaryFemale4",
+      "intermediate": true,
+      "sizeBytes": 373312,
+      "mtime": "2026-03-22T23:29Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale4.glb",
+      "base": "mercenaryFemale4",
+      "intermediate": false,
+      "sizeBytes": 1308944,
+      "mtime": "2026-03-22T23:30Z",
+      "preview": "mercenaryFemale4.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale5_00001_.glb",
+      "base": "mercenaryFemale5",
+      "intermediate": true,
+      "sizeBytes": 362300,
+      "mtime": "2026-03-22T23:32Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale5.glb",
+      "base": "mercenaryFemale5",
+      "intermediate": false,
+      "sizeBytes": 1706632,
+      "mtime": "2026-03-22T23:33Z",
+      "preview": "mercenaryFemale5.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale6_00001_.glb",
+      "base": "mercenaryFemale6",
+      "intermediate": true,
+      "sizeBytes": 2252148,
+      "mtime": "2026-03-23T02:12Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryFemale6.glb",
+      "base": "mercenaryFemale6",
+      "intermediate": false,
+      "sizeBytes": 4581820,
+      "mtime": "2026-03-23T02:14Z",
+      "preview": "mercenaryFemale6.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryMale1_00001_.glb",
+      "base": "mercenaryMale1",
+      "intermediate": true,
+      "sizeBytes": 361808,
+      "mtime": "2026-03-22T23:36Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryMale1.glb",
+      "base": "mercenaryMale1",
+      "intermediate": false,
+      "sizeBytes": 1664352,
+      "mtime": "2026-03-22T23:38Z",
+      "preview": "mercenaryMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryMale2_00001_.glb",
+      "base": "mercenaryMale2",
+      "intermediate": true,
+      "sizeBytes": 362396,
+      "mtime": "2026-03-22T23:39Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "mercenaryMale2.glb",
+      "base": "mercenaryMale2",
+      "intermediate": false,
+      "sizeBytes": 1684712,
+      "mtime": "2026-03-22T23:40Z",
+      "preview": "mercenaryMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "npcFemale1_00001_.glb",
+      "base": "npcFemale1",
+      "intermediate": true,
+      "sizeBytes": 362300,
+      "mtime": "2026-03-22T03:28Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "npcFemale1.glb",
+      "base": "npcFemale1",
+      "intermediate": false,
+      "sizeBytes": 1463444,
+      "mtime": "2026-03-22T03:29Z",
+      "preview": "npcFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "npcFemale2_00001_.glb",
+      "base": "npcFemale2",
+      "intermediate": true,
+      "sizeBytes": 362144,
+      "mtime": "2026-03-22T19:05Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "npcFemale2.glb",
+      "base": "npcFemale2",
+      "intermediate": false,
+      "sizeBytes": 1609648,
+      "mtime": "2026-03-22T19:06Z",
+      "preview": "npcFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "officeFemale1_00001_.glb",
+      "base": "officeFemale1",
+      "intermediate": true,
+      "sizeBytes": 1532016,
+      "mtime": "2026-03-22T04:39Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "officeFemale1.glb",
+      "base": "officeFemale1",
+      "intermediate": false,
+      "sizeBytes": 3379272,
+      "mtime": "2026-03-22T04:40Z",
+      "preview": "officeFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "officeFemale2_00001_.glb",
+      "base": "officeFemale2",
+      "intermediate": true,
+      "sizeBytes": 361904,
+      "mtime": "2026-03-22T04:49Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "officeFemale2.glb",
+      "base": "officeFemale2",
+      "intermediate": false,
+      "sizeBytes": 1596088,
+      "mtime": "2026-03-22T04:50Z",
+      "preview": "officeFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "orcMale1_00001_.glb",
+      "base": "orcMale1",
+      "intermediate": true,
+      "sizeBytes": 1536572,
+      "mtime": "2026-03-22T04:41Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "orcMale1.glb",
+      "base": "orcMale1",
+      "intermediate": false,
+      "sizeBytes": 3603152,
+      "mtime": "2026-03-22T04:43Z",
+      "preview": "orcMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "orcMale2_00001_.glb",
+      "base": "orcMale2",
+      "intermediate": true,
+      "sizeBytes": 373636,
+      "mtime": "2026-03-22T04:47Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "orcMale2.glb",
+      "base": "orcMale2",
+      "intermediate": false,
+      "sizeBytes": 2739320,
+      "mtime": "2026-03-22T04:48Z",
+      "preview": "orcMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "output_00001_.glb",
+      "base": "output",
+      "intermediate": true,
+      "sizeBytes": 452264,
+      "mtime": "2026-03-21T18:12Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "output.glb",
+      "base": "output",
+      "intermediate": false,
+      "sizeBytes": 2672568,
+      "mtime": "2026-03-21T18:13Z",
+      "preview": "output.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "pirateFemale2_00001_.glb",
+      "base": "pirateFemale2",
+      "intermediate": true,
+      "sizeBytes": 360484,
+      "mtime": "2026-03-24T19:17Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "pirateFemale2.glb",
+      "base": "pirateFemale2",
+      "intermediate": false,
+      "sizeBytes": 2031468,
+      "mtime": "2026-03-24T19:18Z",
+      "preview": "pirateFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "pirateFemale3_00001_.glb",
+      "base": "pirateFemale3",
+      "intermediate": true,
+      "sizeBytes": 360344,
+      "mtime": "2026-03-24T19:23Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "pirateFemale3.glb",
+      "base": "pirateFemale3",
+      "intermediate": false,
+      "sizeBytes": 2038980,
+      "mtime": "2026-03-24T19:24Z",
+      "preview": "pirateFemale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "pirateFemale4_00001_.glb",
+      "base": "pirateFemale4",
+      "intermediate": true,
+      "sizeBytes": 360436,
+      "mtime": "2026-03-24T19:25Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "pirateFemale4.glb",
+      "base": "pirateFemale4",
+      "intermediate": false,
+      "sizeBytes": 1826444,
+      "mtime": "2026-03-24T19:26Z",
+      "preview": "pirateFemale4.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "priestFemale1_00001_.glb",
+      "base": "priestFemale1",
+      "intermediate": true,
+      "sizeBytes": 361076,
+      "mtime": "2026-03-21T20:40Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "priestFemale1.glb",
+      "base": "priestFemale1",
+      "intermediate": false,
+      "sizeBytes": 2635480,
+      "mtime": "2026-03-21T20:41Z",
+      "preview": "priestFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "princess2_00001_.glb",
+      "base": "princess2",
+      "intermediate": true,
+      "sizeBytes": 361388,
+      "mtime": "2026-03-22T23:01Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "princess2.glb",
+      "base": "princess2",
+      "intermediate": false,
+      "sizeBytes": 1866544,
+      "mtime": "2026-03-22T23:02Z",
+      "preview": "princess2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "rancherFemale_00001_.glb",
+      "base": "rancherFemale",
+      "intermediate": true,
+      "sizeBytes": 362696,
+      "mtime": "2026-03-21T18:56Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "rancherFemale.glb",
+      "base": "rancherFemale",
+      "intermediate": false,
+      "sizeBytes": 1699448,
+      "mtime": "2026-03-21T18:57Z",
+      "preview": "rancherFemale.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "rancherMale_00001_.glb",
+      "base": "rancherMale",
+      "intermediate": true,
+      "sizeBytes": 362248,
+      "mtime": "2026-03-21T18:53Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "rancherMale.glb",
+      "base": "rancherMale",
+      "intermediate": false,
+      "sizeBytes": 1821004,
+      "mtime": "2026-03-21T18:54Z",
+      "preview": "rancherMale.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "river1_00001_.glb",
+      "base": "river1",
+      "intermediate": true,
+      "sizeBytes": 91296,
+      "mtime": "2026-03-21T21:41Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "river1.glb",
+      "base": "river1",
+      "intermediate": false,
+      "sizeBytes": 838512,
+      "mtime": "2026-03-21T21:42Z",
+      "preview": "river1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "river2_00001_.glb",
+      "base": "river2",
+      "intermediate": true,
+      "sizeBytes": 270824,
+      "mtime": "2026-03-21T21:49Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "river2.glb",
+      "base": "river2",
+      "intermediate": false,
+      "sizeBytes": 1133860,
+      "mtime": "2026-03-21T21:50Z",
+      "preview": "river2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "servantFemale1_00001_.glb",
+      "base": "servantFemale1",
+      "intermediate": true,
+      "sizeBytes": 357796,
+      "mtime": "2026-03-24T19:37Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "servantFemale1_00002_.glb",
+      "base": "servantFemale1",
+      "intermediate": true,
+      "sizeBytes": 339964,
+      "mtime": "2026-03-24T20:51Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "servantFemale1.glb",
+      "base": "servantFemale1",
+      "intermediate": false,
+      "sizeBytes": 1971764,
+      "mtime": "2026-03-24T20:52Z",
+      "preview": "servantFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "servantMale1_00001_.glb",
+      "base": "servantMale1",
+      "intermediate": true,
+      "sizeBytes": 361912,
+      "mtime": "2026-03-22T23:05Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "servantMale1.glb",
+      "base": "servantMale1",
+      "intermediate": false,
+      "sizeBytes": 1506960,
+      "mtime": "2026-03-22T23:06Z",
+      "preview": "servantMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "servantMale2_00001_.glb",
+      "base": "servantMale2",
+      "intermediate": true,
+      "sizeBytes": 362324,
+      "mtime": "2026-03-22T23:07Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "servantMale2.glb",
+      "base": "servantMale2",
+      "intermediate": false,
+      "sizeBytes": 1415804,
+      "mtime": "2026-03-22T23:08Z",
+      "preview": "servantMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierFemale1_00001_.glb",
+      "base": "soldierFemale1",
+      "intermediate": true,
+      "sizeBytes": 1531728,
+      "mtime": "2026-03-22T04:35Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierFemale1_00002_.glb",
+      "base": "soldierFemale1",
+      "intermediate": true,
+      "sizeBytes": 363356,
+      "mtime": "2026-03-22T18:49Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierFemale1.glb",
+      "base": "soldierFemale1",
+      "intermediate": false,
+      "sizeBytes": 1838556,
+      "mtime": "2026-03-22T18:50Z",
+      "preview": "soldierFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierFemale2_00001_.glb",
+      "base": "soldierFemale2",
+      "intermediate": true,
+      "sizeBytes": 362504,
+      "mtime": "2026-03-22T19:34Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierFemale2.glb",
+      "base": "soldierFemale2",
+      "intermediate": false,
+      "sizeBytes": 2073776,
+      "mtime": "2026-03-22T19:35Z",
+      "preview": "soldierFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierFemale3_00001_.glb",
+      "base": "soldierFemale3",
+      "intermediate": true,
+      "sizeBytes": 361808,
+      "mtime": "2026-03-22T19:46Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierFemale3.glb",
+      "base": "soldierFemale3",
+      "intermediate": false,
+      "sizeBytes": 2349704,
+      "mtime": "2026-03-22T19:47Z",
+      "preview": "soldierFemale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierMale1_00001_.glb",
+      "base": "soldierMale1",
+      "intermediate": true,
+      "sizeBytes": 362548,
+      "mtime": "2026-03-21T20:26Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierMale1_00002_.glb",
+      "base": "soldierMale1",
+      "intermediate": true,
+      "sizeBytes": 361580,
+      "mtime": "2026-03-22T03:06Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierMale1.glb",
+      "base": "soldierMale1",
+      "intermediate": false,
+      "sizeBytes": 2302376,
+      "mtime": "2026-03-22T03:07Z",
+      "preview": "soldierMale1.glb.png",
+      "tracker": null,
+      "starred": true
+    },
+    {
+      "file": "soldierMale2_00001_.glb",
+      "base": "soldierMale2",
+      "intermediate": true,
+      "sizeBytes": 362408,
+      "mtime": "2026-03-22T04:53Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierMale2.glb",
+      "base": "soldierMale2",
+      "intermediate": false,
+      "sizeBytes": 1846312,
+      "mtime": "2026-03-22T04:54Z",
+      "preview": "soldierMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierMale3_00001_.glb",
+      "base": "soldierMale3",
+      "intermediate": true,
+      "sizeBytes": 362204,
+      "mtime": "2026-03-22T23:12Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierMale3.glb",
+      "base": "soldierMale3",
+      "intermediate": false,
+      "sizeBytes": 1620588,
+      "mtime": "2026-03-22T23:14Z",
+      "preview": "soldierMale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierMale4_00001_.glb",
+      "base": "soldierMale4",
+      "intermediate": true,
+      "sizeBytes": 362396,
+      "mtime": "2026-03-22T23:17Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "soldierMale4.glb",
+      "base": "soldierMale4",
+      "intermediate": false,
+      "sizeBytes": 1645460,
+      "mtime": "2026-03-22T23:18Z",
+      "preview": "soldierMale4.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "taighe1_00001_.glb",
+      "base": "taighe1",
+      "intermediate": true,
+      "sizeBytes": 1530524,
+      "mtime": "2026-03-21T20:54Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "taighe1.glb",
+      "base": "taighe1",
+      "intermediate": false,
+      "sizeBytes": 3454796,
+      "mtime": "2026-03-21T20:55Z",
+      "preview": "taighe1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "taighe1a_00001_.glb",
+      "base": "taighe1a",
+      "intermediate": true,
+      "sizeBytes": 359188,
+      "mtime": "2026-03-21T20:56Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "taighe1a.glb",
+      "base": "taighe1a",
+      "intermediate": false,
+      "sizeBytes": 1845320,
+      "mtime": "2026-03-21T20:57Z",
+      "preview": "taighe1a.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "taighe2_00001_.glb",
+      "base": "taighe2",
+      "intermediate": true,
+      "sizeBytes": 361552,
+      "mtime": "2026-03-22T03:32Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "taighe2.glb",
+      "base": "taighe2",
+      "intermediate": false,
+      "sizeBytes": 2048964,
+      "mtime": "2026-03-22T03:34Z",
+      "preview": "taighe2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "taighe2Hi_00001_.glb",
+      "base": "taighe2Hi",
+      "intermediate": true,
+      "sizeBytes": 1531868,
+      "mtime": "2026-03-22T03:37Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "taighe2Hi.glb",
+      "base": "taighe2Hi",
+      "intermediate": false,
+      "sizeBytes": 3625668,
+      "mtime": "2026-03-22T03:39Z",
+      "preview": "taighe2Hi.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "teacherFemale1_00001_.glb",
+      "base": "teacherFemale1",
+      "intermediate": true,
+      "sizeBytes": 360172,
+      "mtime": "2026-03-22T21:20Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "teacherFemale1.glb",
+      "base": "teacherFemale1",
+      "intermediate": false,
+      "sizeBytes": 1494848,
+      "mtime": "2026-03-22T21:21Z",
+      "preview": "teacherFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "teacherMale1_00001_.glb",
+      "base": "teacherMale1",
+      "intermediate": true,
+      "sizeBytes": 362804,
+      "mtime": "2026-03-22T21:31Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "teacherMale1.glb",
+      "base": "teacherMale1",
+      "intermediate": false,
+      "sizeBytes": 1612072,
+      "mtime": "2026-03-22T21:32Z",
+      "preview": "teacherMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "townsPersonFemale1_00001_.glb",
+      "base": "townsPersonFemale1",
+      "intermediate": true,
+      "sizeBytes": 362228,
+      "mtime": "2026-03-21T18:59Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "townsPersonFemale1.glb",
+      "base": "townsPersonFemale1",
+      "intermediate": false,
+      "sizeBytes": 1311948,
+      "mtime": "2026-03-21T19:00Z",
+      "preview": "townsPersonFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "townsPersonFemale2_00001_.glb",
+      "base": "townsPersonFemale2",
+      "intermediate": true,
+      "sizeBytes": 362072,
+      "mtime": "2026-03-21T19:02Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "townsPersonFemale2.glb",
+      "base": "townsPersonFemale2",
+      "intermediate": false,
+      "sizeBytes": 1477624,
+      "mtime": "2026-03-21T19:03Z",
+      "preview": "townsPersonFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "townsPersonFemale3_00001_.glb",
+      "base": "townsPersonFemale3",
+      "intermediate": true,
+      "sizeBytes": 359592,
+      "mtime": "2026-03-21T19:28Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "townsPersonFemale3.glb",
+      "base": "townsPersonFemale3",
+      "intermediate": false,
+      "sizeBytes": 1755304,
+      "mtime": "2026-03-21T19:29Z",
+      "preview": "townsPersonFemale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "townsPersonFemale4_00001_.glb",
+      "base": "townsPersonFemale4",
+      "intermediate": true,
+      "sizeBytes": 360932,
+      "mtime": "2026-03-21T19:44Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "townsPersonFemale4.glb",
+      "base": "townsPersonFemale4",
+      "intermediate": false,
+      "sizeBytes": 1685896,
+      "mtime": "2026-03-21T19:45Z",
+      "preview": "townsPersonFemale4.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "travelerMale1_00001_.glb",
+      "base": "travelerMale1",
+      "intermediate": true,
+      "sizeBytes": 1530716,
+      "mtime": "2026-03-22T04:14Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "travelerMale1.glb",
+      "base": "travelerMale1",
+      "intermediate": false,
+      "sizeBytes": 3533060,
+      "mtime": "2026-03-22T04:15Z",
+      "preview": "travelerMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "tree2_00001_.glb",
+      "base": "tree2",
+      "intermediate": true,
+      "sizeBytes": 350092,
+      "mtime": "2026-03-21T21:10Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "tree2.glb",
+      "base": "tree2",
+      "intermediate": false,
+      "sizeBytes": 1901768,
+      "mtime": "2026-03-21T21:11Z",
+      "preview": "tree2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "unicorn_00001_.glb",
+      "base": "unicorn",
+      "intermediate": true,
+      "sizeBytes": 1530732,
+      "mtime": "2026-03-16T18:45Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "unicorn_00002_.glb",
+      "base": "unicorn",
+      "intermediate": true,
+      "sizeBytes": 1530780,
+      "mtime": "2026-03-16T18:51Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "unicorn.glb",
+      "base": "unicorn",
+      "intermediate": false,
+      "sizeBytes": 3323448,
+      "mtime": "2026-03-16T18:53Z",
+      "preview": "unicorn.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "vendorMale1_00001_.glb",
+      "base": "vendorMale1",
+      "intermediate": true,
+      "sizeBytes": 361816,
+      "mtime": "2026-03-21T19:56Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "vendorMale1.glb",
+      "base": "vendorMale1",
+      "intermediate": false,
+      "sizeBytes": 1620320,
+      "mtime": "2026-03-21T19:57Z",
+      "preview": "vendorMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villageFemale2_00001_.glb",
+      "base": "villageFemale2",
+      "intermediate": true,
+      "sizeBytes": 361852,
+      "mtime": "2026-03-22T19:41Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villageFemale2.glb",
+      "base": "villageFemale2",
+      "intermediate": false,
+      "sizeBytes": 1516512,
+      "mtime": "2026-03-22T19:42Z",
+      "preview": "villageFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villagerFemale1_00001_.glb",
+      "base": "villagerFemale1",
+      "intermediate": true,
+      "sizeBytes": 362600,
+      "mtime": "2026-03-22T19:20Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villagerFemale1.glb",
+      "base": "villagerFemale1",
+      "intermediate": false,
+      "sizeBytes": 1664780,
+      "mtime": "2026-03-22T19:21Z",
+      "preview": "villagerFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villagerFemale3_00001_.glb",
+      "base": "villagerFemale3",
+      "intermediate": true,
+      "sizeBytes": 361688,
+      "mtime": "2026-03-22T21:38Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villagerFemale3.glb",
+      "base": "villagerFemale3",
+      "intermediate": false,
+      "sizeBytes": 1428188,
+      "mtime": "2026-03-22T21:39Z",
+      "preview": "villagerFemale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villagerMale1_00001_.glb",
+      "base": "villagerMale1",
+      "intermediate": true,
+      "sizeBytes": 362372,
+      "mtime": "2026-03-22T21:34Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villagerMale1.glb",
+      "base": "villagerMale1",
+      "intermediate": false,
+      "sizeBytes": 1674496,
+      "mtime": "2026-03-22T21:35Z",
+      "preview": "villagerMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainSoldierMale1_00001_.glb",
+      "base": "villainSoldierMale1",
+      "intermediate": true,
+      "sizeBytes": 362660,
+      "mtime": "2026-03-22T20:12Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainSoldierMale1.glb",
+      "base": "villainSoldierMale1",
+      "intermediate": false,
+      "sizeBytes": 2227524,
+      "mtime": "2026-03-22T20:13Z",
+      "preview": "villainSoldierMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainSoldierMale2_00001_.glb",
+      "base": "villainSoldierMale2",
+      "intermediate": true,
+      "sizeBytes": 375820,
+      "mtime": "2026-03-22T20:23Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainSoldierMale2.glb",
+      "base": "villainSoldierMale2",
+      "intermediate": false,
+      "sizeBytes": 2262356,
+      "mtime": "2026-03-22T20:24Z",
+      "preview": "villainSoldierMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainSoldierMale3_00001_.glb",
+      "base": "villainSoldierMale3",
+      "intermediate": true,
+      "sizeBytes": 363284,
+      "mtime": "2026-03-22T21:14Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainSoldierMale3.glb",
+      "base": "villainSoldierMale3",
+      "intermediate": false,
+      "sizeBytes": 2444348,
+      "mtime": "2026-03-22T21:15Z",
+      "preview": "villainSoldierMale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueFemale1_00001_.glb",
+      "base": "villainUniqueFemale1",
+      "intermediate": true,
+      "sizeBytes": 362444,
+      "mtime": "2026-03-22T20:29Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueFemale1.glb",
+      "base": "villainUniqueFemale1",
+      "intermediate": false,
+      "sizeBytes": 2567720,
+      "mtime": "2026-03-22T20:30Z",
+      "preview": "villainUniqueFemale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueFemale2_00001_.glb",
+      "base": "villainUniqueFemale2",
+      "intermediate": true,
+      "sizeBytes": 361804,
+      "mtime": "2026-03-22T20:46Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueFemale2.glb",
+      "base": "villainUniqueFemale2",
+      "intermediate": false,
+      "sizeBytes": 2534848,
+      "mtime": "2026-03-22T20:47Z",
+      "preview": "villainUniqueFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueFemale3_00001_.glb",
+      "base": "villainUniqueFemale3",
+      "intermediate": true,
+      "sizeBytes": 362048,
+      "mtime": "2026-03-22T20:49Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueFemale3.glb",
+      "base": "villainUniqueFemale3",
+      "intermediate": false,
+      "sizeBytes": 2502580,
+      "mtime": "2026-03-22T20:50Z",
+      "preview": "villainUniqueFemale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueFemale4_00001_.glb",
+      "base": "villainUniqueFemale4",
+      "intermediate": true,
+      "sizeBytes": 361004,
+      "mtime": "2026-03-22T20:51Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueFemale4.glb",
+      "base": "villainUniqueFemale4",
+      "intermediate": false,
+      "sizeBytes": 2450492,
+      "mtime": "2026-03-22T20:52Z",
+      "preview": "villainUniqueFemale4.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueMale1_00001_.glb",
+      "base": "villainUniqueMale1",
+      "intermediate": true,
+      "sizeBytes": 363440,
+      "mtime": "2026-03-22T20:25Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueMale1.glb",
+      "base": "villainUniqueMale1",
+      "intermediate": false,
+      "sizeBytes": 2394308,
+      "mtime": "2026-03-22T20:26Z",
+      "preview": "villainUniqueMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueMale2_00001_.glb",
+      "base": "villainUniqueMale2",
+      "intermediate": true,
+      "sizeBytes": 362752,
+      "mtime": "2026-03-22T20:54Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "villainUniqueMale2.glb",
+      "base": "villainUniqueMale2",
+      "intermediate": false,
+      "sizeBytes": 2318624,
+      "mtime": "2026-03-22T20:55Z",
+      "preview": "villainUniqueMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "wagonDriver1_00001_.glb",
+      "base": "wagonDriver1",
+      "intermediate": true,
+      "sizeBytes": 363188,
+      "mtime": "2026-03-23T02:39Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "wagonDriver1.glb",
+      "base": "wagonDriver1",
+      "intermediate": false,
+      "sizeBytes": 1780236,
+      "mtime": "2026-03-23T02:40Z",
+      "preview": "wagonDriver1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "wall1_00001_.glb",
+      "base": "wall1",
+      "intermediate": true,
+      "sizeBytes": 94440,
+      "mtime": "2026-03-21T21:31Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "wall1.glb",
+      "base": "wall1",
+      "intermediate": false,
+      "sizeBytes": 805388,
+      "mtime": "2026-03-21T21:32Z",
+      "preview": "wall1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale2_00001_.glb",
+      "base": "warriorFemale2",
+      "intermediate": true,
+      "sizeBytes": 361484,
+      "mtime": "2026-03-21T19:46Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale2_00002_.glb",
+      "base": "warriorFemale2",
+      "intermediate": true,
+      "sizeBytes": 361120,
+      "mtime": "2026-03-22T17:53Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale2.glb",
+      "base": "warriorFemale2",
+      "intermediate": false,
+      "sizeBytes": 2397512,
+      "mtime": "2026-03-22T17:54Z",
+      "preview": "warriorFemale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale2B_00001_.glb",
+      "base": "warriorFemale2B",
+      "intermediate": true,
+      "sizeBytes": 1531224,
+      "mtime": "2026-03-21T19:50Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale2B.glb",
+      "base": "warriorFemale2B",
+      "intermediate": false,
+      "sizeBytes": 4331348,
+      "mtime": "2026-03-21T19:51Z",
+      "preview": "warriorFemale2B.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale3_00001_.glb",
+      "base": "warriorFemale3",
+      "intermediate": true,
+      "sizeBytes": 362288,
+      "mtime": "2026-03-22T17:57Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale3.glb",
+      "base": "warriorFemale3",
+      "intermediate": false,
+      "sizeBytes": 2436024,
+      "mtime": "2026-03-22T17:58Z",
+      "preview": "warriorFemale3.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale4_00001_.glb",
+      "base": "warriorFemale4",
+      "intermediate": true,
+      "sizeBytes": 361832,
+      "mtime": "2026-03-22T19:07Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale4.glb",
+      "base": "warriorFemale4",
+      "intermediate": false,
+      "sizeBytes": 2196964,
+      "mtime": "2026-03-22T19:08Z",
+      "preview": "warriorFemale4.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale5_00001_.glb",
+      "base": "warriorFemale5",
+      "intermediate": true,
+      "sizeBytes": 359860,
+      "mtime": "2026-03-23T22:43Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale5.glb",
+      "base": "warriorFemale5",
+      "intermediate": false,
+      "sizeBytes": 2331444,
+      "mtime": "2026-03-23T22:44Z",
+      "preview": "warriorFemale5.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale6_00001_.glb",
+      "base": "warriorFemale6",
+      "intermediate": true,
+      "sizeBytes": 360584,
+      "mtime": "2026-03-23T22:47Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale6.glb",
+      "base": "warriorFemale6",
+      "intermediate": false,
+      "sizeBytes": 2618596,
+      "mtime": "2026-03-23T22:49Z",
+      "preview": "warriorFemale6.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale7_00001_.glb",
+      "base": "warriorFemale7",
+      "intermediate": true,
+      "sizeBytes": 360656,
+      "mtime": "2026-03-23T22:56Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale7.glb",
+      "base": "warriorFemale7",
+      "intermediate": false,
+      "sizeBytes": 2109040,
+      "mtime": "2026-03-23T22:58Z",
+      "preview": "warriorFemale7.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale8_00001_.glb",
+      "base": "warriorFemale8",
+      "intermediate": true,
+      "sizeBytes": 361892,
+      "mtime": "2026-03-23T22:59Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale8.glb",
+      "base": "warriorFemale8",
+      "intermediate": false,
+      "sizeBytes": 2176852,
+      "mtime": "2026-03-23T23:01Z",
+      "preview": "warriorFemale8.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale9_00001_.glb",
+      "base": "warriorFemale9",
+      "intermediate": true,
+      "sizeBytes": 360124,
+      "mtime": "2026-03-24T00:24Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale9.glb",
+      "base": "warriorFemale9",
+      "intermediate": false,
+      "sizeBytes": 2656356,
+      "mtime": "2026-03-24T00:25Z",
+      "preview": "warriorFemale9.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale10_00001_.glb",
+      "base": "warriorFemale10",
+      "intermediate": true,
+      "sizeBytes": 360700,
+      "mtime": "2026-03-24T02:07Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale10.glb",
+      "base": "warriorFemale10",
+      "intermediate": false,
+      "sizeBytes": 1257448,
+      "mtime": "2026-03-24T02:09Z",
+      "preview": "warriorFemale10.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale11_00001_.glb",
+      "base": "warriorFemale11",
+      "intermediate": true,
+      "sizeBytes": 360688,
+      "mtime": "2026-03-24T02:18Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale11_00002_.glb",
+      "base": "warriorFemale11",
+      "intermediate": true,
+      "sizeBytes": 363152,
+      "mtime": "2026-03-24T02:21Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale11.glb",
+      "base": "warriorFemale11",
+      "intermediate": false,
+      "sizeBytes": 1609148,
+      "mtime": "2026-03-24T02:22Z",
+      "preview": "warriorFemale11.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale12_00001_.glb",
+      "base": "warriorFemale12",
+      "intermediate": true,
+      "sizeBytes": 360640,
+      "mtime": "2026-03-24T02:23Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorFemale12.glb",
+      "base": "warriorFemale12",
+      "intermediate": false,
+      "sizeBytes": 1921640,
+      "mtime": "2026-03-24T02:25Z",
+      "preview": "warriorFemale12.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorMale_00001_.glb",
+      "base": "warriorMale",
+      "intermediate": true,
+      "sizeBytes": 362228,
+      "mtime": "2026-03-21T18:19Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorMale.glb",
+      "base": "warriorMale",
+      "intermediate": false,
+      "sizeBytes": 2508552,
+      "mtime": "2026-03-21T18:20Z",
+      "preview": "warriorMale.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorMale1_00001_.glb",
+      "base": "warriorMale1",
+      "intermediate": true,
+      "sizeBytes": 363176,
+      "mtime": "2026-03-22T18:54Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorMale1.glb",
+      "base": "warriorMale1",
+      "intermediate": false,
+      "sizeBytes": 2356224,
+      "mtime": "2026-03-22T18:55Z",
+      "preview": "warriorMale1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorMale2_00001_.glb",
+      "base": "warriorMale2",
+      "intermediate": true,
+      "sizeBytes": 317308,
+      "mtime": "2026-03-21T18:28Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "warriorMale2.glb",
+      "base": "warriorMale2",
+      "intermediate": false,
+      "sizeBytes": 2491112,
+      "mtime": "2026-03-21T18:29Z",
+      "preview": "warriorMale2.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "water1_00001_.glb",
+      "base": "water1",
+      "intermediate": true,
+      "sizeBytes": 90832,
+      "mtime": "2026-03-21T21:56Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "water1.glb",
+      "base": "water1",
+      "intermediate": false,
+      "sizeBytes": 715452,
+      "mtime": "2026-03-21T21:57Z",
+      "preview": "water1.glb.png",
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "waterChannel1_00001_.glb",
+      "base": "waterChannel1",
+      "intermediate": true,
+      "sizeBytes": 95280,
+      "mtime": "2026-03-21T21:35Z",
+      "preview": null,
+      "tracker": null,
+      "starred": false
+    },
+    {
+      "file": "waterChannel1.glb",
+      "base": "waterChannel1",
+      "intermediate": false,
+      "sizeBytes": 1041944,
+      "mtime": "2026-03-21T21:36Z",
+      "preview": "waterChannel1.glb.png",
+      "tracker": null,
+      "starred": false
+    }
+  ]
+}
