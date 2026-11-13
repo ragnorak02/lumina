@@ -269,6 +269,14 @@ Lumina MUST NOT:
 - [x] Server hardening: localhost-only bind, safe launches (server/lib/launch.js), path containment
 - [x] Claude Count: match sessions to processes by status-line session_id + CLAUDE_PID (docs/fix-reports/claude-sessions.md)
 
+## Character pipeline (2026-11-13; report: docs/pipeline-report-2026-11-13.md)
+- [x] Numbered Hunyuan runs per model (rebuild keeps old runs), ComfyUI job queue + collector, no folder links
+- [x] Approve into versioned master library (shared_assets/3d/<category>/<id>/ + asset.meta.json + catalog)
+- [x] Assign models to games (package per game) + sync with in-sync / update-available / locally-modified status
+- [x] Pipeline › Models board (runs, 3D viewer, all actions)
+- [ ] Migrate existing concepts/models (scripts/migrate-pipeline-runs.js; dry run done)
+- [ ] First real ComfyUI generate through the new flow
+
 ## Fix list (reported 2026-11-13; done — see docs/fix-report-2026-11-13.md)
 - [x] Screenshot button (header, top right) never works. Cause: html2canvas 1.4.1 throws "unsupported color function" on modern CSS (color-mix). Each click also freezes the page ~0.7 s and leaves a hidden full-page copy (iframe) behind. Plan: capture natively in Electron (webContents.capturePage via IPC); browser fallback only.
 - [x] Lumina locks up. Prime suspect: the screenshot leak above (memory grows with every click). Re-check after that fix. Second suspect: the server runs inside the Electron main process, so any slow synchronous server work (e.g. the 60 s sync GAME_FOLDERS rescan in server.js) freezes the window.
