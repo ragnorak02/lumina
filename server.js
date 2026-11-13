@@ -23,6 +23,7 @@ const { Settings } = require('./server/lib/settings.js');
 const { resolveInside, isInside: isInsideDir } = require('./server/lib/safe-path.js');
 const launch = require('./server/lib/launch.js');
 const { mapLimit } = require('./scanners/scan_util.js');
+const pipelinePaths = require('./server/lib/pipeline-paths.js');
 const BROWSE_COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base' });
 
 /* ---- Symlink/junction loop guard for /api/browse ----
@@ -619,7 +620,9 @@ const routeCtx = {
     BASE_DIR, GAMES_DIR, PORT, HOST, MIME,
     settings, launch, resolveInside,
     jsonResponse, readBody, readJsonBody,
-    claudeMonitor, taskManager
+    claudeMonitor, taskManager,
+    // Generic SSE push on the existing /api/claude/events stream (e.g. 'pipeline-updated')
+    broadcast: (event, data) => claudeMonitor._broadcastSSE(event, data)
 };
 const ROUTES_DIR = path.join(BASE_DIR, 'server', 'routes');
 const routeModules = [];
@@ -978,7 +981,7 @@ const server = http.createServer(async (req, res) => {
         const catalog = assetSync.readJson(assetSync.CATALOG_PATH) || { assets: [] };
         const statuses = games.filter(g => g.sharedAssets && g.sharedAssets.enabled).map(g => {
             const syncState = assetSync.loadSyncState(g.dirPath);
-            const eligible = assetSync.matchAssets(catalog, g.sharedAssets.pools[0] || {}, g.sharedAssets.exclude || []);
+            const eligible = assetSync.matchAssets(catalog, (g.sharedAssets.pools || [])[0] || {}, g.sharedAssets.exclude || []);
             return {
                 id: g.id,
                 folder: g.folder,
@@ -1338,7 +1341,7 @@ const server = http.createServer(async (req, res) => {
 
     // ---- Pipeline Asset Tracker APIs ----
 
-    const PIPELINE_DIR = path.join(BASE_DIR, 'pipeline');
+    const PIPELINE_DIR = pipelinePaths.PIPELINE_DIR;  // honours LUMINA_PIPELINE_DIR (tests)
     const TRACKER_PATH = path.join(PIPELINE_DIR, 'tracker.json');
     const CONCEPTS_UNAPPROVED = path.join(PIPELINE_DIR, 'concepts', 'unapproved');
     const CONCEPTS_APPROVED = path.join(PIPELINE_DIR, 'concepts', 'approved');
@@ -2418,179 +2421,97 @@ const server = http.createServer(async (req, res) => {
 
     // ---- ComfyUI Generation API ----
 
-    const COMFYUI_URL = 'http://127.0.0.1:8189';
+    const COMFYUI_URL = String(settings.get().comfyui.url || 'http://127.0.0.1:8189').replace(/\/+$/, '');
     const WORKFLOW_PATH = path.join(PIPELINE_DIR, 'workflows', 'hunyuan_character.json');
     const FACE_PRESETS = { npc: 20000, player: 85000 };
 
-    // POST /api/pipeline/generate — queue a 3D generation job in ComfyUI
+    // POST /api/pipeline/generate — legacy entry point (Concept Review / Hunyuan "Generate 3D").
+    // Thin wrapper around POST /api/pipeline/models (server/routes/pipeline-models.js):
+    // creates concepts/generated/<modelName>/ with run-001 and queues it in ComfyUI.
+    // Keeps the old response fields and the tracker.json entry.
     if (pathname === '/api/pipeline/generate' && method === 'POST') {
-        readBody(req, (body) => {
+        readBody(req, async (body) => {
+            let data;
+            try { data = JSON.parse(body || '{}'); }
+            catch (e) { jsonResponse(res, 400, { error: 'Invalid JSON: ' + e.message }); return; }
+            const modelName = data && data.modelName;
+            const imageFile = data && data.imageFile; // filename in concepts/approved
+            const faceCount = Number(data && data.faceCount) || FACE_PRESETS.npc;
+            if (!modelName || !imageFile) {
+                jsonResponse(res, 400, { error: 'modelName and imageFile are required' });
+                return;
+            }
             try {
-                const data = JSON.parse(body);
-                const modelName = data.modelName;
-                const faceCount = data.faceCount || FACE_PRESETS.npc;
-                const imageFile = data.imageFile; // filename in pre-render folder
-
-                if (!modelName || !imageFile) {
-                    jsonResponse(res, 400, { error: 'modelName and imageFile are required' });
-                    return;
-                }
-
-                // Read workflow template
-                let workflow;
-                try {
-                    workflow = JSON.parse(fs.readFileSync(WORKFLOW_PATH, 'utf8'));
-                } catch (e) {
-                    jsonResponse(res, 500, { error: 'Workflow template not found: ' + e.message });
-                    return;
-                }
-
-                // Swap values in workflow
-                workflow['32'].inputs.string = modelName;       // String Constant — model name
-                workflow['30'].inputs.value = faceCount;         // INT Constant — face count
-                workflow['14'].inputs.image = imageFile;         // Load Image — concept art
-
-                // Randomize seeds so we don't get cached results
-                workflow['37'].inputs.seed = Math.floor(Math.random() * 9999999999999);
-                workflow['20'].inputs.seed = Math.floor(Math.random() * 9999999999999);
-
-                // Step 1: Upload the image to ComfyUI
-                const imagePath = path.join(CONCEPTS_APPROVED, imageFile);
-                if (!fs.existsSync(imagePath)) {
-                    jsonResponse(res, 400, { error: 'Image not found in pre-render: ' + imageFile });
-                    return;
-                }
-
-                const imageBuffer = fs.readFileSync(imagePath);
-                const boundary = '----LuminaUpload' + Date.now();
-                const uploadBody = Buffer.concat([
-                    Buffer.from(
-                        `--${boundary}\r\n` +
-                        `Content-Disposition: form-data; name="image"; filename="${imageFile}"\r\n` +
-                        `Content-Type: image/png\r\n\r\n`
-                    ),
-                    imageBuffer,
-                    Buffer.from(`\r\n--${boundary}--\r\n`)
-                ]);
-
-                const uploadUrl = new URL(COMFYUI_URL + '/upload/image');
-                const uploadReq = http.request({
-                    hostname: uploadUrl.hostname,
-                    port: uploadUrl.port,
-                    path: uploadUrl.pathname,
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'multipart/form-data; boundary=' + boundary,
-                        'Content-Length': uploadBody.length
-                    }
-                }, (uploadRes) => {
-                    let uploadData = '';
-                    uploadRes.on('data', chunk => { uploadData += chunk; });
-                    uploadRes.on('end', () => {
-                        if (uploadRes.statusCode !== 200) {
-                            jsonResponse(res, 502, { error: 'ComfyUI image upload failed', detail: uploadData });
-                            return;
-                        }
-
-                        // Step 2: Queue the workflow
-                        const promptBody = JSON.stringify({ prompt: workflow });
-                        const promptUrl = new URL(COMFYUI_URL + '/prompt');
-                        const promptReq = http.request({
-                            hostname: promptUrl.hostname,
-                            port: promptUrl.port,
-                            path: promptUrl.pathname,
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'Content-Length': Buffer.byteLength(promptBody)
-                            }
-                        }, (promptRes) => {
-                            let promptData = '';
-                            promptRes.on('data', chunk => { promptData += chunk; });
-                            promptRes.on('end', () => {
-                                try {
-                                    const result = JSON.parse(promptData);
-                                    // Update or create tracker entry — links 2D concept to 3D model
-                                    const tracker = readTracker();
-                                    const now = new Date().toISOString();
-                                    if (tracker.assets[modelName]) {
-                                        // Existing asset — update stage and link
-                                        const prev = tracker.assets[modelName].stage;
-                                        tracker.assets[modelName].stage = 'converting';
-                                        tracker.assets[modelName].conceptImage = 'pipeline/concepts/generated/' + imageFile;
-                                        tracker.assets[modelName].rawModel = 'output/' + modelName + '.glb';
-                                        tracker.assets[modelName].history.push({
-                                            from: prev,
-                                            to: 'converting',
-                                            at: now,
-                                            note: 'ComfyUI generation queued (' + faceCount + ' faces)'
-                                        });
-                                    } else {
-                                        // Auto-create tracker entry with 2D→3D link
-                                        tracker.assets[modelName] = {
-                                            id: modelName,
-                                            name: modelName,
-                                            stage: 'converting',
-                                            priority: faceCount >= 85000 ? 1 : 2,
-                                            targetGame: null,
-                                            category: 'uncategorized',
-                                            conceptImage: 'pipeline/concepts/generated/' + imageFile,
-                                            conceptPrompt: null,
-                                            conceptSource: 'chatgpt',
-                                            rejectionNote: null,
-                                            comfyWorkflow: 'workflows/hunyuan_character.json',
-                                            rawModel: 'output/' + modelName + '.glb',
-                                            blendFile: null,
-                                            exportedModel: null,
-                                            approvedPath: null,
-                                            faceCount: faceCount,
-                                            notes: null,
-                                            history: [
-                                                { from: null, to: 'converting', at: now, note: 'ComfyUI generation queued (' + faceCount + ' faces) from ' + imageFile }
-                                            ]
-                                        };
-                                    }
-                                    writeTracker(tracker);
-
-                                    // Move concept image from pre-render to generated
-                                    const srcImg = path.join(CONCEPTS_APPROVED, imageFile);
-                                    const destImg = path.join(CONCEPTS_GENERATED, imageFile);
-                                    try {
-                                        if (fs.existsSync(srcImg)) fs.renameSync(srcImg, destImg);
-                                    } catch (moveErr) {
-                                        // Non-fatal — image stays in pre-render
-                                    }
-
-                                    jsonResponse(res, 200, {
-                                        ok: true,
-                                        promptId: result.prompt_id,
-                                        modelName: modelName,
-                                        faceCount: faceCount,
-                                        imageFile: imageFile
-                                    });
-                                } catch (e) {
-                                    jsonResponse(res, 502, { error: 'ComfyUI prompt failed', detail: promptData });
-                                }
-                            });
-                        });
-                        promptReq.on('error', (e) => {
-                            jsonResponse(res, 502, { error: 'ComfyUI connection failed: ' + e.message });
-                        });
-                        promptReq.write(promptBody);
-                        promptReq.end();
-                    });
+                const pipelineModels = require('./server/routes/pipeline-models.js');
+                const asset = await pipelineModels.createFromConcept({ fromConcept: imageFile, id: modelName, faceCount });
+                const run = asset.runs[asset.runs.length - 1];
+                await updateLegacyTracker(asset, run, imageFile, faceCount).catch(err => {
+                    console.warn('[PIPELINE] tracker.json update failed:', err.message);
                 });
-                uploadReq.on('error', (e) => {
-                    jsonResponse(res, 502, { error: 'ComfyUI not reachable: ' + e.message });
+                jsonResponse(res, 200, {
+                    ok: true,
+                    promptId: run.promptId,
+                    modelName: asset.id,
+                    faceCount: faceCount,
+                    imageFile: imageFile,
+                    assetId: asset.id,
+                    run: run.id
                 });
-                uploadReq.write(uploadBody);
-                uploadReq.end();
-
             } catch (e) {
-                jsonResponse(res, 400, { error: 'Invalid JSON: ' + e.message });
+                const out = { error: e.message };
+                if (e.detail) out.detail = e.detail;
+                jsonResponse(res, e.status || 500, out);
             }
         });
         return;
+    }
+
+    // tracker.json entry for the legacy pipeline view (honours LUMINA_PIPELINE_DIR)
+    async function updateLegacyTracker(asset, run, imageFile, faceCount) {
+        const trackerPath = pipelinePaths.TRACKER_PATH;
+        let tracker;
+        try { tracker = JSON.parse(await fs.promises.readFile(trackerPath, 'utf8')); }
+        catch { tracker = { schemaVersion: 1, stages: PIPELINE_STAGES, assets: {} }; }
+        if (!tracker.assets || typeof tracker.assets !== 'object') tracker.assets = {};
+        const modelName = asset.id;
+        const now = new Date().toISOString();
+        const conceptImage = 'pipeline/concepts/generated/' + modelName + '/' + asset.concept;
+        const rawModel = 'pipeline/concepts/generated/' + modelName + '/runs/' + run.id + '/model.glb';
+        const note = 'ComfyUI generation queued (' + faceCount + ' faces) from ' + imageFile + ' as ' + run.id;
+        const t = tracker.assets[modelName];
+        if (t) {
+            const prev = t.stage;
+            t.stage = 'converting';
+            t.conceptImage = conceptImage;
+            t.rawModel = rawModel;
+            if (!Array.isArray(t.history)) t.history = [];
+            t.history.push({ from: prev, to: 'converting', at: now, note });
+        } else {
+            tracker.assets[modelName] = {
+                id: modelName,
+                name: modelName,
+                stage: 'converting',
+                priority: faceCount >= 85000 ? 1 : 2,
+                targetGame: null,
+                category: 'uncategorized',
+                conceptImage,
+                conceptPrompt: null,
+                conceptSource: 'chatgpt',
+                rejectionNote: null,
+                comfyWorkflow: 'workflows/hunyuan_character.json',
+                rawModel,
+                blendFile: null,
+                exportedModel: null,
+                approvedPath: null,
+                faceCount: faceCount,
+                notes: null,
+                history: [{ from: null, to: 'converting', at: now, note }]
+            };
+        }
+        await fs.promises.mkdir(path.dirname(trackerPath), { recursive: true });
+        const tmp = trackerPath + '.tmp';
+        await fs.promises.writeFile(tmp, JSON.stringify(tracker, null, 2));
+        await fs.promises.rename(tmp, trackerPath);
     }
 
     // GET /api/pipeline/generate/queue — check ComfyUI queue status

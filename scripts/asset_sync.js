@@ -18,7 +18,18 @@ const path = require('path');
 const crypto = require('crypto');
 
 const BASE_DIR = path.resolve(__dirname, '..');
-const SHARED_ASSETS_DIR = path.join(BASE_DIR, 'shared_assets');
+// Overrides (tests / spare instances): read once at load, so set them before require().
+//   LUMINA_SHARED_ASSETS_DIR -> master library (default shared_assets/)
+//   LUMINA_GAMES_DIR         -> game folders     (default games/, same as server.js)
+const SHARED_ASSETS_DIR = process.env.LUMINA_SHARED_ASSETS_DIR
+    ? path.resolve(process.env.LUMINA_SHARED_ASSETS_DIR)
+    : path.join(BASE_DIR, 'shared_assets');
+const GAMES_DIR = process.env.LUMINA_GAMES_DIR
+    ? path.resolve(process.env.LUMINA_GAMES_DIR)
+    : path.join(BASE_DIR, 'games');
+// Each synced asset gets its own folder: <targetDir>/<assetId>/<file>.
+// A game can opt out with sharedAssets.perAssetFolder: false (or pool.perAssetFolder: false).
+const DEFAULT_TARGET_DIR = 'assets/models/shared';
 const CATALOG_PATH = path.join(SHARED_ASSETS_DIR, 'catalog.json');
 const PACKAGES_PATH = path.join(SHARED_ASSETS_DIR, 'packages.json');
 
@@ -73,7 +84,8 @@ function findAssetMetas(dir) {
     return results;
 }
 
-function rebuildCatalog() {
+/** Build the catalog object in memory (no write). */
+function buildCatalog() {
     const metaFiles = findAssetMetas(SHARED_ASSETS_DIR);
     const assets = [];
 
@@ -103,12 +115,16 @@ function rebuildCatalog() {
 
     assets.sort((a, b) => a.id.localeCompare(b.id));
 
-    const catalog = {
+    return {
         generated: isoNow(),
         assetCount: assets.length,
         assets
     };
+}
 
+/** Build the catalog and write catalog.json (the --rebuild-catalog code path). */
+function rebuildCatalog() {
+    const catalog = buildCatalog();
     writeJson(CATALOG_PATH, catalog);
     return catalog;
 }
@@ -148,14 +164,28 @@ function resolvePackageAssets(catalog, packageIds, excludeIds) {
    Game discovery — find games with sharedAssets config
    ============================================================ */
 
+function isDirEntry(parent, entry) {
+    if (entry.isDirectory()) return true;
+    // Junctions / symlinked game folders report isSymbolicLink(): follow them.
+    if (entry.isSymbolicLink()) {
+        try { return fs.statSync(path.join(parent, entry.name)).isDirectory(); } catch { return false; }
+    }
+    return false;
+}
+
+/** Same id rule as server.js gameFoldersFrom(): lowercase, spaces/quotes -> '-', drop the rest. */
+function gameIdFor(folderName) {
+    return folderName.toLowerCase().replace(/['\s]+/g, '-').replace(/[^a-z0-9-]/g, '');
+}
+
 function discoverGames() {
     const games = [];
-    const gamesDir = path.join(BASE_DIR, 'games');
+    const gamesDir = GAMES_DIR;
     if (!fs.existsSync(gamesDir)) return games;
     const entries = fs.readdirSync(gamesDir, { withFileTypes: true });
 
     for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
+        if (!isDirEntry(gamesDir, entry)) continue;
         if (NON_GAME_DIRS.has(entry.name)) continue;
         if (entry.name.startsWith('.')) continue;
 
@@ -169,12 +199,15 @@ function discoverGames() {
         if (!hasConfig && !hasClaudeMd && !hasProjectGodot) continue;
 
         const config = hasConfig ? readJson(configPath) : {};
-        const id = entry.name.toLowerCase().replace(/['\s]+/g, '-').replace(/[^a-z0-9-]/g, '');
+        const id = gameIdFor(entry.name);
 
         games.push({
             id,
             folder: entry.name,
+            name: (config && (config.title || config.name)) || entry.name,
             dirPath,
+            configPath,
+            hasConfig,
             config: config || {},
             sharedAssets: (config && config.sharedAssets) || null
         });
@@ -192,11 +225,11 @@ function matchAssets(catalog, pool, excludeIds) {
         if (asset.status !== 'approved') return false;
         if (excludeIds && excludeIds.includes(asset.id)) return false;
         if (asset.dimension !== pool.dimension) return false;
-        if (!pool.categories.includes(asset.category)) return false;
-        if (!pool.themes.includes(asset.theme)) return false;
+        if (!(pool.categories || []).includes(asset.category)) return false;
+        if (!(pool.themes || []).includes(asset.theme)) return false;
 
         // Check at least one requested format is available
-        const hasFormat = pool.formats.some(fmt => asset.formats.includes(fmt));
+        const hasFormat = (pool.formats || []).some(fmt => (asset.formats || []).includes(fmt));
         if (!hasFormat) return false;
 
         return true;
@@ -204,13 +237,16 @@ function matchAssets(catalog, pool, excludeIds) {
 }
 
 function pickFile(assetMeta, preferredFormats) {
+    if (!assetMeta || !Array.isArray(assetMeta.files)) return null;
     // Return the first file matching preferred format order
-    for (const fmt of preferredFormats) {
+    for (const fmt of (preferredFormats || [])) {
         const file = assetMeta.files.find(f => f.format === fmt);
         if (file) return file;
     }
-    // Fallback: first non-mtl file
-    return assetMeta.files.find(f => f.format !== 'mtl') || assetMeta.files[0];
+    // With a format filter, never fall back to another format: package sync has no
+    // format check of its own, so it would otherwise sync the .png preview as the model.
+    if (preferredFormats && preferredFormats.length) return null;
+    return assetMeta.files.find(f => f.format !== 'mtl') || assetMeta.files[0] || null;
 }
 
 /* ============================================================
@@ -223,12 +259,35 @@ const SYNC_STATUS = {
     UPDATE_AVAILABLE: 'UPDATE_AVAILABLE',
     LOCAL_MODIFIED: 'LOCAL_MODIFIED',
     LOCAL_ONLY: 'LOCAL_ONLY',
-    SKIPPED_NO_FORMAT: 'SKIPPED_NO_FORMAT'
+    SKIPPED_NO_FORMAT: 'SKIPPED_NO_FORMAT',
+    SOURCE_MISSING: 'SOURCE_MISSING'
 };
+
+/**
+ * Where an asset file lands inside a game:
+ *   <game>/<targetDir>/<assetId>/<file>   (default)
+ *   <game>/<targetDir>/<file>             (pool.perAssetFolder === false, legacy flat layout)
+ */
+function targetFor(asset, file, pool, gameDirPath) {
+    const base = path.join(gameDirPath, pool.targetDir || DEFAULT_TARGET_DIR);
+    const targetDir = pool.perAssetFolder === false ? base : path.join(base, asset.id);
+    const targetPath = path.join(targetDir, file.name);
+    return { targetDir, targetPath, relTarget: path.relative(gameDirPath, targetPath).replace(/\\/g, '/') };
+}
+
+/** Game-level settings used as the "pool" for package-based sync. */
+function packagePool(sharedAssets) {
+    return {
+        formats: sharedAssets.formats || ['fbx', 'glb', 'gltf'],
+        targetDir: sharedAssets.targetDir || DEFAULT_TARGET_DIR,
+        perAssetFolder: sharedAssets.perAssetFolder
+    };
+}
 
 function loadSyncState(gameDirPath) {
     const syncPath = path.join(gameDirPath, '.asset_sync.json');
-    return readJson(syncPath) || { lastSync: null, syncedAssets: {} };
+    const state = readJson(syncPath) || {};
+    return { lastSync: state.lastSync || null, ...state, syncedAssets: state.syncedAssets || {} };
 }
 
 function saveSyncState(gameDirPath, state) {
@@ -240,42 +299,64 @@ function determineSyncAction(asset, assetMeta, pool, gameDirPath, syncState) {
     const file = pickFile(assetMeta, pool.formats);
     if (!file) return { status: SYNC_STATUS.SKIPPED_NO_FORMAT, asset, file: null, targetPath: null };
 
-    const targetDir = path.join(gameDirPath, pool.targetDir);
-    const targetPath = path.join(targetDir, file.name);
-    const sourceDir = path.join(SHARED_ASSETS_DIR, asset.path);
-    const sourcePath = path.join(sourceDir, file.name);
+    const { targetDir, targetPath, relTarget } = targetFor(asset, file, pool, gameDirPath);
+    const sourcePath = path.join(SHARED_ASSETS_DIR, asset.path, file.name);
+    const base = { asset, file, sourcePath, targetPath, targetDir, relTarget };
 
-    const prevSync = syncState.syncedAssets[asset.id];
-    const targetExists = fs.existsSync(targetPath);
-
-    if (!targetExists) {
-        if (prevSync) {
-            // Was synced before but file was deleted — treat as new
-            return { status: SYNC_STATUS.NEW_ASSET, asset, file, sourcePath, targetPath, targetDir };
-        }
-        return { status: SYNC_STATUS.NEW_ASSET, asset, file, sourcePath, targetPath, targetDir };
+    if (!fs.existsSync(sourcePath)) {
+        return { ...base, status: SYNC_STATUS.SOURCE_MISSING };
     }
 
-    // Target exists
+    // A previous sync only counts if it wrote this same target (entries from the old
+    // flat layout point elsewhere). Entries without targetPath are trusted as before.
+    let prevSync = syncState.syncedAssets[asset.id];
+    if (prevSync && prevSync.targetPath && prevSync.targetPath !== relTarget) prevSync = null;
+
+    if (!fs.existsSync(targetPath)) {
+        // Never synced, or synced before and the copy was deleted: copy it
+        return { ...base, status: SYNC_STATUS.NEW_ASSET };
+    }
+
     const targetHash = sha256(targetPath);
 
     if (!prevSync) {
         // File exists but was never synced by us
-        return { status: SYNC_STATUS.LOCAL_ONLY, asset, file, targetPath, targetHash };
+        return { ...base, status: SYNC_STATUS.LOCAL_ONLY, targetHash };
     }
 
     // Check if local file was modified since last sync
     if (targetHash !== prevSync.contentHash) {
-        return { status: SYNC_STATUS.LOCAL_MODIFIED, asset, file, targetPath, targetHash, prevHash: prevSync.contentHash };
+        return { ...base, status: SYNC_STATUS.LOCAL_MODIFIED, targetHash, prevHash: prevSync.contentHash };
     }
 
-    // Local file matches last sync — check if source has a newer version
+    // Local file matches last sync: is the master newer (new bytes, or a re-approve version bump)?
     const sourceHash = sha256(sourcePath);
-    if (sourceHash !== prevSync.contentHash) {
-        return { status: SYNC_STATUS.UPDATE_AVAILABLE, asset, file, sourcePath, targetPath, targetDir, sourceHash };
+    const newerVersion = Number(asset.version || 0) > Number(prevSync.version || 0);
+    if (sourceHash !== prevSync.contentHash || newerVersion) {
+        return { ...base, status: SYNC_STATUS.UPDATE_AVAILABLE, sourceHash };
     }
 
-    return { status: SYNC_STATUS.UP_TO_DATE, asset, file, targetPath };
+    return { ...base, status: SYNC_STATUS.UP_TO_DATE };
+}
+
+function recordSync(action, syncState) {
+    syncState.syncedAssets[action.asset.id] = {
+        version: action.asset.version,
+        contentHash: sha256(action.targetPath),
+        syncedFile: action.file.name,
+        targetPath: action.relTarget,           // relative to the game folder
+        syncedAt: isoNow()
+    };
+}
+
+function shouldExecute(action, force) {
+    switch (action.status) {
+        case SYNC_STATUS.NEW_ASSET:
+        case SYNC_STATUS.UPDATE_AVAILABLE: return true;
+        case SYNC_STATUS.LOCAL_MODIFIED:
+        case SYNC_STATUS.LOCAL_ONLY: return !!force;
+        default: return false;
+    }
 }
 
 function executeSync(action, syncState, force) {
@@ -284,33 +365,16 @@ function executeSync(action, syncState, force) {
         case SYNC_STATUS.UPDATE_AVAILABLE: {
             fs.mkdirSync(action.targetDir, { recursive: true });
             fs.copyFileSync(action.sourcePath, action.targetPath);
-            const hash = sha256(action.targetPath);
-            syncState.syncedAssets[action.asset.id] = {
-                version: action.asset.version,
-                contentHash: hash,
-                syncedFile: action.file.name,
-                targetPath: path.relative(path.dirname(action.targetPath).replace(/[/\\][^/\\]+$/, ''), action.targetPath).replace(/\\/g, '/'),
-                syncedAt: isoNow()
-            };
+            recordSync(action, syncState);
             return true;
         }
-        case SYNC_STATUS.LOCAL_MODIFIED: {
+        case SYNC_STATUS.LOCAL_MODIFIED:
+        case SYNC_STATUS.LOCAL_ONLY: {
             if (!force) return false;
-            // Create backup
-            const backupPath = action.targetPath + '.backup';
-            fs.copyFileSync(action.targetPath, backupPath);
-            // Re-copy from source
-            const sourceDir = path.join(SHARED_ASSETS_DIR, action.asset.path);
-            const sourcePath = path.join(sourceDir, action.file.name);
-            fs.copyFileSync(sourcePath, action.targetPath);
-            const hash = sha256(action.targetPath);
-            syncState.syncedAssets[action.asset.id] = {
-                version: action.asset.version,
-                contentHash: hash,
-                syncedFile: action.file.name,
-                targetPath: action.file.name,
-                syncedAt: isoNow()
-            };
+            // Keep the local file as <file>.backup, then re-copy the master
+            fs.copyFileSync(action.targetPath, action.targetPath + '.backup');
+            fs.copyFileSync(action.sourcePath, action.targetPath);
+            recordSync(action, syncState);
             return true;
         }
         default:
@@ -349,10 +413,8 @@ function syncGame(game, catalog, options) {
     if (usePackages) {
         // Package-based resolution
         const eligible = resolvePackageAssets(catalog, packageIds, excludeIds);
-        const formats = game.sharedAssets.formats || ['fbx', 'glb', 'gltf'];
-        const targetDir = game.sharedAssets.targetDir || 'assets/models/shared';
-        // Create a synthetic pool for determineSyncAction compatibility
-        const syntheticPool = { formats, targetDir };
+        // Synthetic pool for determineSyncAction: game-level formats / targetDir / perAssetFolder
+        const syntheticPool = packagePool(game.sharedAssets);
 
         for (const asset of eligible) {
             if (filterAssetId && asset.id !== filterAssetId) continue;
@@ -366,9 +428,7 @@ function syncGame(game, catalog, options) {
 
             const action = determineSyncAction(asset, assetMeta, syntheticPool, game.dirPath, syncState);
 
-            if (execute && (action.status === SYNC_STATUS.NEW_ASSET ||
-                            action.status === SYNC_STATUS.UPDATE_AVAILABLE ||
-                            (action.status === SYNC_STATUS.LOCAL_MODIFIED && force))) {
+            if (execute && shouldExecute(action, force)) {
                 try {
                     executeSync(action, syncState, force);
                     action.executed = true;
@@ -397,9 +457,7 @@ function syncGame(game, catalog, options) {
 
                 const action = determineSyncAction(asset, assetMeta, pool, game.dirPath, syncState);
 
-                if (execute && (action.status === SYNC_STATUS.NEW_ASSET ||
-                                action.status === SYNC_STATUS.UPDATE_AVAILABLE ||
-                                (action.status === SYNC_STATUS.LOCAL_MODIFIED && force))) {
+                if (execute && shouldExecute(action, force)) {
                     try {
                         executeSync(action, syncState, force);
                         action.executed = true;
@@ -612,6 +670,7 @@ function printResults(allResults, execute) {
                 case SYNC_STATUS.UPDATE_AVAILABLE: totalUpdates++; break;
                 case SYNC_STATUS.LOCAL_MODIFIED:
                 case SYNC_STATUS.LOCAL_ONLY: totalConflicts++; break;
+                case SYNC_STATUS.SOURCE_MISSING: totalErrors++; break;
             }
         }
 
@@ -717,7 +776,21 @@ function main() {
 }
 
 // Export for server.js API usage
-module.exports = { rebuildCatalog, discoverGames, syncGame, matchAssets, readJson, writeJson, loadSyncState, loadPackages, writePackages, resolvePackageAssets, SHARED_ASSETS_DIR, CATALOG_PATH, PACKAGES_PATH };
+// (also used by server/lib/asset-library.js). All of these use synchronous fs.
+// Plan a sync = syncGame(game, catalog, {execute:false}); execute = {execute:true, force}.
+module.exports = {
+    // catalog
+    buildCatalog, rebuildCatalog, findAssetMetas,
+    // games and resolution
+    discoverGames, gameIdFor, matchAssets, resolvePackageAssets, pickFile, packagePool, targetFor,
+    // sync
+    syncGame, determineSyncAction, executeSync, shouldExecute, loadSyncState, saveSyncState,
+    // packages
+    loadPackages, writePackages,
+    // status / helpers
+    showStatus, readJson, writeJson, sha256, isoNow,
+    SYNC_STATUS, BASE_DIR, SHARED_ASSETS_DIR, GAMES_DIR, CATALOG_PATH, PACKAGES_PATH, DEFAULT_TARGET_DIR
+};
 
 // Run CLI if called directly
 if (require.main === module) {
