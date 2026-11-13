@@ -165,7 +165,7 @@
     if (!b) return;
     var dark = L.theme.get() === 'dark';
     b.setAttribute('aria-checked', dark ? 'true' : 'false');
-    b.title = dark ? 'Dark mode on (click for light mode)' : 'Light mode on (click for dark mode)';
+    b.title = dark ? 'Dark mode (click for light mode)' : 'Light mode (click for dark mode)';
   }
   L.theme.onChange(syncThemeButton);
   syncThemeButton();
@@ -404,6 +404,26 @@
     });
   })();
 
+
+  /* ---------- Usage section: collapsed shows Claude only ---------- */
+  (function usageToggle() {
+    var wrap = document.getElementById('shell-usage');
+    var btn = document.getElementById('usage-toggle');
+    if (!wrap || !btn) return;
+    function apply(open) {
+      wrap.classList.toggle('is-collapsed', !open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.title = open ? 'Hide ChatGPT and ComfyUI' : 'Show ChatGPT and ComfyUI';
+    }
+    var open = false;
+    try { open = localStorage.getItem('lumina-usage-expanded') === '1'; } catch (e) {}
+    apply(open);
+    btn.addEventListener('click', function () {
+      open = !open;
+      try { localStorage.setItem('lumina-usage-expanded', open ? '1' : '0'); } catch (e) {}
+      apply(open);
+    });
+  })();
 
   /* ---------- Energy bars + status dots ----------
      GET /api/usage →
