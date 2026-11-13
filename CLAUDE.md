@@ -140,7 +140,7 @@ Lumina MUST NOT:
 - [x] JSON parsing resilient to missing keys
 - [x] Error states gracefully handled (loading/empty/error states in every tab)
 - [x] No blocking UI during scans (scans run async; /api/claude/agents stays <5 ms during rescans)
-- [ ] Test large-scale portfolio load
+- [x] Test large-scale portfolio load (50 synthetic games: cold 1.28 s, warm 1.1 ms; docs/fix-reports/lockups.md)
 
 ---
 
@@ -267,12 +267,12 @@ Lumina MUST NOT:
 - [x] Batocera (Raspberry Pi) device card: SSH + Claude-session status, reboot/shutdown, reload games
 - [x] Claude usage: status line (scripts/claude-statusline.js) + OTLP receiver → per-session cost & per-model breakdown
 - [x] Server hardening: localhost-only bind, safe launches (server/lib/launch.js), path containment
-- [ ] Claude Count: match sessions to processes by status-line session_id (monitor heuristic sometimes mislabels)
+- [x] Claude Count: match sessions to processes by status-line session_id + CLAUDE_PID (docs/fix-reports/claude-sessions.md)
 
-## Fix list (reported 2026-11-13, not started)
-- [ ] Screenshot button (header, top right) never works. Cause: html2canvas 1.4.1 throws "unsupported color function" on modern CSS (color-mix). Each click also freezes the page ~0.7 s and leaves a hidden full-page copy (iframe) behind. Plan: capture natively in Electron (webContents.capturePage via IPC); browser fallback only.
-- [ ] Lumina locks up. Prime suspect: the screenshot leak above (memory grows with every click). Re-check after that fix. Second suspect: the server runs inside the Electron main process, so any slow synchronous server work (e.g. the 60 s sync GAME_FOLDERS rescan in server.js) freezes the window.
-- [ ] Theme orb: merge the day and night looks into one design (details to be agreed with Nick).
+## Fix list (reported 2026-11-13; done — see docs/fix-report-2026-11-13.md)
+- [x] Screenshot button (header, top right) never works. Cause: html2canvas 1.4.1 throws "unsupported color function" on modern CSS (color-mix). Each click also freezes the page ~0.7 s and leaves a hidden full-page copy (iframe) behind. Plan: capture natively in Electron (webContents.capturePage via IPC); browser fallback only.
+- [x] Lumina locks up. Prime suspect: the screenshot leak above (memory grows with every click). Re-check after that fix. Second suspect: the server runs inside the Electron main process, so any slow synchronous server work (e.g. the 60 s sync GAME_FOLDERS rescan in server.js) freezes the window.
+- [x] Theme orb: merge the day and night looks into one design (details to be agreed with Nick).
 
 ---
 
@@ -296,5 +296,5 @@ Lumina MUST NOT:
 # Current Focus
 
 Current Goal: Phase 13 — UI overhaul polish
-Current Task: Fix Claude Count session matching; large-portfolio load test
+Current Task: Character pipeline (concept → Hunyuan runs → review → approve → games), see plan
 Next Milestone: Phase 9 packaging (installer, tray)
