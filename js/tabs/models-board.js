@@ -271,10 +271,12 @@ window.ModelsBoard = (function () {
                   '<div class="mb-d-scroll">' +
                     '<div class="mb-d-media">' +
                       '<figure class="mb-d-concept pl-checker" id="mb-d-concept"></figure>' +
-                      '<div class="mb-d-viewer" id="mb-d-viewer"><div class="mb-v-overlay" id="mb-v-overlay"></div></div>' +
+                      '<div class="mb-d-viewer" id="mb-d-viewer"><div class="mb-v-overlay" id="mb-v-overlay"></div>' +
+                        '<button type="button" class="mb-v-grid" data-act="grid-toggle" aria-pressed="true" title="Show / hide the floor grid">Grid</button></div>' +
                     '</div>' +
                     '<div class="mb-d-runs" id="mb-d-runs" role="tablist" aria-label="Runs"></div>' +
                     '<div class="mb-d-runinfo" id="mb-d-runinfo"></div>' +
+                    '<div class="mb-d-props" id="mb-d-props"></div>' +
                     '<div class="mb-d-actions" id="mb-d-actions"></div>' +
                     '<section class="mb-d-section"><div class="mb-d-section-head"><span class="l-label">Games</span><span class="pl-spacer"></span>' +
                       '<button type="button" class="l-btn sm ghost" data-act="games-refresh">' + L.icon('refresh', 14) + 'Refresh</button></div>' +
@@ -301,6 +303,7 @@ window.ModelsBoard = (function () {
             overlay: rootEl.querySelector('#mb-v-overlay'),
             runs: rootEl.querySelector('#mb-d-runs'),
             runinfo: rootEl.querySelector('#mb-d-runinfo'),
+            props: rootEl.querySelector('#mb-d-props'),
             actions: rootEl.querySelector('#mb-d-actions'),
             games: rootEl.querySelector('#mb-d-games'),
             history: rootEl.querySelector('#mb-d-history')
@@ -322,6 +325,14 @@ window.ModelsBoard = (function () {
             if (c) focusId = c.getAttribute('data-id');
         });
 
+        els.wrap.addEventListener('change', function (e) {
+            var p = e.target.closest('[data-prop]');
+            if (p) saveProp(p.getAttribute('data-prop'), p.value);
+        });
+        els.wrap.addEventListener('keydown', function (e) {
+            var p = e.target.closest('input[data-prop]');
+            if (p && e.key === 'Enter') { e.preventDefault(); p.blur(); }
+        });
         els.wrap.addEventListener('click', function (e) {
             var b = e.target.closest('[data-d], [data-act], [data-run]');
             if (!b || b.disabled) return;
@@ -516,6 +527,7 @@ window.ModelsBoard = (function () {
             ? '<img src="' + esc(a.conceptUrl) + '" alt="Concept art for ' + esc(displayName(a)) + '"><figcaption>Concept</figcaption>'
             : '<div class="l-empty"><p>No concept image</p></div>';
         renderDetailRuns(a);
+        renderDetailProps(a);
         renderDetailActions();
         renderDetailGames();
         renderDetailHistory(a);
@@ -567,6 +579,29 @@ window.ModelsBoard = (function () {
             (r.error ? '<div class="mb-run-error">' + esc(r.error) + '</div>' : '');
     }
 
+    /* Name + category, edited in place (saved on change; Approve uses them). */
+    function renderDetailProps(a) {
+        if (!els.props) return;
+        if (els.props.contains(document.activeElement) && els.props.dataset.id === a.id) return; // keep what is being typed
+        els.props.dataset.id = a.id;
+        els.props.innerHTML =
+            '<label class="l-field mb-prop-name">Name<input class="l-input" data-prop="name" maxlength="80" value="' + esc(displayName(a)) + '"></label>' +
+            '<label class="l-field mb-prop-cat">Category<select class="l-select" data-prop="category">' + categoryOptions(a.category || 'characters') + '</select></label>' +
+            '<span class="mb-sub mb-prop-hint">Approve uses this name and category' + (a.approvedVersion ? ' · library v' + esc(a.approvedVersion) : '') + '</span>';
+    }
+    function saveProp(field, value) {
+        var a = detail && findAsset(detail.id);
+        if (!a) return;
+        var cur = field === 'name' ? displayName(a) : (a.category || 'characters');
+        value = String(value || '').trim();
+        if (!value || value === cur) { renderDetailProps(a); return; }
+        var body = {}; body[field] = value;
+        api(mpath(a.id), { method: 'PATCH', body: body, errorPrefix: 'Save ' + field }).then(function (res) {
+            if (res) upsert(res); else refreshAsset(a.id);
+            L.toast((field === 'name' ? 'Renamed to ' : 'Category set to ') + value, 'ok');
+        }).catch(function () { renderDetailProps(a); });
+    }
+
     function renderDetailActions() {
         var a = detail && findAsset(detail.id);
         if (!a) return;
@@ -575,7 +610,7 @@ window.ModelsBoard = (function () {
         var done = r && r.status === 'done';
         var h = '<div class="mb-act-row">';
         if (!rejected) {
-            h += btn('approve', 'check', 'Approve this run', 'primary', !done, done ? '' : 'Pick a finished run first');
+            h += btn('approve', 'check', 'Approve this run', 'primary mb-approve-big', !done, done ? 'Copy this run into the library using the name and category below' : 'Pick a finished run first');
             h += btn('rebuild', 'refresh', 'Rebuild…', '', false, 'Queue a new run (keeps the old ones)');
             h += btn('choose', 'pin', a.chosenRun === (r && r.id) ? 'Chosen' : 'Choose', '', !done || a.chosenRun === r.id, 'Mark this run as the chosen one (no copy)');
             h += btn('delete-run', 'trash', 'Delete run', 'danger', !r || inFlight(r), r && inFlight(r) ? 'Wait for the run to finish' : 'Move this run to pipeline/trash');
@@ -660,6 +695,9 @@ window.ModelsBoard = (function () {
         V.scene.background = new V.T.Color(bg.int);
         if (V.grid) { V.scene.remove(V.grid); V.grid.geometry.dispose(); V.grid.material.dispose(); }
         V.grid = new V.T.GridHelper(10, 20, tokenInt('--faint', bg.rgb, '#888888').int, tokenInt('--line-strong', bg.rgb, '#999999').int);
+        if (V.gridOff === undefined) { try { V.gridOff = localStorage.getItem('mb-grid-off') === '1'; } catch (e) { V.gridOff = false; } }
+        V.grid.visible = !V.gridOff;
+        syncGridBtn();
         V.scene.add(V.grid);
         viewerRenderOnce();
     }
@@ -688,11 +726,19 @@ window.ModelsBoard = (function () {
             viewerAttach();
             new T.GLTFLoader().load(url, function (gltf) {
                 if (token !== V.token || !detail) { disposeObject(gltf.scene); return; }
+                // Same model, another run: keep the exact camera so runs compare at the same angle
+                var keep = V.model && V.modelAsset === detail.id
+                    ? { pos: V.camera.position.clone(), tgt: V.controls.target.clone(), near: V.camera.near, far: V.camera.far } : null;
                 clearModel();
                 V.model = gltf.scene;
                 V.url = url;
                 V.scene.add(gltf.scene);
-                fitCamera(T, gltf.scene);
+                V.modelAsset = detail.id;
+                if (keep) {
+                    V.camera.position.copy(keep.pos); V.controls.target.copy(keep.tgt);
+                    V.camera.near = keep.near; V.camera.far = keep.far; V.camera.updateProjectionMatrix();
+                    V.controls.update();
+                } else fitCamera(T, gltf.scene);
                 setOverlay('');
                 viewerStartLoop();
             }, undefined, function (err) {
@@ -814,7 +860,8 @@ window.ModelsBoard = (function () {
         if (!a) return;
         var r = findRun(a, detail.run);
         switch (act) {
-            case 'approve': return openApproveModal(a, r);
+            case 'approve': return doApprove(a, r);
+            case 'grid-toggle': return toggleGrid();
             case 'rebuild': return openRebuildMenu(a, b);
             case 'choose': return doChoose(a, r, b);
             case 'delete-run': return doDeleteRun(a, r);
@@ -860,7 +907,36 @@ window.ModelsBoard = (function () {
         };
     }
 
-    /* ---- Approve ---- */
+    /* ---- Approve: one click with the panel's name + category; replacing an existing library version asks first ---- */
+    function doApprove(a, r) {
+        if (!r || r.status !== 'done') return;
+        var go = function () {
+            api(mpath(a.id, '/approve'), { method: 'POST', body: { run: r.id, category: a.category || 'characters', name: displayName(a) }, errorPrefix: 'Approve failed' }).then(function (res) {
+                var lib = (res && res.library) || {};
+                L.toast('Approved ' + displayName(a) + ' (' + r.id + ') → library v' + (lib.version || '?'), 'ok');
+                if (res && res.asset) upsert(res.asset); else refreshAsset(a.id);
+                closeDetail();
+            }).catch(function () {});
+        };
+        if (a.approvedVersion) {
+            L.confirm('The library already has ' + displayName(a) + ' v' + a.approvedVersion + (a.chosenRun ? ' (from ' + a.chosenRun + ')' : '') +
+                '. Replace it with ' + r.id + ' as v' + (a.approvedVersion + 1) + '? Games using it will show "update available".',
+                { title: 'Replace library version?', okLabel: 'Replace with ' + r.id }).then(function (ok) { if (ok) go(); });
+        } else go();
+    }
+    function toggleGrid() {
+        V.gridOff = !V.gridOff;
+        try { localStorage.setItem('mb-grid-off', V.gridOff ? '1' : '0'); } catch (e) {}
+        if (V.grid) V.grid.visible = !V.gridOff;
+        syncGridBtn();
+        viewerRenderOnce();
+    }
+    function syncGridBtn() {
+        var b = els.viewer && els.viewer.querySelector('.mb-v-grid');
+        if (b) { b.setAttribute('aria-pressed', V.gridOff ? 'false' : 'true'); b.classList.toggle('is-off', !!V.gridOff); }
+    }
+
+    /* ---- Approve (old modal, kept but unused) ---- */
     function openApproveModal(a, r) {
         if (!r || r.status !== 'done') return;
         var body = formBody(

@@ -184,3 +184,17 @@
   .mb-diff-cols { grid-template-columns: 1fr; }
   .mb-diff-cols > div + div { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* Detail: name/category fields, big approve, grid toggle */
+#mode-pipeline .mb-d-props { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+#mode-pipeline .mb-d-props .l-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--fz-12); font-weight: 700; color: var(--muted); }
+#mode-pipeline .mb-prop-name { flex: 1 1 260px; max-width: 420px; }
+#mode-pipeline .mb-prop-cat { flex: 0 1 200px; }
+#mode-pipeline .mb-prop-hint { flex: 1 1 100%; }
+#mode-pipeline .l-btn.mb-approve-big { height: 46px; padding: 0 22px; font-size: 16px; font-weight: 800; border-radius: 12px; }
+#mode-pipeline .mb-v-grid {
+  position: absolute; left: 50px; top: 8px; z-index: 2; height: 22px; padding: 0 10px; border-radius: 999px; cursor: pointer;
+  font: 700 var(--fz-12)/1 var(--font); color: var(--text); background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+#mode-pipeline .mb-v-grid.is-off { color: var(--muted); background: color-mix(in srgb, var(--panel) 85%, transparent); border-color: var(--line); text-decoration: line-through; }

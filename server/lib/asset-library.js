@@ -170,6 +170,9 @@ async function approve(opts) {
 
         const metaPath = path.join(dir, 'asset.meta.json');
         const prev = await readJsonFile(metaPath);
+        // Never overwrite a library folder that was not made by approving this same model
+        if (prev && prev.id && prev.id !== assetId) throw httpError(409, `${category}/${assetId} already holds a different asset (${prev.id})`);
+        if (!prev && (await fsp.readdir(dir)).length) throw httpError(409, `shared_assets/3d/${category}/${assetId} already exists and was not created by Approve — rename the model first`);
         const version = (Number(prev && prev.version) || 0) + 1;
         const now = nowIso();
 
