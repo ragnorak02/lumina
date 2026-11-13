@@ -745,6 +745,27 @@ async function reject(id, body = {}) {
     return { ok: true };
 }
 
+/** Move every rejected model folder (concepts/rejected/<id>/ with asset.json) into trash/rejected-<ts>/. */
+async function trashRejected() {
+    const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const moved = [];
+    let entries = [];
+    try { entries = await fs.promises.readdir(P.REJECTED_DIR, { withFileTypes: true }); } catch { entries = []; }
+    for (const e of entries) {
+        if (!e.isDirectory() || !ID_RE.test(e.name)) continue;
+        await withLock('asset:' + e.name, async () => {
+            const src = resolveInside(P.REJECTED_DIR, e.name);
+            if (!src || !(await exists(path.join(src, 'asset.json')))) return;
+            const dest = resolveInside(P.TRASH_DIR, path.join('rejected-' + ts, e.name));
+            if (!dest || await exists(dest)) return;
+            await move(src, dest);
+            moved.push(e.name);
+        });
+    }
+    moved.forEach(id => broadcast({ id, status: 'deleted', run: null }));
+    return { moved, trashDir: 'pipeline/trash/rejected-' + ts };
+}
+
 async function restore(id) {
     checkId(id);
     const api = await withLock('asset:' + id, async () => {
@@ -890,6 +911,10 @@ async function route(req, res, url) {
         if (m !== 'GET') throw new HttpError(405, 'Method not allowed');
         return send(res, 200, await listJobs());
     }
+    if (p === '/api/pipeline/rejected/trash') {
+        if (m !== 'POST') throw new HttpError(405, 'Method not allowed');
+        return send(res, 200, await trashRejected());
+    }
     if (p === '/api/pipeline/models') {
         if (m === 'GET') return send(res, 200, { assets: await listAssets() });
         if (m === 'POST') return send(res, 200, await createFromConcept(await readBodyJson(req)));
@@ -946,7 +971,7 @@ module.exports = {
 
     async handle(req, res, url, c) {
         const p = url.pathname;
-        if (p !== '/api/pipeline/jobs' && p !== '/api/pipeline/models' && !p.startsWith('/api/pipeline/models/')) return false;
+        if (p !== '/api/pipeline/jobs' && p !== '/api/pipeline/models' && p !== '/api/pipeline/rejected/trash' && !p.startsWith('/api/pipeline/models/')) return false;
         if (p.endsWith('/games')) return false; // pipeline-library.js (P2)
         if (!ctx) ctx = c;
         try {

@@ -33,11 +33,11 @@ window.ModelsBoard = (function () {
     var DEFAULT_CATEGORIES = ['characters', 'npcs', 'creatures', 'props', 'buildings', 'environment', 'foliage'];
     var COLUMNS = [
         { key: 'generating', label: 'Generating', statuses: ['queued', 'generating'], pill: 'accent' },
-        { key: 'review',     label: 'Review',     statuses: ['review'],               pill: 'warn' },
+        { key: 'review',     label: 'Needs review',     statuses: ['review'],               pill: 'warn' },
         { key: 'approved',   label: 'Approved',   statuses: ['approved'],             pill: 'ok' },
-        { key: 'rejected',   label: 'Rejected',   statuses: ['rejected'],             pill: 'bad' }
+        { key: 'rejected',   label: 'Pending delete',   statuses: ['rejected'],             pill: 'bad' }
     ];
-    var STATUS_LABEL = { queued: 'Queued', generating: 'Generating', review: 'Review', approved: 'Approved', rejected: 'Rejected' };
+    var STATUS_LABEL = { queued: 'Queued', generating: 'Generating', review: 'Needs review', approved: 'Approved', rejected: 'Pending delete' };
     var STATUS_PILL = { queued: 'accent', generating: 'accent', review: 'warn', approved: 'ok', rejected: 'bad' };
     var RUN_PILL = { queued: 'accent', generating: 'accent', done: 'ok', failed: 'bad' };
     var GAME_STATUS = {
@@ -143,6 +143,20 @@ window.ModelsBoard = (function () {
     /* ============================================================
        DATA
        ============================================================ */
+    /* "Delete all" in Pending delete: every rejected model folder moves to pipeline/trash (recoverable). */
+    function purgeRejected() {
+        var n = assets.filter(function (a) { return a.status === 'rejected'; }).length;
+        if (!n) return;
+        L.confirm('Move all ' + plural(n, 'model') + ' in Pending delete to pipeline/trash? They leave the board; the files can still be recovered from the trash folder.', { title: 'Delete all pending', okLabel: 'Delete ' + plural(n, 'model'), danger: true }).then(function (ok) {
+            if (!ok) return;
+            L.api('/api/pipeline/rejected/trash', { method: 'POST', body: {}, errorPrefix: 'Delete pending' }).then(function (r) {
+                if (detail && r.moved && r.moved.indexOf(detail.id) !== -1) closeDetail();
+                L.toast('Moved ' + plural(r.moved.length, 'model') + ' to pipeline/trash', 'ok');
+                load();
+            }).catch(function () {});
+        });
+    }
+
     function load() {
         var seq = ++loadSeq;
         loading = true;
@@ -299,6 +313,7 @@ window.ModelsBoard = (function () {
         els.board.addEventListener('click', function (e) {
             if (e.target.closest('[data-retry]')) { load(); return; }
             if (e.target.closest('[data-new]')) { openNewModal(); return; }
+            if (e.target.closest('[data-purge]')) { purgeRejected(); return; }
             var c = e.target.closest('.mb-card');
             if (c) openDetail(c.getAttribute('data-id'));
         });
@@ -326,8 +341,10 @@ window.ModelsBoard = (function () {
     function renderBar() {
         var cats = categories();
         if (category && cats.indexOf(category) === -1) cats.push(category);
-        els.cat.innerHTML = '<option value="">All categories</option>' + cats.map(function (c) {
-            return '<option value="' + esc(c) + '"' + (c === category ? ' selected' : '') + '>' + esc(c.charAt(0).toUpperCase() + c.slice(1)) + '</option>';
+        var counts = {};
+        assets.forEach(function (a) { if (a.category) counts[a.category] = (counts[a.category] || 0) + 1; });
+        els.cat.innerHTML = '<option value="">All categories (' + assets.length + ')</option>' + cats.map(function (c) {
+            return '<option value="' + esc(c) + '"' + (c === category ? ' selected' : '') + '>' + esc(c.charAt(0).toUpperCase() + c.slice(1)) + ' (' + (counts[c] || 0) + ')</option>';
         }).join('');
         renderJobsPill();
     }
@@ -390,6 +407,7 @@ window.ModelsBoard = (function () {
             var list = byCol[c.key];
             return '<section class="mb-col" data-col="' + c.key + '" aria-label="' + esc(c.label) + '">' +
                 '<header class="mb-col-head"><span class="l-dot ' + c.pill + '"></span><span class="l-label">' + esc(c.label) + '</span>' +
+                (c.key === 'rejected' && byCol.rejected.length ? '<button type="button" class="l-btn sm danger mb-purge" data-purge title="Move every model in Pending delete to pipeline/trash">' + L.icon('trash', 14) + 'Delete all</button>' : '') +
                 '<span class="mb-col-count l-num">' + list.length + '</span></header>' +
                 '<div class="mb-col-body">' +
                 (list.length ? list.map(cardHtml).join('') : '<div class="mb-col-empty">' + (q || category ? 'No matches' : 'Empty') + '</div>') +
