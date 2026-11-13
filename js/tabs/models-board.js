@@ -344,7 +344,19 @@ window.ModelsBoard = (function () {
         els.jobs.innerHTML = '<span class="l-dot accent"></span>' + esc(plural(n, 'job')) + ' running';
     }
 
+    /* Re-rendering rebuilds the columns; keep each column's scroll position (and the board's) across it. */
     function renderBoard() {
+        if (!els.board) return;
+        var keep = { board: els.board.scrollLeft, cols: {} };
+        els.board.querySelectorAll('.mb-col[data-col] .mb-col-body').forEach(function (b) { keep.cols[b.parentNode.dataset.col] = b.scrollTop; });
+        renderBoardNow();
+        els.board.scrollLeft = keep.board;
+        els.board.querySelectorAll('.mb-col[data-col] .mb-col-body').forEach(function (b) {
+            var t = keep.cols[b.parentNode.dataset.col];
+            if (t) b.scrollTop = t;
+        });
+    }
+    function renderBoardNow() {
         if (!els.board) return;
         if (loading && !assets.length) {
             els.board.innerHTML = COLUMNS.map(function (c) {
