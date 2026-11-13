@@ -548,3 +548,8 @@ body.is-docked .mode-content { padding: 10px; }
 :root[data-theme="dark"] { --shell-bg: linear-gradient(90deg, #26396a 0%, #303168 55%, #3c2c62 100%); --shell-line: rgba(160, 180, 255, 0.22); }
 #app-shell { background: var(--shell-bg); border-color: var(--shell-line); }
 #app-shell .shell-sep { background: var(--shell-line); }
+
+/* Header search fills the free space up to the usage section */
+#app-shell .shell-search { flex: 1 1 260px; max-width: none; }
+#app-shell .shell-spacer { flex: 0 0 0; }
+.shell-search input:focus, .shell-search input:focus-visible { outline: 0; box-shadow: none; border: 0; }

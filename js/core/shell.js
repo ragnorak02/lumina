@@ -283,6 +283,7 @@
     function position() {
       if (!panel) return;
       var r = input.closest('.shell-search').getBoundingClientRect();
+      panel.style.width = Math.max(440, Math.min(r.width, 720)) + 'px';
       panel.style.top = (r.bottom + 6) + 'px';
       panel.style.left = Math.max(8, Math.min(r.left, window.innerWidth - panel.offsetWidth - 8)) + 'px';
     }
