@@ -70,15 +70,35 @@
 
     <div class="shell-group shell-tools">
       <button type="button" class="shell-tool" id="btn-screenshot" aria-label="Screenshot to clipboard" title="Screenshot to clipboard"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
-      <button type="button" class="theme-orb" id="btn-theme" role="switch" aria-checked="false" aria-label="Dark mode">
-        <span class="theme-orb-inner" aria-hidden="true">
-          <span class="theme-face day">
-            <svg width="30" height="30" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.6" fill="#ffb020"/><path d="M12 2.6v2.3M12 19.1v2.3M2.6 12h2.3M19.1 12h2.3M5.4 5.4l1.6 1.6M17 17l1.6 1.6M5.4 18.6L7 17M17 7l1.6-1.6" stroke="#ff9500" stroke-width="2" stroke-linecap="round"/></svg>
-          </span>
-          <span class="theme-face night">
-            <svg width="30" height="30" viewBox="0 0 24 24"><path d="M19.5 14.6A7.6 7.6 0 1 1 9.4 4.5a6.1 6.1 0 0 0 10.1 10.1z" fill="#ffd54a"/><circle cx="17.4" cy="5.2" r="0.9" fill="#fff"/><circle cx="20.4" cy="9" r="0.6" fill="#fff"/><circle cx="14.2" cy="3.4" r="0.55" fill="#fff"/></svg>
-          </span>
-        </span>
+      <button type="button" class="theme-orb" id="btn-theme" role="switch" aria-checked="false" aria-label="Dark mode" title="Light mode (click for dark mode)">
+        <svg class="theme-orb-disc" viewBox="0 0 54 54" aria-hidden="true" focusable="false">
+          <defs>
+            <clipPath id="orb-clip"><circle cx="27" cy="27" r="27"/></clipPath>
+            <linearGradient id="orb-day-sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eaf6ff"/><stop offset="1" stop-color="#7fc3ff"/></linearGradient>
+            <linearGradient id="orb-night-sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2e3f7e"/><stop offset="1" stop-color="#0c1331"/></linearGradient>
+            <radialGradient id="orb-sun-glow"><stop offset="0" stop-color="#ffd76a" stop-opacity=".9"/><stop offset="1" stop-color="#ffd76a" stop-opacity="0"/></radialGradient>
+            <mask id="orb-moon-cut"><rect width="54" height="54" fill="#fff"/><circle cx="40.6" cy="33.4" r="6.2" fill="#000"/></mask>
+          </defs>
+          <g clip-path="url(#orb-clip)">
+            <polygon class="orb-half orb-half-day" points="0,0 54,0 0,54" fill="url(#orb-day-sky)"/>
+            <polygon class="orb-half orb-half-night" points="54,0 54,54 0,54" fill="url(#orb-night-sky)"/>
+            <g class="orb-icon orb-sun">
+              <circle cx="17" cy="17" r="11" fill="url(#orb-sun-glow)"/>
+              <path d="M17 6.4v2.6M17 25v2.6M6.4 17h2.6M25 17h2.6M9.5 9.5l1.8 1.8M22.7 22.7l1.8 1.8M9.5 24.5l1.8-1.8M22.7 11.3l1.8-1.8" stroke="#ff9500" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="17" cy="17" r="5.2" fill="#ffb020"/>
+            </g>
+            <g class="orb-icon orb-moon">
+              <circle cx="37" cy="37" r="7.4" fill="#ffd54a" mask="url(#orb-moon-cut)"/>
+              <circle cx="45.5" cy="25" r="0.95" fill="#fff"/>
+              <circle cx="27" cy="46.5" r="0.8" fill="#fff"/>
+              <circle cx="47.5" cy="41" r="0.7" fill="#dbeafe"/>
+              <circle cx="38" cy="48.5" r="0.6" fill="#fff"/>
+              <circle cx="49" cy="33" r="0.5" fill="#fff"/>
+            </g>
+            <line class="orb-divider" x1="55" y1="-1" x2="-1" y2="55" stroke="#fff" stroke-opacity=".6" stroke-width="1.2"/>
+          </g>
+        </svg>
+        <span class="theme-orb-gloss" aria-hidden="true"></span>
       </button>
       <button type="button" class="shell-tool" id="btn-settings" aria-label="Menu" title="Menu" aria-haspopup="menu"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
     </div>
