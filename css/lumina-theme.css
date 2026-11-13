@@ -566,3 +566,60 @@ body.is-docked .mode-content { padding: 10px; }
 #app-shell .shell-search { flex: 1 1 260px; max-width: none; }
 #app-shell .shell-spacer { flex: 0 0 0; }
 .shell-search input:focus, .shell-search input:focus-visible { outline: 0; box-shadow: none; border: 0; }
+
+/* Light theme: header + Games card use the exact dark-mode colours (scoped). Generated from the dark token block. */
+:root:not([data-theme="dark"]) #app-shell,
+:root:not([data-theme="dark"]) #mode-games .l-card.gm-games {
+  --bg: #1b2130;
+  --panel: #232a3b;
+  --panel-2: #2a3244;
+  --panel-3: #323b4f;
+  --text: #e7ecf2;
+  --muted: #b1bbca;
+  --faint: #828c9c;
+  --line: rgba(231, 236, 242, 0.10);
+  --line-strong: rgba(231, 236, 242, 0.20);
+  --chip: rgba(231, 236, 242, 0.06);
+  --track: rgba(231, 236, 242, 0.12);
+  --overlay: rgba(0, 0, 0, 0.6);
+  --accent: #7dd3fc;
+  --accent-soft: rgba(125, 211, 252, 0.14);
+  --accent-2: #a78bfa;
+  --on-accent: #0b0d10;
+  --ok: #34d399;
+  --ok-soft: rgba(52, 211, 153, 0.16);
+  --ok-text: #a7f3d0;
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.16);
+  --warn-text: #fde68a;
+  --bad: #fb7185;
+  --bad-soft: rgba(251, 113, 133, 0.14);
+  --bad-text: #fda4af;
+  --idle: #6b7480;
+  --table-head-bg: #243a63;
+  --table-head-fg: #bae6fd;
+  --claude-soft: rgba(217, 119, 87, 0.16);
+  --claude-line: rgba(217, 119, 87, 0.45);
+  --claude-text: #f0a184;
+  --wordmark: linear-gradient(90deg, #22d3ee, #60a5fa 55%, #a78bfa);
+  --c-blue: #93c5fd;
+  --c-green: #86efac;
+  --c-purple: #c4b5fd;
+  --c-red: #fda4af;
+  --c-orange: #fdba74;
+  --c-teal: #5eead4;
+  --c-gold: #fde047;
+  --c-slate: #cbd5e1;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-hover: 0 10px 30px rgba(0, 0, 0, 0.5);
+  --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.6);
+  --seg-active-bg: #222a35;
+  --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --focus: 0 0 0 3px rgba(125, 211, 252, 0.35);
+  --area-tint: none; --row-alt: #29324a; --row-base: #222a3e;
+  --shell-bg: linear-gradient(90deg, #26396a 0%, #303168 55%, #3c2c62 100%);
+  --shell-line: rgba(160, 180, 255, 0.22);
+  color: var(--text);
+  color-scheme: dark;
+}
+:root:not([data-theme="dark"]) #mode-games .l-card.gm-games { background: var(--panel); border-color: var(--line); }
