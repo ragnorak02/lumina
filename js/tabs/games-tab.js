@@ -146,7 +146,6 @@
     focus: -1,
     drawerId: null, drawerImg: 0,
     pendingDeepLink: null,
-    claudeToday: undefined,   // undefined = loading, null = unavailable, object = data
     visible: []
   };
   var stops = [];
@@ -260,9 +259,11 @@
     root.innerHTML =
       '<div class="gm-layout">' +
         '<div class="gm-main" id="gm-main">' +
-          '<section class="gm-ctsum" id="gm-ctsum" aria-label="Claude session summary"></section>' +
-          '<div class="gm-strip">' +
+          '<div class="gm-toprow">' +
+            '<section class="gm-ctsum" id="gm-ctsum" aria-label="Claude session summary"></section>' +
             '<section class="l-card gm-kpibox" id="gm-kpis" aria-label="Portfolio summary"></section>' +
+          '</div>' +
+          '<div class="gm-strip">' +
             '<section class="l-card gm-dock" id="gm-dock" aria-labelledby="gm-ws-title"></section>' +
             '<section class="l-card gm-bat" id="gm-bat" aria-labelledby="gm-bat-title"></section>' +
           '</div>' +
@@ -300,6 +301,7 @@
     Dock.mount(els.dock);
     Bat.mount(els.bat);
     Side.restore();
+    Sections.mount();
 
     var m = (location.hash || '').match(/^#games\/(.+)$/);
     if (m) S.pendingDeepLink = decodeURIComponent(m[1]);
@@ -321,16 +323,61 @@
   function onShow() {
     if (window.CT && CT.data) { if (ctStop) ctStop(); ctStop = CT.data.start('games'); }
     loadGames(false);
-    loadClaudeToday();
-    Dock.load(false);
-    Bat.refresh();
-    stops.push(L.poll(TAB, Bat.refresh, 30000, { immediate: false }));
-    stops.push(L.poll(TAB, Dock.refreshRunning, 30000, { immediate: false }));
-    stops.push(L.poll(TAB, loadClaudeToday, 120000, { immediate: false }));
+    Sections.show(true);
+    if (Sections.shown('dock')) Dock.load(false);
+    if (Sections.shown('bat')) Bat.refresh();
+    // hidden sections are not polled; showing one refreshes it (Sections.toggle)
+    stops.push(L.poll(TAB, function () { if (Sections.shown('bat')) Bat.refresh(); }, 30000, { immediate: false }));
+    stops.push(L.poll(TAB, function () { if (Sections.shown('dock')) Dock.refreshRunning(); }, 30000, { immediate: false }));
     if (S.drawerId) setTimeout(function () { setHash(S.drawerId); }, 0);
   }
 
+  /* ============================================================
+     SECTIONS — header buttons that show/hide Workspace and Batocera
+     (state in localStorage 'gm-hide-<id>'; buttons live in #shell-view while Main is open)
+     ============================================================ */
+  var Sections = (function () {
+    var LIST = [{ id: 'dock', label: 'Workspace', icon: 'grid' }, { id: 'bat', label: 'Batocera', icon: 'terminal' }];
+    var slot = null;
+    function shown(id) { try { return localStorage.getItem('gm-hide-' + id) !== '1'; } catch (e) { return true; } }
+    function apply() {
+      var vis = LIST.filter(function (x) { return shown(x.id); });
+      LIST.forEach(function (x) { if (els[x.id]) els[x.id].hidden = !shown(x.id); });
+      var strip = els.dock && els.dock.parentNode;
+      if (strip) { strip.hidden = !vis.length; strip.classList.toggle('is-single', vis.length === 1); }
+      if (slot) slot.querySelectorAll('[data-sec]').forEach(function (b) {
+        var on = shown(b.getAttribute('data-sec'));
+        b.setAttribute('aria-pressed', String(on));
+        b.title = (on ? 'Hide ' : 'Show ') + b.getAttribute('data-label');
+      });
+    }
+    function toggle(id) {
+      var on = !shown(id);
+      try { localStorage.setItem('gm-hide-' + id, on ? '0' : '1'); } catch (e) {}
+      apply();
+      if (on && id === 'dock') Dock.load(false);
+      if (on && id === 'bat') Bat.refresh();
+    }
+    function mount() {
+      slot = document.getElementById('shell-view');
+      if (slot) {
+        slot.innerHTML = LIST.map(function (x) {
+          return '<button type="button" class="shell-view-btn" data-sec="' + x.id + '" data-label="' + esc(x.label) + '" aria-pressed="true">' +
+            L.icon(x.icon, 16) + '<span>' + esc(x.label) + '</span></button>';
+        }).join('');
+        slot.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-sec]');
+          if (b) toggle(b.getAttribute('data-sec'));
+        });
+      }
+      apply();
+    }
+    function show(on) { if (slot) slot.hidden = !on; }
+    return { mount: mount, shown: shown, show: show, toggle: toggle };
+  })();
+
   function onHide() {
+    Sections.show(false);
     if (ctStop) { ctStop(); ctStop = null; }
     stops.forEach(function (s) { s(); });
     stops = [];
@@ -362,12 +409,6 @@
       .then(function (d) { S.packages = (d && d.packages) || []; })
       .catch(function () { S.packages = []; });
   }
-  function loadClaudeToday() {
-    return api('/api/usage/claude/summary?range=today', { silent: true })
-      .then(function (d) { S.claudeToday = d || null; })
-      .catch(function () { S.claudeToday = null; })
-      .then(renderKpis);
-  }
 
   /* ============================================================
      KPIs
@@ -386,7 +427,7 @@
     var g = S.games;
     if (!g) {
       var sk = '';
-      for (var i = 0; i < 5; i++) sk += '<div class="gm-kpi"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-kpi"></span><span class="l-skeleton gm-sk-sub"></span></div>';
+      for (var i = 0; i < 4; i++) sk += '<div class="gm-kpi"><span class="l-skeleton gm-sk-label"></span><span class="l-skeleton gm-sk-kpi"></span><span class="l-skeleton gm-sk-sub"></span></div>';
       els.kpis.innerHTML = '<div class="gm-kpigrid">' + (S.gamesError ? kpi('Games', '—', '', 'Could not load games', '') : sk) + '</div>';
       return;
     }
@@ -404,15 +445,11 @@
     });
     var other = g.length - godot - html;
     var avg = g.length ? Math.round(sum / g.length) : 0;
-    var ct = S.claudeToday;
-    var claudeVal = ct === undefined ? '<span class="l-skeleton gm-sk-inline"></span>' : ct && ct.costUsd !== undefined ? esc(L.fmt.usd(ct.costUsd)) : '—';
-    var claudeSub = ct === undefined ? 'Loading…' : ct ? (ct.sessions || 0) + ' session' + (ct.sessions === 1 ? '' : 's') + ' · API-equivalent' : 'Usage tracking not available yet';
     els.kpis.innerHTML = '<div class="gm-kpigrid">' +
       kpi('Games', String(g.length), '', godot + ' Godot · ' + html + ' HTML5' + (other ? ' · ' + other + ' other' : ''), '') +
       kpi('Avg done', String(avg), '%', 'across ' + g.length + ' games', 'gm-v-blue', { cls: 'brand', pct: avg }) +
-      kpi('Tests passing', String(tPass), '/ ' + tTotal, tFail + ' failing · ' + (tTotal - tPass - tFail - tWarn) + ' not run' + (tWarn ? ' · ' + tWarn + ' warning' : ''), 'gm-v-green', { cls: 'ok', pct: tTotal ? 100 * tPass / tTotal : 0 }) +
-      kpi('Stale', String(stale), '', 'no code update in ' + STALE_DAYS + '+ days', stale ? 'gm-v-orange' : '', null, stale ? 'stale' : null) +
-      kpi('Claude today', claudeVal, '', claudeSub, 'gm-v-claude') + '</div>';
+      kpi('Tests', String(tPass), '/ ' + tTotal, tFail + ' failing · ' + (tTotal - tPass - tFail - tWarn) + ' not run' + (tWarn ? ' · ' + tWarn + ' warning' : ''), 'gm-v-green', { cls: 'ok', pct: tTotal ? 100 * tPass / tTotal : 0 }) +
+      kpi('Stale', String(stale), '', 'no code update in ' + STALE_DAYS + '+ days', stale ? 'gm-v-orange' : '', null, stale ? 'stale' : null) + '</div>';
   }
 
   /* ============================================================
@@ -623,7 +660,7 @@
       renderGames();
     });
     els.refresh.addEventListener('click', function () {
-      L.busy(els.refresh, Promise.all([loadGames(true), Dock.load(true), Bat.refresh(), loadClaudeToday()]));
+      L.busy(els.refresh, Promise.all([loadGames(true), Dock.load(true), Bat.refresh()]));
     });
     els.more.addEventListener('click', function () {
       L.menu(els.more, [

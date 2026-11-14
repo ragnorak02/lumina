@@ -500,6 +500,17 @@ button.energy[aria-haspopup]:focus-visible { outline: none; box-shadow: var(--fo
   background: var(--panel-2); color: var(--muted); cursor: pointer;
 }
 .usage-toggle:hover { color: var(--text); border-color: var(--line-strong); }
+/* Section show/hide toggles (owned by the active tab) */
+.shell-view { gap: 6px; flex-wrap: nowrap; }
+.shell-view[hidden] { display: none; }
+.shell-view-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel-2); color: var(--muted); font: inherit; font-size: var(--fz-13); font-weight: 700; white-space: nowrap; cursor: pointer;
+}
+.shell-view-btn:hover { color: var(--text); border-color: var(--line-strong); }
+.shell-view-btn[aria-pressed="true"] { color: var(--text); background: var(--accent-soft); border-color: transparent; }
+.shell-view-btn[aria-pressed="false"] span { text-decoration: line-through; text-decoration-thickness: 1px; }
+.shell-view-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .usage-toggle svg { transition: transform .2s; }
 .shell-usage:not(.is-collapsed) .usage-toggle svg { transform: rotate(180deg); }
 
@@ -646,3 +657,9 @@ button.energy[aria-haspopup]:focus-visible { outline: none; box-shadow: var(--fo
   color-scheme: dark;
 }
 :root:not([data-theme="dark"]) #mode-games .l-card.gm-games { background: var(--panel); border-color: var(--line); }
+/* Section toggles shrink to icons on narrower windows so the header stays one row */
+@media (max-width: 1900px) {
+  .shell-view-btn { padding: 0 8px; }
+  .shell-view-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .shell-view-btn[aria-pressed="false"] { opacity: .55; }
+}

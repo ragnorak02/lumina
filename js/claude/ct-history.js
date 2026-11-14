@@ -7,6 +7,10 @@
         live panels, chips and layout buttons). Choice is remembered.
    CT.History.open(sid)      session detail dialog — works from any tab,
                              before or without mount().
+   CT.History.openInline(sid, el, { onClose })
+                             the same detail rendered inside el (no dialog);
+                             used by Cost by project. The History list opens
+                             a session in place, under its row.
    CT.History.show('current'|'history'), CT.History.view()
 
    Detail tabs: Transcript (Chat/CLI), Insights (saved file, else live),
@@ -24,6 +28,7 @@ CT.History = (function () {
   var view = 'current';
   var st = { rows: [], total: 0, matched: 0, nextBefore: null, projects: [], q: '', project: '', loading: false, error: null, loaded: false, stats: null };
   var stopPoll = null, reqSeq = 0, qTimer = null;
+  var openSid = null, detailEl = null, detailH = null;   // History list: session open under its row
 
   function api(path, opts) { return L.api(path, Object.assign({ silent: true }, opts || {})); }
   function sidUrl(sid) { return encodeURIComponent(sid); }
@@ -138,7 +143,8 @@ CT.History = (function () {
     else if (r.lastMessage) tail += '<div class="ct-hist-last">' + esc(r.lastMessage) + '</div>';
     var inLumina = r.live && CT.Term.forPid(r.live);
     var move = r.live && !inLumina && CT.Term.available();
-    var row = '<button type="button" class="l-card ct-hist-row" data-act="h-open" data-sid="' + esc(r.sessionId) + '">' +
+    var isOpen = r.sessionId === openSid;
+    var row = '<button type="button" class="l-card ct-hist-row' + (isOpen ? ' is-open' : '') + '" data-act="h-open" data-sid="' + esc(r.sessionId) + '" aria-expanded="' + isOpen + '">' +
       '<div class="ct-hist-head"><b class="ct-hist-title">' + esc(r.title || r.firstPrompt || r.sessionId) + '</b>' +
         (r.live ? '<span class="l-pill ok"><span class="l-dot"></span>live</span>' : '') +
         (inLumina ? '<span class="l-pill" title="Runs in a live terminal inside Lumina">in Lumina</span>' : '') +
@@ -168,6 +174,7 @@ CT.History = (function () {
     } else {
       list.innerHTML = st.rows.map(rowHtml).join('');
     }
+    placeDetail();
     if (more) more.innerHTML = st.nextBefore ? '<button type="button" class="l-btn" data-act="h-more"' + (st.loading ? ' disabled' : '') + '>Load more</button>' : '';
     renderSavedBtn();
   }
@@ -185,10 +192,60 @@ CT.History = (function () {
       st.rows = []; st.nextBefore = null; st.loaded = false; renderList(); load(false);
     }
   }
+  // Session detail in place: under its row, pushing the rest of the list down.
+  // Survives list re-renders (the same element is moved back under its row).
+  function toggleDetail(sid) {
+    if (sid === openSid) { closeDetail(); return; }
+    closeDetail();
+    openSid = sid;
+    detailEl = document.createElement('div');
+    detailEl.className = 'ct-hist-inline';
+    detailEl.setAttribute('role', 'region');
+    detailEl.setAttribute('aria-label', 'Session details');
+    detailEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !e.target.closest('input, textarea')) { e.stopPropagation(); closeDetail(true); }
+    });
+    detailH = openInline(sid, detailEl, { onClose: function () { closeDetail(true); } });
+    placeDetail();
+    markOpen();
+  }
+  function rowFor(sid) {
+    var list = ref('list'); if (!list || !sid) return null;
+    var rows = list.querySelectorAll('.ct-hist-row[data-sid]');
+    for (var i = 0; i < rows.length; i++) if (rows[i].getAttribute('data-sid') === sid) return rows[i];
+    return null;
+  }
+  function placeDetail() {
+    if (!detailEl) return;
+    var row = rowFor(openSid);
+    if (!row) { if (st.loaded && !st.loading) closeDetail(); return; }
+    var anchor = row.closest('.ct-hist-item') || row;
+    if (anchor.nextSibling !== detailEl) anchor.parentNode.insertBefore(detailEl, anchor.nextSibling);
+  }
+  function closeDetail(focusRow) {
+    if (!detailEl) return;
+    var sid = openSid;
+    if (detailH) detailH.close();
+    if (detailEl.parentNode) detailEl.parentNode.removeChild(detailEl);
+    detailEl = null; detailH = null; openSid = null;
+    markOpen();
+    var row = focusRow && rowFor(sid);
+    if (row) row.focus({ preventScroll: true });
+  }
+  function markOpen() {
+    var list = ref('list'); if (!list) return;
+    list.querySelectorAll('.ct-hist-row[data-sid]').forEach(function (b) {
+      var on = b.getAttribute('data-sid') === openSid;
+      b.classList.toggle('is-open', on);
+      b.setAttribute('aria-expanded', String(on));
+    });
+  }
+
   function onHostClick(e) {
+    if (detailEl && detailEl.contains(e.target)) return;   // the detail handles its own clicks
     var b = e.target.closest('[data-act]'); if (!b) return;
     var act = b.getAttribute('data-act');
-    if (act === 'h-open') open(b.getAttribute('data-sid'));
+    if (act === 'h-open') toggleDetail(b.getAttribute('data-sid'));
     else if (act === 'h-move') moveLive(Number(b.getAttribute('data-pid')), b);
     else if (act === 'h-more') load(true);
     else if (act === 'h-retry') { st.loaded = false; load(false); }
@@ -236,9 +293,58 @@ CT.History = (function () {
     return m;
   }
 
+  /* Same detail, rendered inside a page element instead of a dialog.
+     hostEl: element to fill. opts.onClose(): called by the close button and by
+     actions that leave the page (open in Lumina, move). Returns { close }. */
+  function openInline(sid, hostEl, opts) {
+    if (!sid || !hostEl) return null;
+    opts = opts || {};
+    var tall = CT.lsGet('ct-sess-tall') === '1';
+    hostEl.innerHTML =
+      '<div class="ct-sess-inline' + (tall ? ' is-tall' : '') + '">' +
+        '<div class="ct-sess-ihead"><h3 class="ct-sess-ititle" data-d-title>Session</h3>' +
+          '<button type="button" class="l-icon-btn sm" data-sess="tall" aria-pressed="' + tall + '" title="' + (tall ? 'Make shorter' : 'Make taller') + '" aria-label="Taller">' + L.icon('focus', 16) + '</button>' +
+          '<button type="button" class="l-icon-btn sm" data-sess="close" title="Close session details" aria-label="Close session details">' + L.icon('close', 16) + '</button>' +
+        '</div>' +
+        '<div class="ct-sess-ibody"><div class="ct-loading"><div class="l-skeleton" style="height:18px;width:60%"></div><div class="l-skeleton" style="height:14px;width:40%"></div></div></div>' +
+      '</div>';
+    var wrap = hostEl.firstChild;
+    var ctx = null;
+    var m = {
+      el: wrap, body: wrap.querySelector('.ct-sess-ibody'),
+      close: function () { if (ctx) ctx.dead = true; if (opts.onClose) opts.onClose(); }
+    };
+    wrap.querySelector('.ct-sess-ihead').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-sess]');
+      if (!b) return;
+      if (b.getAttribute('data-sess') === 'close') return m.close();
+      var on = !wrap.classList.contains('is-tall');
+      wrap.classList.toggle('is-tall', on);
+      b.setAttribute('aria-pressed', String(on));
+      b.title = on ? 'Make shorter' : 'Make taller';
+      CT.lsSet('ct-sess-tall', on ? '1' : '0');
+    });
+    var tab = CT.lsGet('ct-sess-tab');
+    ctx = { sid: sid, row: null, saved: null, tab: ['transcript', 'insights', 'changes'].indexOf(tab) >= 0 ? tab : 'transcript',
+      xview: CT.lsGet(LS_XCRIPT) === 'cli' ? 'cli' : 'chat', entries: null, changes: null, m: m, inline: true };
+    Promise.all([
+      api('/api/claude/history/' + sidUrl(sid)).catch(function (err) { return { __err: err }; }),
+      api('/api/claude/insights-store/' + sidUrl(sid)).catch(function () { return null; })
+    ]).then(function (r) {
+      if (ctx.dead || !wrap.isConnected) return;
+      if (r[0] && r[0].__err) {
+        m.body.innerHTML = '<div class="l-empty"><h3>Session not found</h3><p>' + esc(r[0].__err.message) + '</p></div>';
+        return;
+      }
+      ctx.row = r[0]; ctx.saved = r[1];
+      buildDetail(ctx);
+    });
+    return { close: function () { ctx.dead = true; } };
+  }
+
   function buildDetail(ctx) {
     var r = ctx.row, m = ctx.m;
-    m.el.querySelector('.l-modal-head h2').textContent = r.title || r.firstPrompt || r.sessionId;
+    (m.el.querySelector('[data-d-title]') || m.el.querySelector('.l-modal-head h2')).textContent = r.title || r.firstPrompt || r.sessionId;
     m.body.innerHTML =
       '<div class="ct-hist-dhead">' +
         '<div class="ct-hist-meta">' + [
@@ -275,6 +381,7 @@ CT.History = (function () {
 
   function showTab(ctx, tab) {
     ctx.tab = tab;
+    if (ctx.inline) CT.lsSet('ct-sess-tab', tab);
     ctx.m.body.querySelectorAll('[data-d-tab]').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-d-tab') === tab ? 'true' : 'false'); });
     pane(ctx).innerHTML = '<div class="ct-loading"><div class="l-skeleton" style="height:14px;width:70%"></div><div class="l-skeleton" style="height:14px;width:45%"></div><div class="l-skeleton" style="height:14px;width:60%"></div></div>';
     if (tab === 'transcript') loadTranscript(ctx);
@@ -489,5 +596,5 @@ CT.History = (function () {
     return h;
   }
 
-  return { mount: mount, open: open, show: show, view: currentView };
+  return { mount: mount, open: open, openInline: openInline, show: show, view: currentView };
 })();

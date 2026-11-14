@@ -435,12 +435,10 @@
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
       btn.title = open ? 'Hide ChatGPT and ComfyUI' : 'Show ChatGPT and ComfyUI';
     }
-    var open = false;
-    try { open = localStorage.getItem('lumina-usage-expanded') === '1'; } catch (e) {}
+    var open = false;   // always starts collapsed (Claude only); not restored on launch
     apply(open);
     btn.addEventListener('click', function () {
       open = !open;
-      try { localStorage.setItem('lumina-usage-expanded', open ? '1' : '0'); } catch (e) {}
       apply(open);
     });
   })();

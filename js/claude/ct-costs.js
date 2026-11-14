@@ -9,7 +9,9 @@
    Session segments: click a project row → its bar splits into one
    segment per session (GET /api/usage/claude/sessions?range=&project=).
    Hover / focus a segment → popup (title, date, cost, tokens, duration,
-   models); click / Enter → CT.History.open(sessionId). Session rows are
+   models); click / Enter → the session's details (transcript, insights,
+   what changed) open inline beside the list via CT.History.openInline;
+   click the same segment again or × to close them. Session rows are
    cached per range+project for all instances; a new 'summary' whose
    project cost changed marks them stale (refetched only while open).
    Event: CT.data 'costsessions' (cache key) when a fetch finishes.
@@ -138,7 +140,7 @@ CT.Costs = (function () {
         '<ul class="ct-seg-pop-list">' + l.slice(0, 5).map(function (s) {
           return '<li><span>' + esc(sessionName(s)) + '</span><b>' + esc(L.fmt.usd(s.costUsd)) + '</b></li>';
         }).join('') + (l.length > 5 ? '<li class="is-more">and ' + (l.length - 5) + ' more</li>' : '') + '</ul>' +
-        '<div class="ct-seg-pop-hint">Each is under 2% of this project. Click to open the largest one.</div>';
+        '<div class="ct-seg-pop-hint">Each is under 2% of this project. Click to show the largest one.</div>';
     }
     var s = seg.s;
     var dur = s.durationMs || (s.firstAt && s.lastAt ? Date.parse(s.lastAt) - Date.parse(s.firstAt) : null);
@@ -151,7 +153,7 @@ CT.Costs = (function () {
         '<dt>Duration</dt><dd>' + esc(L.fmt.duration(dur)) + '</dd>' +
         '<dt>' + (models.length > 1 ? 'Models' : 'Model') + '</dt><dd>' + esc(models.join(', ') || 'Unknown') + '</dd>' +
       '</dl>' +
-      '<div class="ct-seg-pop-hint">Click to open this session</div>';
+      '<div class="ct-seg-pop-hint">Click to show this session here</div>';
   }
 
   function mount(el) {
@@ -159,6 +161,8 @@ CT.Costs = (function () {
     var openProj = null;          // project name shown as segments (one at a time)
     var segMap = {};              // segment id -> seg (current render)
     var popFor = null;            // segment element the popup belongs to
+    var selSid = null;            // session shown in the inline detail pane
+    var detail = null;            // CT.History.openInline handle
     var inst = ++popSeq;
     var popId = 'ct-seg-pop-' + inst;
     var pop = document.createElement('div');
@@ -171,14 +175,11 @@ CT.Costs = (function () {
     el.classList.add('ct-costs');
     el.setAttribute('aria-label', 'Cost breakdown');
     el.innerHTML =
-      '<div class="ct-costs-head"><span class="l-label">Cost breakdown</span><span class="shell-spacer"></span>' +
-        '<div class="l-seg" role="group" aria-label="Cost range" data-ref="range">' +
-          CT.RANGES.map(function (x) { return '<button type="button" data-range="' + x.id + '" aria-pressed="false">' + x.label + '</button>'; }).join('') +
-        '</div>' +
-      '</div>' +
       '<div class="ct-costs-grid">' +
-        '<section class="l-card"><div class="l-card-head plain"><h2 class="l-card-title">Cost by project</h2><span class="l-kpi-sub" data-ref="projSub"></span></div><div class="l-card-body" data-ref="byProject"></div></section>' +
-        '<section class="l-card"><div class="l-card-head plain"><h2 class="l-card-title">Cost by model</h2><span class="l-kpi-sub" data-ref="modelSub"></span></div><div class="l-card-body" data-ref="byModel"></div></section>' +
+        '<section class="l-card"><div class="l-card-head plain"><h2 class="l-card-title">Cost by project</h2><span class="l-kpi-sub" data-ref="projSub"></span>' +
+          '<span class="shell-spacer"></span><div class="l-seg" role="group" aria-label="Cost range" data-ref="range">' +
+          CT.RANGES.map(function (x) { return '<button type="button" data-range="' + x.id + '" aria-pressed="false">' + x.label + '</button>'; }).join('') +
+          '</div></div><div class="l-card-body ct-costs-body" data-ref="body"><div class="ct-costs-list" data-ref="byProject"></div><div class="ct-sess-detail" data-ref="detail" role="region" aria-label="Session details" hidden></div></div></section>' +
       '</div>';
     var r = {};
     el.querySelectorAll('[data-ref]').forEach(function (n) { r[n.getAttribute('data-ref')] = n; });
@@ -213,10 +214,11 @@ CT.Costs = (function () {
               segMap[id] = seg;
               var share = (seg.cost / b.total) * 100;
               var tint = seg.kind === 'group' ? 'ct-seg-small' : 'ct-seg-t' + (i % 3);
-              return '<button type="button" class="ct-seg ' + tint + '" data-seg="' + id + '" style="flex-grow:' + share.toFixed(3) + '" aria-label="' + esc(segAria(seg)) + '"></button>';
+              var sel = selSid && segSid(seg) === selSid;
+              return '<button type="button" class="ct-seg ' + tint + (sel ? ' is-sel' : '') + '" aria-pressed="' + !!sel + '" data-seg="' + id + '" style="flex-grow:' + share.toFixed(3) + '" aria-label="' + esc(segAria(seg)) + '"></button>';
             }).join('') + '</span></span>';
           var n = c.sessions.filter(function (x) { return (x.costUsd || 0) > 0; }).length;
-          hint = '<div class="ct-proj-hint" id="' + hintId + '">' + n + (n === 1 ? ' session' : ' sessions') + ' · hover a segment for details, click to open it</div>';
+          hint = '<div class="ct-proj-hint" id="' + hintId + '">' + n + (n === 1 ? ' session' : ' sessions') + ' · hover a segment for details, click to show it</div>';
         } else {
           bar = '<span class="l-progress"><span class="ct-c-claude" style="width:' + w + '%"></span></span>';
           hint = '<div class="ct-proj-hint" id="' + hintId + '">No session details for this range.</div>';
@@ -240,22 +242,20 @@ CT.Costs = (function () {
     function render() {
       hidePop();
       var rLabel = CT.rangeLabel(range).toLowerCase();
-      r.projSub.textContent = rLabel + ' · API-equivalent · click a project to see its sessions';
-      r.modelSub.textContent = rLabel + ' · input, output and cache';
+      r.projSub.textContent = 'API-equivalent · click a project for its sessions';
       var s = D.state.summaries[range];
       if (!s) {
         var skel = '<div class="l-barlist">' + [80, 60, 40].map(function (w) { return '<div class="l-skeleton" style="height:16px;width:' + w + '%"></div>'; }).join('') + '</div>';
-        r.byProject.innerHTML = skel; r.byModel.innerHTML = skel;
+        r.byProject.innerHTML = skel;
         return;
       }
       if (s === 'unavailable' || s === 'error') {
         var msg = s === 'unavailable' ? '<div class="l-empty ct-cost-empty"><h3>Cost tracking not available yet</h3><p>Costs appear once usage telemetry is connected.</p></div>'
           : '<div class="l-empty ct-cost-empty"><h3>Could not load costs</h3><button type="button" class="l-btn sm" data-act="retry-costs">Try again</button></div>';
-        r.byProject.innerHTML = msg; r.byModel.innerHTML = msg;
+        r.byProject.innerHTML = msg;
         return;
       }
       var proj = (s.byProject || []).slice().sort(function (a, b) { return (b.costUsd || 0) - (a.costUsd || 0); }).slice(0, 10);
-      var mods = (s.byModel || []).slice().sort(function (a, b) { return (b.costUsd || 0) - (a.costUsd || 0); });
       var none = '<div class="l-empty ct-cost-empty"><p>No usage recorded for ' + esc(rLabel) + '.</p></div>';
       // keep focus on the same row / segment across re-renders
       var ae = document.activeElement;
@@ -264,8 +264,7 @@ CT.Costs = (function () {
       segMap = {};
       if (openProj && !proj.some(function (p) { return (p.project || '') === openProj; })) setOpen(null);
       var max = proj.reduce(function (m, it) { return Math.max(m, it.costUsd || 0); }, 0) || 1;
-      r.byProject.innerHTML = proj.length ? '<div class="l-barlist">' + proj.map(function (it, i) { return projBar(it, max, i); }).join('') + '</div>' : none;
-      r.byModel.innerHTML = mods.length ? barList(mods, 'model', function (i) { return MODEL_COLORS[i % MODEL_COLORS.length]; }) : none;
+      r.byProject.innerHTML = proj.length ? '<div class="l-barlist ct-proj-list">' + proj.map(function (it, i) { return projBar(it, max, i); }).join('') + '</div>' : none;
       if (keep) {
         var t = null;
         if (keep.indexOf('proj:') === 0) {
@@ -304,17 +303,47 @@ CT.Costs = (function () {
       window.removeEventListener('scroll', hidePop, true);
     }
 
+    function segSid(seg) {
+      var s = seg.kind === 'group' ? seg.list.slice().sort(function (a, b) { return b.costUsd - a.costUsd; })[0] : seg.s;
+      return s && s.sessionId || null;
+    }
+    // Session details open inline, next to the project list (no dialog).
+    // Clicking the selected segment again closes them.
     function openSession(segEl) {
       var seg = segMap[segEl.getAttribute('data-seg')];
       if (!seg) return;
-      var s = seg.kind === 'group' ? seg.list.slice().sort(function (a, b) { return b.costUsd - a.costUsd; })[0] : seg.s;
-      if (!s || !s.sessionId) return;
+      var sid = segSid(seg);
+      if (!sid) return;
       hidePop();
-      if (CT.History && typeof CT.History.open === 'function') CT.History.open(s.sessionId);
-      else L.toast('Session details are not available yet', 'info');
+      if (sid === selSid) { closeDetail(); return; }
+      if (!CT.History || typeof CT.History.openInline !== 'function') { L.toast('Session details are not available yet', 'info'); return; }
+      if (detail) detail.close();
+      selSid = sid;
+      r.detail.hidden = false;
+      r.body.classList.add('has-detail');
+      detail = CT.History.openInline(sid, r.detail, { onClose: closeDetail });
+      markSel();
+    }
+    function closeDetail() {
+      if (detail) detail.close();
+      detail = null;
+      selSid = null;
+      r.detail.hidden = true;
+      r.detail.innerHTML = '';
+      r.body.classList.remove('has-detail');
+      markSel();
+    }
+    function markSel() {
+      r.byProject.querySelectorAll('[data-seg]').forEach(function (b) {
+        var seg = segMap[b.getAttribute('data-seg')];
+        var on = !!(selSid && seg && segSid(seg) === selSid);
+        b.classList.toggle('is-sel', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
     }
 
     function onClick(e) {
+      if (r.detail.contains(e.target)) return;   // the detail pane handles its own clicks
       var segEl = e.target.closest('[data-seg]');
       if (segEl && el.contains(segEl)) { openSession(segEl); return; }
       var row = e.target.closest('[data-proj]');
@@ -371,6 +400,7 @@ CT.Costs = (function () {
     }
     function onKey(e) {
       if (e.key === 'Escape' && popFor) { hidePop(); e.stopPropagation(); return; }
+      if (e.key === 'Escape' && selSid && r.detail.contains(e.target) && !e.target.closest('input, textarea')) { closeDetail(); e.stopPropagation(); return; }
       var segEl = e.target.closest('[data-seg]');
       if (!segEl || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End')) return;
       var all = Array.prototype.slice.call(segEl.parentNode.querySelectorAll('[data-seg]'));
@@ -403,6 +433,7 @@ CT.Costs = (function () {
       el: el, render: render,
       destroy: function () {
         offs.forEach(function (f) { f(); });
+        closeDetail();
         setOpen(null);
         hidePop();
         if (pop.parentNode) pop.parentNode.removeChild(pop);
@@ -416,5 +447,5 @@ CT.Costs = (function () {
     };
   }
 
-  return { mount: mount, barList: barList };
+  return { mount: mount, barList: barList, savedRange: savedRange, MODEL_COLORS: MODEL_COLORS };
 })();

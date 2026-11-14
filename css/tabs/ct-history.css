@@ -77,3 +77,9 @@
 .ct-hist-item.has-act .ct-hist-head { padding-right: 170px; }
 .ct-hist-row-act { position: absolute; top: 10px; right: 12px; }
 .ct-hist-live-acts { display: contents; }
+
+/* Session open in place under its row (History list) */
+.ct-hist-row.is-open { border-color: var(--claude-line); box-shadow: 0 0 0 1px var(--claude-line); }
+.ct-hist-inline { margin: -4px 0 4px 18px; }
+.ct-hist-inline .ct-sess-inline { height: 560px; }
+.ct-hist-inline .ct-sess-inline.is-tall { height: 80vh; }

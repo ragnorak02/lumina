@@ -53,10 +53,31 @@
 /* ---------- Costs ---------- */
 /* ---------- Summary row + expandable cost breakdown ---------- */
 .ct-summary { display: flex; flex-direction: column; }
-.ct-sum-bar { display: flex; justify-content: flex-end; margin-top: 4px; }
+/* One compact card, four cells */
+/* Four cells sized to their content, then Cost by model fills the rest, then the expander arrow */
+.ct-sum-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)) minmax(220px, 1fr) auto; align-items: center; padding: 6px 6px 6px 4px; }
+.ct-kpi { position: relative; display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 220px; padding: 2px 14px 2px 10px; border-left: 1px solid var(--line); }
+.ct-kpi-models { max-width: none; gap: 3px; }
+.ct-mods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; }
+.ct-mod { display: grid; grid-template-columns: minmax(0, max-content) minmax(16px, 1fr) max-content; align-items: center; gap: 8px; font-size: var(--fz-12); min-width: 0; }
+.ct-mod-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ct-mod b { font-variant-numeric: tabular-nums; text-align: right; }
+.ct-mod .l-progress { height: 5px; }
+.ct-kpi:first-child { border-left: 0; }
+.ct-kpi-label { font-size: var(--fz-12); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ct-kpi-value { display: flex; align-items: baseline; gap: 4px; min-width: 0; white-space: nowrap; }
+.ct-kpi-value b { font-size: 20px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.ct-kpi-value span { font-size: var(--fz-12); font-weight: 600; color: var(--muted); }
+.ct-kpi-sub { font-size: var(--fz-12); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ct-sum-toggle {
-  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 10px; border: 1px solid transparent; border-radius: 999px;
-  background: none; color: var(--muted); font: inherit; font-size: var(--fz-12); font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
+}
+@media (max-width: 900px) {
+  .ct-sum-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; row-gap: 6px; }
+  .ct-kpi { max-width: none; }
+  .ct-kpi-models { grid-column: 1 / 5; grid-row: 2; border-left: 0; }
+  .ct-sum-toggle { grid-column: 5; grid-row: 1; }
 }
 .ct-sum-toggle:hover { color: var(--text); background: var(--panel-2); border-color: var(--line); }
 .ct-sum-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -66,13 +87,27 @@
 .ct-sum-panel { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .22s ease, visibility 0s linear .22s; }
 .ct-sum-inner { overflow: hidden; min-height: 0; }
 .ct-summary.is-open .ct-sum-panel { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows .22s ease, visibility 0s; }
-.ct-sum-costs { padding: 6px 0 4px; }
+.ct-sum-costs { padding-top: 8px; }
+/* Compact cost cards inside the summary */
+.ct-sum-costs .l-card-head { padding: 8px 12px 2px; gap: 4px 10px; }
+.ct-sum-costs .l-card-title { font-size: var(--fz-13); }
+.ct-sum-costs .l-kpi-sub { font-size: var(--fz-12); }
+.ct-sum-costs .l-card-body { padding: 4px 12px 10px; }
+.ct-sum-costs .l-seg { padding: 2px; }
+.ct-sum-costs .l-seg > button { height: 24px; padding: 0 8px; font-size: var(--fz-12); }
+.ct-sum-costs .l-barlist { gap: 4px; }
+.ct-sum-costs .l-barlist-row { font-size: var(--fz-13); gap: 10px; grid-template-columns: minmax(90px, 150px) minmax(0, 1fr) 64px; }
+.ct-sum-costs .l-progress { height: 8px; }
+.ct-sum-costs .l-progress.ct-segbar { height: 12px; }
+.ct-sum-costs .ct-proj { gap: 2px; }
+/* Projects flow into side-by-side columns on wide screens (ranked top-to-bottom, then next column) */
+.ct-proj-list { display: block; columns: 520px; column-gap: 32px; }
+.ct-proj-list > .ct-proj { break-inside: avoid; margin-bottom: 6px; }
+.ct-costs .ct-costs-grid { grid-template-columns: minmax(0, 1fr); }
+.ct-sum-costs .ct-proj-row { margin: -2px -6px; padding: 2px 6px; }
 @media (prefers-reduced-motion: reduce) { .ct-sum-panel, .ct-sum-chev { transition: none !important; } }
 /* ---------- Costs ---------- */
 .ct-costs { display: flex; flex-direction: column; gap: 10px; }
-.ct-costs-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ct-costs-head .l-label { display: none; }
-.ct-costs-head { justify-content: flex-end; }
 .ct-costs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: var(--gap); }
 .ct-costs .l-card-head { align-items: baseline; }
 .ct-bar-label { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -173,3 +208,21 @@
 .ct-ins-foot .ct-more { font-size: var(--fz-12); padding: 0; }
 @media (max-width: 640px) { .ct-sub > summary { grid-template-columns: auto minmax(0, 1fr) auto; } .ct-sub-model, .ct-sub-tok { display: none; } }
 @media (max-width: 900px) { .ct-costs-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Inline session details (click a session segment in Cost by project) */
+.ct-costs-body.has-detail { display: grid; grid-template-columns: minmax(340px, 560px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ct-costs-body.has-detail .ct-proj-list { columns: auto; }
+.ct-sess-detail[hidden] { display: none; }
+.ct-seg.is-sel { box-shadow: inset 0 0 0 2px var(--text); }
+.ct-sess-inline { display: flex; flex-direction: column; gap: 8px; height: 400px; min-width: 0; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); }
+.ct-sess-inline.is-tall { height: 75vh; }
+.ct-sess-ihead { display: flex; align-items: center; gap: 6px; flex: none; }
+.ct-sess-ititle { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--fz-14); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-sess-inline .l-icon-btn.sm { width: 28px; height: 28px; }
+.ct-sess-inline .l-icon-btn[aria-pressed="true"] { background: var(--accent-soft); }
+.ct-sess-ibody { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; }
+.ct-sess-ibody .ct-hist-dhead { gap: 6px 10px; }
+.ct-sess-ibody .ct-hist-xscript { min-height: 0; }
+@media (max-width: 1100px) {
+  .ct-costs-body.has-detail { grid-template-columns: minmax(0, 1fr); }
+}
