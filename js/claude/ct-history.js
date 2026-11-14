@@ -28,7 +28,7 @@ CT.History = (function () {
   var view = 'current';
   var st = { rows: [], total: 0, matched: 0, nextBefore: null, projects: [], q: '', project: '', loading: false, error: null, loaded: false, stats: null };
   var stopPoll = null, reqSeq = 0, qTimer = null;
-  var openSid = null, detailEl = null, detailH = null;   // History list: session open under its row
+  var openSid = null, detailEl = null, detailH = null, actsEl = null, actsRO = null;   // History list: session open under its row
 
   function api(path, opts) { return L.api(path, Object.assign({ silent: true }, opts || {})); }
   function sidUrl(sid) { return encodeURIComponent(sid); }
@@ -150,6 +150,7 @@ CT.History = (function () {
         (inLumina ? '<span class="l-pill" title="Runs in a live terminal inside Lumina">in Lumina</span>' : '') +
         (r.continuedIn ? '<span class="l-pill" title="Continued in another session">continued</span>' : '') + '</div>' +
       '<div class="ct-hist-meta">' + meta.join('<span class="ct-hist-sep">·</span>') + '</div>' + tail + '</button>';
+    if (isOpen) return '<div class="ct-hist-item has-acts">' + row + '</div>';
     if (!move) return row;
     // Running in an outside window: offer to continue it inside Lumina (sibling button, not nested)
     return '<div class="ct-hist-item has-act">' + row +
@@ -205,9 +206,19 @@ CT.History = (function () {
     detailEl.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !e.target.closest('input, textarea')) { e.stopPropagation(); closeDetail(true); }
     });
-    detailH = openInline(sid, detailEl, { onClose: function () { closeDetail(true); } });
-    placeDetail();
-    markOpen();
+    // The row's action buttons (save / delete insights, open or move into Lumina, resume)
+    actsEl = document.createElement('div');
+    actsEl.className = 'ct-hist-row-acts';
+    actsEl.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); closeDetail(true); } });
+    if (window.ResizeObserver) {
+      actsRO = new ResizeObserver(function () {
+        var item = actsEl.parentNode;
+        if (item) item.style.setProperty('--acts-w', actsEl.offsetWidth + 'px');
+      });
+      actsRO.observe(actsEl);
+    }
+    detailH = openInline(sid, detailEl, { compact: true, actionsEl: actsEl, onClose: function () { closeDetail(true); } });
+    renderList();   // re-render so the row gets its action area
   }
   function rowFor(sid) {
     var list = ref('list'); if (!list || !sid) return null;
@@ -221,14 +232,21 @@ CT.History = (function () {
     if (!row) { if (st.loaded && !st.loading) closeDetail(); return; }
     var anchor = row.closest('.ct-hist-item') || row;
     if (anchor.nextSibling !== detailEl) anchor.parentNode.insertBefore(detailEl, anchor.nextSibling);
+    if (anchor !== row && actsEl.parentNode !== anchor) {
+      anchor.appendChild(actsEl);
+      anchor.style.setProperty('--acts-w', actsEl.offsetWidth + 'px');
+    }
   }
   function closeDetail(focusRow) {
     if (!detailEl) return;
     var sid = openSid;
     if (detailH) detailH.close();
     if (detailEl.parentNode) detailEl.parentNode.removeChild(detailEl);
-    detailEl = null; detailH = null; openSid = null;
+    if (actsRO) actsRO.disconnect();
+    if (actsEl && actsEl.parentNode) actsEl.parentNode.removeChild(actsEl);
+    detailEl = null; detailH = null; openSid = null; actsEl = null; actsRO = null;
     markOpen();
+    renderList();   // put back the row's own Move into Lumina button
     var row = focusRow && rowFor(sid);
     if (row) row.focus({ preventScroll: true });
   }
@@ -242,7 +260,7 @@ CT.History = (function () {
   }
 
   function onHostClick(e) {
-    if (detailEl && detailEl.contains(e.target)) return;   // the detail handles its own clicks
+    if ((detailEl && detailEl.contains(e.target)) || (actsEl && actsEl.contains(e.target))) return;   // the detail handles its own clicks
     var b = e.target.closest('[data-act]'); if (!b) return;
     var act = b.getAttribute('data-act');
     if (act === 'h-open') toggleDetail(b.getAttribute('data-sid'));
@@ -295,17 +313,21 @@ CT.History = (function () {
 
   /* Same detail, rendered inside a page element instead of a dialog.
      hostEl: element to fill. opts.onClose(): called by the close button and by
-     actions that leave the page (open in Lumina, move). Returns { close }. */
+     actions that leave the page (open in Lumina, move).
+     opts.compact + opts.actionsEl (History list): no title / info line (the row
+     above already shows them, and clicking the row toggles it); the action
+     buttons go into actionsEl (on the row). Returns { close }. */
   function openInline(sid, hostEl, opts) {
     if (!sid || !hostEl) return null;
     opts = opts || {};
     var tall = CT.lsGet('ct-sess-tall') === '1';
+    var compact = !!opts.compact;
     hostEl.innerHTML =
-      '<div class="ct-sess-inline' + (tall ? ' is-tall' : '') + '">' +
-        '<div class="ct-sess-ihead"><h3 class="ct-sess-ititle" data-d-title>Session</h3>' +
+      '<div class="ct-sess-inline' + (tall ? ' is-tall' : '') + (compact ? ' is-compact' : '') + '">' +
+        (compact ? '' : '<div class="ct-sess-ihead"><h3 class="ct-sess-ititle" data-d-title>Session</h3>' +
           '<button type="button" class="l-icon-btn sm" data-sess="tall" aria-pressed="' + tall + '" title="' + (tall ? 'Make shorter' : 'Make taller') + '" aria-label="Taller">' + L.icon('focus', 16) + '</button>' +
           '<button type="button" class="l-icon-btn sm" data-sess="close" title="Close session details" aria-label="Close session details">' + L.icon('close', 16) + '</button>' +
-        '</div>' +
+        '</div>') +
         '<div class="ct-sess-ibody"><div class="ct-loading"><div class="l-skeleton" style="height:18px;width:60%"></div><div class="l-skeleton" style="height:14px;width:40%"></div></div></div>' +
       '</div>';
     var wrap = hostEl.firstChild;
@@ -314,19 +336,16 @@ CT.History = (function () {
       el: wrap, body: wrap.querySelector('.ct-sess-ibody'),
       close: function () { if (ctx) ctx.dead = true; if (opts.onClose) opts.onClose(); }
     };
-    wrap.querySelector('.ct-sess-ihead').addEventListener('click', function (e) {
+    if (!compact) wrap.querySelector('.ct-sess-ihead').addEventListener('click', function (e) {
       var b = e.target.closest('[data-sess]');
       if (!b) return;
       if (b.getAttribute('data-sess') === 'close') return m.close();
-      var on = !wrap.classList.contains('is-tall');
-      wrap.classList.toggle('is-tall', on);
-      b.setAttribute('aria-pressed', String(on));
-      b.title = on ? 'Make shorter' : 'Make taller';
-      CT.lsSet('ct-sess-tall', on ? '1' : '0');
+      toggleTall(wrap);
     });
     var tab = CT.lsGet('ct-sess-tab');
     ctx = { sid: sid, row: null, saved: null, tab: ['transcript', 'insights', 'changes'].indexOf(tab) >= 0 ? tab : 'transcript',
-      xview: CT.lsGet(LS_XCRIPT) === 'cli' ? 'cli' : 'chat', entries: null, changes: null, m: m, inline: true };
+      xview: CT.lsGet(LS_XCRIPT) === 'cli' ? 'cli' : 'chat', entries: null, changes: null, m: m, inline: true,
+      compact: compact, actsEl: compact ? opts.actionsEl || null : null };
     Promise.all([
       api('/api/claude/history/' + sidUrl(sid)).catch(function (err) { return { __err: err }; }),
       api('/api/claude/insights-store/' + sidUrl(sid)).catch(function () { return null; })
@@ -342,9 +361,53 @@ CT.History = (function () {
     return { close: function () { ctx.dead = true; } };
   }
 
+  function toggleTall(wrap) {
+    var on = !wrap.classList.contains('is-tall');
+    wrap.classList.toggle('is-tall', on);
+    wrap.querySelectorAll('[data-sess="tall"]').forEach(function (x) {
+      x.setAttribute('aria-pressed', String(on));
+      x.title = on ? 'Make shorter' : 'Make taller';
+    });
+    CT.lsSet('ct-sess-tall', on ? '1' : '0');
+  }
+  // A detail element: in the body, or in the outside actions box (compact)
+  function dq(ctx, sel) { return ctx.m.body.querySelector(sel) || (ctx.actsEl && ctx.actsEl.querySelector(sel)); }
+
   function buildDetail(ctx) {
     var r = ctx.row, m = ctx.m;
-    (m.el.querySelector('[data-d-title]') || m.el.querySelector('.l-modal-head h2')).textContent = r.title || r.firstPrompt || r.sessionId;
+    var title = m.el.querySelector('[data-d-title]') || m.el.querySelector('.l-modal-head h2');
+    if (title) title.textContent = r.title || r.firstPrompt || r.sessionId;
+    var acts =
+      '<div class="ct-hist-actions">' +
+        (r.live && !ctx.compact ? '<span class="l-pill ok"><span class="l-dot"></span>live</span>' : '') +
+        '<button type="button" class="l-btn sm danger" data-d="del-saved"' + (ctx.saved ? '' : ' hidden') + '>Delete saved insights</button>' +
+        '<button type="button" class="l-btn sm" data-d="save-now">Save insights now</button>' +
+        '<span class="ct-hist-live-acts" data-d-live></span>' +
+        '<button type="button" class="l-btn sm" data-d="resume" title="Continue this conversation in a new terminal window">' + L.icon('claude', 16) + 'Resume in window</button>' +
+      '</div>';
+    var tall = m.el.classList.contains('is-tall');
+    var tabRow =
+      '<div class="ct-hist-tabrow">' +
+        '<div class="l-seg ct-hist-tabs" role="tablist">' +
+        [['transcript', 'Transcript'], ['insights', 'Insights'], ['changes', 'What changed']].map(function (t) {
+          return '<button type="button" role="tab" data-d-tab="' + t[0] + '" aria-pressed="' + (t[0] === ctx.tab ? 'true' : 'false') + '">' + t[1] + '</button>';
+        }).join('') + '</div>' +
+        '<div class="ct-hist-tabextra" data-d-extra></div>' +
+        (ctx.compact ? '<button type="button" class="l-icon-btn sm ct-hist-tall" data-sess="tall" aria-pressed="' + tall + '" title="' + (tall ? 'Make shorter' : 'Make taller') + '" aria-label="Taller">' + L.icon('focus', 16) + '</button>' : '') +
+      '</div>';
+    if (ctx.compact) {
+      // The History row above already shows the title, info line, live pill and handoff
+      if (ctx.actsEl) {
+        ctx.actsEl.innerHTML = acts;
+        ctx.actsEl.addEventListener('click', function (e) { onDetailClick(ctx, e); });
+      }
+      m.body.innerHTML = tabRow + '<div class="ct-hist-pane" data-d-pane></div>';
+      m.body.addEventListener('click', function (e) { onDetailClick(ctx, e); });
+      renderLiveActions(ctx);
+      CT.Term.refresh().then(function () { renderLiveActions(ctx); });
+      showTab(ctx, ctx.tab);
+      return;
+    }
     m.body.innerHTML =
       '<div class="ct-hist-dhead">' +
         '<div class="ct-hist-meta">' + [
@@ -356,19 +419,10 @@ CT.History = (function () {
           esc(L.fmt.tokens(r.tokens)) + ' tokens',
           (r.models || []).length ? esc(r.models.map(function (x) { return CT.prettyModel(x); }).join(', ')) : ''
         ].filter(Boolean).join('<span class="ct-hist-sep">·</span>') + '</div>' +
-        '<div class="ct-hist-actions">' +
-          (r.live ? '<span class="l-pill ok"><span class="l-dot"></span>live</span>' : '') +
-          '<button type="button" class="l-btn sm danger" data-d="del-saved"' + (ctx.saved ? '' : ' hidden') + '>Delete saved insights</button>' +
-          '<button type="button" class="l-btn sm" data-d="save-now">Save insights now</button>' +
-          '<span class="ct-hist-live-acts" data-d-live></span>' +
-          '<button type="button" class="l-btn sm" data-d="resume" title="Continue this conversation in a new terminal window">' + L.icon('claude', 16) + 'Resume in window</button>' +
-        '</div>' +
+        acts +
       '</div>' +
       (r.handoff ? '<div class="ct-hist-handoff"><span class="l-label">Where it left off</span><span>' + esc(r.handoff) + '</span></div>' : '') +
-      '<div class="l-seg ct-hist-tabs" role="tablist">' +
-        [['transcript', 'Transcript'], ['insights', 'Insights'], ['changes', 'What changed']].map(function (t) {
-          return '<button type="button" role="tab" data-d-tab="' + t[0] + '" aria-pressed="' + (t[0] === ctx.tab ? 'true' : 'false') + '">' + t[1] + '</button>';
-        }).join('') + '</div>' +
+      tabRow +
       '<div class="ct-hist-pane" data-d-pane></div>';
     m.body.addEventListener('click', function (e) { onDetailClick(ctx, e); });
     renderLiveActions(ctx);
@@ -383,6 +437,8 @@ CT.History = (function () {
     ctx.tab = tab;
     if (ctx.inline) CT.lsSet('ct-sess-tab', tab);
     ctx.m.body.querySelectorAll('[data-d-tab]').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-d-tab') === tab ? 'true' : 'false'); });
+    var extra = ctx.m.body.querySelector('[data-d-extra]');
+    if (extra) extra.innerHTML = '';
     pane(ctx).innerHTML = '<div class="ct-loading"><div class="l-skeleton" style="height:14px;width:70%"></div><div class="l-skeleton" style="height:14px;width:45%"></div><div class="l-skeleton" style="height:14px;width:60%"></div></div>';
     if (tab === 'transcript') loadTranscript(ctx);
     else if (tab === 'insights') loadInsights(ctx);
@@ -392,6 +448,7 @@ CT.History = (function () {
   function onDetailClick(ctx, e) {
     var t = e.target.closest('[data-d-tab]');
     if (t) return showTab(ctx, t.getAttribute('data-d-tab'));
+    if (e.target.closest('[data-sess="tall"]')) return toggleTall(ctx.m.el);
     var more = e.target.closest('[data-act="more"]');
     if (more) return CT.toggleMore(more);
     var xv = e.target.closest('[data-xview]');
@@ -418,7 +475,7 @@ CT.History = (function () {
     L.busy(btn, api('/api/claude/insights-store/' + sidUrl(ctx.sid), { method: 'POST', body: {} }).then(function () {
       return api('/api/claude/insights-store/' + sidUrl(ctx.sid)).then(function (s) {
         ctx.saved = s;
-        ctx.m.body.querySelector('[data-d="del-saved"]').hidden = false;
+        dq(ctx, '[data-d="del-saved"]').hidden = false;
         L.toast('Insights saved', 'ok');
         loadStats();
         if (ctx.tab === 'insights') loadInsights(ctx);
@@ -479,7 +536,7 @@ CT.History = (function () {
     }, function (err) { L.toast('Move into Lumina: ' + err.message, 'bad'); }));
   }
   function renderLiveActions(ctx) {
-    var box = ctx.m.body.querySelector('[data-d-live]');
+    var box = dq(ctx, '[data-d-live]');
     if (!box) return;
     var r = ctx.row, html = '';
     var inLumina = r.live && CT.Term.forPid(r.live);
@@ -519,9 +576,13 @@ CT.History = (function () {
     if (e instanceof Error) { p.innerHTML = '<div class="l-empty"><h3>No transcript</h3><p>' + esc(e.message) + '</p></div>'; return; }
     var old = p.querySelector('.ct-hist-xscript');
     var top = old ? old.scrollTop : 0;
-    p.innerHTML = '<div class="ct-hist-xbar"><div class="l-seg" role="group" aria-label="Transcript style">' +
+    var xbar = '<div class="ct-hist-xbar"><div class="l-seg" role="group" aria-label="Transcript style">' +
       ['chat', 'cli'].map(function (v) { return '<button type="button" data-xview="' + v + '" aria-pressed="' + (ctx.xview === v ? 'true' : 'false') + '">' + (v === 'chat' ? 'Chat' : 'CLI') + '</button>'; }).join('') + '</div>' +
-      '<span class="ct-hist-dim">Last ' + e.length + ' entries</span></div>' +
+      '<span class="ct-hist-dim">Last ' + e.length + ' entries</span></div>';
+    // Chat / CLI sit on the same line as the Transcript / Insights / What changed tabs
+    var extra = ctx.m.body.querySelector('[data-d-extra]');
+    if (extra) extra.innerHTML = xbar;
+    p.innerHTML = (extra ? '' : xbar) +
       '<div class="ct-hist-xscript' + (ctx.xview === 'cli' ? ' is-cli' : '') + '"><div class="ct-msg-list">' +
       (e.length ? e.map(function (x) { return CT.entryHtml(x, ctx.xview, ctx.row.cwd); }).join('') : '<div class="ct-msgs-empty">No messages in this transcript.</div>') + '</div></div>';
     var box = p.querySelector('.ct-hist-xscript');

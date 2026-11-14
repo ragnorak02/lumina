@@ -83,3 +83,14 @@
 .ct-hist-inline { margin: -4px 0 4px 18px; }
 .ct-hist-inline .ct-sess-inline { height: 560px; }
 .ct-hist-inline .ct-sess-inline.is-tall { height: 80vh; }
+/* Open row: the session's action buttons sit on the row (top right) */
+.ct-hist-item.has-acts .ct-hist-head { padding-right: calc(var(--acts-w, 0px) + 16px); }
+.ct-hist-row-acts { position: absolute; top: 8px; right: 12px; }
+.ct-hist-row-acts .ct-hist-actions { flex-wrap: nowrap; }
+.ct-hist-row-acts:empty { display: none; }
+.ct-hist-inline .ct-sess-inline.is-compact { padding-top: 10px; }
+/* Tabs, Chat / CLI and the taller button share one line */
+.ct-hist-tabrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; flex: none; }
+.ct-hist-tabextra:empty { display: none; }
+.ct-hist-tall { margin-left: auto; }
+.ct-hist-tall[aria-pressed="true"] { background: var(--accent-soft); }
