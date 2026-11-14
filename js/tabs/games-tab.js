@@ -150,6 +150,7 @@
     visible: []
   };
   var stops = [];
+  var ctStop = null;   // CT.data.start('games') release
 
   /* ============================================================
      TABLE COLUMNS — single source of truth for the table view
@@ -259,6 +260,7 @@
     root.innerHTML =
       '<div class="gm-layout">' +
         '<div class="gm-main" id="gm-main">' +
+          '<section class="gm-ctsum" id="gm-ctsum" aria-label="Claude session summary"></section>' +
           '<div class="gm-strip">' +
             '<section class="l-card gm-kpibox" id="gm-kpis" aria-label="Portfolio summary"></section>' +
             '<section class="l-card gm-dock" id="gm-dock" aria-labelledby="gm-ws-title"></section>' +
@@ -292,6 +294,7 @@
     els.sort.innerHTML = SORT_OPTIONS.map(function (o) { return '<option value="' + o.key + '">' + esc(o.label) + '</option>'; }).join('') +
       '<option value="" hidden>Custom (column)</option>';
 
+    if (window.CT && CT.Summary) CT.Summary.mount(document.getElementById('gm-ctsum'));
     wireGames();
     wireDrawer();
     Dock.mount(els.dock);
@@ -316,6 +319,7 @@
   }
 
   function onShow() {
+    if (window.CT && CT.data) { if (ctStop) ctStop(); ctStop = CT.data.start('games'); }
     loadGames(false);
     loadClaudeToday();
     Dock.load(false);
@@ -327,6 +331,7 @@
   }
 
   function onHide() {
+    if (ctStop) { ctStop(); ctStop = null; }
     stops.forEach(function (s) { s(); });
     stops = [];
     setPadFocus(-1);
@@ -625,7 +630,7 @@
         { label: 'Run all tests', icon: 'check', onClick: runAllTests },
         { label: 'Package matrix', icon: 'grid', onClick: openMatrix },
         '-',
-        { label: 'Dock a tab beside Games…', icon: 'external', onClick: function () { Side.pick(els.more); } }
+        { label: 'Dock a tab beside Main…', icon: 'external', onClick: function () { Side.pick(els.more); } }
       ]);
     });
     els.colbar.addEventListener('click', function (e) {

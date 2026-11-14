@@ -1,0 +1,79 @@
+/* css/tabs/ct-history.css — Claude History (CT.History). Theme tokens only. Unscoped: the detail dialog opens on any tab. */
+
+/* History mode hides the live view */
+#mode-claude .ct-root.is-history .ct-panels,
+#mode-claude .ct-root.is-history .ct-chips,
+#mode-claude .ct-root.is-history .ct-toolbar [data-ref="layout"],
+#mode-claude .ct-root.is-history .ct-toolbar [data-ref="live"] { display: none; }
+.ct-history-host { display: flex; flex-direction: column; gap: var(--gap); }
+.ct-history-host[hidden] { display: none; }
+
+.l-card.ct-hist-bar { flex-direction: row; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
+.ct-hist-search { flex: 1 1 240px; max-width: 420px; }
+.ct-hist-proj { max-width: 240px; }
+.ct-hist-list { display: flex; flex-direction: column; gap: 10px; }
+.ct-hist-row { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; font: inherit; color: inherit; padding: 12px 16px; cursor: pointer; }
+.ct-hist-row:hover { border-color: var(--line-strong); box-shadow: var(--shadow-hover); }
+.ct-hist-row:focus-visible { outline: none; box-shadow: var(--focus); }
+.ct-hist-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ct-hist-title { font-size: var(--fz-14); font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ct-hist-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--fz-13); color: var(--muted); }
+.ct-hist-sep { color: var(--faint); }
+.ct-hist-dim { color: var(--faint); font-size: var(--fz-13); }
+.ct-hist-mono { font-family: var(--mono); }
+.ct-hist-last { font-size: var(--fz-13); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ct-hist-handoff { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--claude-soft); border: 1px solid var(--claude-line); font-size: var(--fz-13); overflow-wrap: anywhere; }
+.ct-hist-handoff .l-label { color: var(--claude-text); font-size: var(--fz-12); }
+.ct-hist-row .ct-hist-handoff > span:last-child { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ct-hist-more { display: flex; justify-content: center; }
+.ct-hist-more:empty { display: none; }
+
+/* Detail dialog */
+.l-modal.ct-hist-modal { width: min(1100px, 100%); height: calc(100vh - 40px); }
+.ct-hist-modal .l-modal-body { display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1 1 auto; }
+.ct-hist-dhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.ct-hist-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ct-hist-actions [hidden] { display: none; }
+.ct-hist-tabs { align-self: flex-start; }
+.ct-hist-pane { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.ct-hist-xbar { display: flex; align-items: center; gap: 10px; flex: none; }
+.ct-hist-xscript { flex: 1 1 auto; min-height: 240px; overflow: auto; padding: 12px; border-radius: var(--radius-sm); background: var(--panel-2); border: 1px solid var(--line); }
+.ct-hist-xscript.is-cli { background: var(--panel-3); font-family: var(--mono); font-size: var(--fz-13); line-height: 1.5; }
+
+/* What changed */
+.ct-hist-h { margin: 6px 0 0; }
+.ct-hist-ctotal { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: var(--fz-14); }
+.ct-hist-note { margin: 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn-text); font-size: var(--fz-13); }
+.ct-hist-add { color: var(--ok-text); font-weight: 700; }
+.ct-hist-del { color: var(--bad-text); font-weight: 700; }
+.ct-hist-areas { display: flex; flex-direction: column; gap: 6px; }
+.ct-hist-area { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); }
+.ct-hist-area-head { display: grid; grid-template-columns: minmax(120px, 200px) minmax(80px, 1fr) 48px minmax(120px, auto); align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fz-13); cursor: pointer; text-align: left; }
+.ct-hist-area-name { display: flex; align-items: center; gap: 6px; font-weight: 700; min-width: 0; }
+.ct-hist-area-name svg { flex: none; transform: rotate(-90deg); transition: transform 0.12s; }
+.ct-hist-area.is-open .ct-hist-area-name svg { transform: none; }
+.ct-hist-bar-track { height: 10px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.ct-hist-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+.ct-hist-pct { text-align: right; font-variant-numeric: tabular-nums; }
+.ct-hist-area-n { color: var(--muted); text-align: right; white-space: nowrap; }
+.ct-hist-area-body { display: none; padding: 0 12px 10px 32px; }
+.ct-hist-area.is-open .ct-hist-area-body { display: block; }
+.ct-hist-files { display: flex; flex-direction: column; gap: 2px; font-size: var(--fz-13); }
+.ct-hist-file { display: flex; justify-content: space-between; gap: 12px; }
+.ct-hist-file .ct-hist-mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ct-hist-commits { display: flex; flex-direction: column; gap: 4px; font-size: var(--fz-13); }
+.ct-hist-commit { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 6px 10px; border-radius: 8px; background: var(--panel-2); }
+.ct-hist-hash { color: var(--accent); }
+.ct-hist-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 720px) {
+  .ct-hist-area-head { grid-template-columns: 1fr 44px; }
+  .ct-hist-bar-track, .ct-hist-area-n { grid-column: 1 / -1; text-align: left; }
+  .ct-hist-commit { grid-template-columns: 56px minmax(0, 1fr); }
+}
+
+/* Live row with "Move into Lumina" (sibling of the row button, so no nested buttons) */
+.ct-hist-item { position: relative; }
+.ct-hist-item.has-act .ct-hist-head { padding-right: 170px; }
+.ct-hist-row-act { position: absolute; top: 10px; right: 12px; }
+.ct-hist-live-acts { display: contents; }

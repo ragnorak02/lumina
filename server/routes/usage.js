@@ -130,6 +130,9 @@ function otlpOk(res) {
 /* ============================================================ */
 
 module.exports = {
+    // Shared ClaudeUsage instance (used by server/routes/claude-history.js)
+    ready,
+
     init(ctx) {
         getUsage(ctx);
         // warm the transcript cache in the background so the first summary is quick
@@ -178,7 +181,23 @@ module.exports = {
 
         if (p === '/api/usage/claude/sessions') {
             const u = await ready(ctx);
-            ctx.jsonResponse(res, 200, await u.sessions(url.searchParams.get('range')));
+            const out = await u.sessions(url.searchParams.get('range'));
+            // Fields added for per-session segments (existing fields unchanged):
+            // title, tokens, firstAt, lastAt; ?project= filters by summary byProject[].project
+            const project = String(url.searchParams.get('project') || '').trim().toLowerCase();
+            if (project) {
+                out.project = url.searchParams.get('project');
+                out.sessions = out.sessions.filter(r => String(r.project || '').toLowerCase() === project);
+            }
+            let hist = null;
+            try { hist = require('./claude-history').getHistory(ctx); await hist.refresh(); } catch { hist = null; }
+            for (const r of out.sessions) {
+                r.title = hist ? hist.cachedTitle(r.sessionId) : null;
+                r.tokens = (r.models || []).reduce((s, m) => s + (m.input || 0) + (m.output || 0) + (m.cacheRead || 0) + (m.cacheWrite || 0), 0);
+                r.firstAt = r.startedAt;
+                r.lastAt = r.updatedAt;
+            }
+            ctx.jsonResponse(res, 200, out);
             return true;
         }
 

@@ -177,6 +177,11 @@ app.on('window-all-closed', () => {
     app.quit();
 });
 
+// End every live Claude terminal Lumina runs (node-pty) so no claude process is orphaned
+app.on('will-quit', () => {
+    try { require('./server/lib/pty-sessions').killAllSync(); } catch (_) { /* server not loaded */ }
+});
+
 app.on('activate', () => {
     if (mainWindow === null) createWindow();
 });

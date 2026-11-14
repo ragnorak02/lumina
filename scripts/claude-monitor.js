@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
 const os = require('node:os');
+const { lineToEntry } = require('../server/lib/transcript-reader');
 
 /* ---- Configuration ---- */
 const CONFIG = {
@@ -460,35 +461,53 @@ async function correlateAgentSession(agent, sessions, claimedFiles) {
  * Watch a JSONL file for new lines using fs.watch + stat-based delta reading.
  * Returns a cleanup function.
  */
-function watchSession(sessionFilePath, onNewLine) {
+function watchSession(sessionFilePath, startAt, onNewLine) {
+  if (typeof startAt === 'function') { onNewLine = startAt; startAt = undefined; }
   let fileSize = 0;
-  try { fileSize = fs.statSync(sessionFilePath).size; } catch { /* ignore */ }
+  if (Number.isFinite(startAt) && startAt > 0) fileSize = startAt;   // continue where the bootstrap read stopped
+  else { try { fileSize = fs.statSync(sessionFilePath).size; } catch { /* ignore */ } }
 
   let debounce = null;
-  const watcher = fs.watch(sessionFilePath, () => {
-    if (debounce) clearTimeout(debounce);
-    debounce = setTimeout(() => {
-      try {
-        const stat = fs.statSync(sessionFilePath);
-        if (stat.size <= fileSize) return;
-        const stream = fs.createReadStream(sessionFilePath, { encoding: 'utf8', start: fileSize });
-        let buffer = '';
-        stream.on('data', (chunk) => { buffer += chunk; });
-        stream.on('end', () => {
-          fileSize = stat.size;
-          const lines = buffer.split('\n');
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            try { onNewLine(JSON.parse(trimmed)); } catch { /* skip */ }
-          }
-        });
-        stream.on('error', () => {});
-      } catch { /* ignore */ }
-    }, 200);
-  });
+  let reading = false;
+  // Read new bytes up to the last complete line; a half-written line is read next time
+  // (before: fileSize jumped past it and the line was lost).
+  const readNew = () => {
+    if (reading) return;
+    let stat;
+    try { stat = fs.statSync(sessionFilePath); } catch { return; }
+    if (stat.size < fileSize) fileSize = 0;            // truncated / rewritten
+    if (stat.size <= fileSize) return;
+    reading = true;
+    const stream = fs.createReadStream(sessionFilePath, { start: fileSize, end: stat.size - 1 });
+    const chunks = [];
+    stream.on('data', (chunk) => { chunks.push(chunk); });
+    stream.on('end', () => {
+      reading = false;
+      const buf = Buffer.concat(chunks);
+      const nl = buf.lastIndexOf(0x0a);
+      if (nl < 0) return;
+      fileSize += nl + 1;
+      for (const line of buf.toString('utf8', 0, nl).split('\n')) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try { onNewLine(JSON.parse(trimmed)); } catch { /* skip */ }
+      }
+    });
+    stream.on('error', () => { reading = false; });
+  };
 
-  return () => { watcher.close(); if (debounce) clearTimeout(debounce); };
+  let watcher = null;
+  try {
+    watcher = fs.watch(sessionFilePath, () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(readNew, 200);
+    });
+    watcher.on('error', () => {});
+  } catch { /* fs.watch unavailable: the poll tick (check) still reads new lines */ }
+
+  const cleanup = () => { if (watcher) watcher.close(); if (debounce) clearTimeout(debounce); };
+  cleanup.check = readNew;   // called from the poll tick as a fallback for missed fs.watch events
+  return cleanup;
 }
 
 /* ============================================================
@@ -729,35 +748,11 @@ class ClaudeMonitor extends EventEmitter {
     const agent = this._agents.get(pid);
     if (!agent || !agent.logLines) return [];
 
+    // Same entry shape as GET /api/claude/history/:sid/transcript (shared converter)
     const entries = [];
     for (let i = agent.logLines.length - 1; i >= 0 && entries.length < maxEntries; i--) {
-      const line = agent.logLines[i];
-      if (line.type === 'assistant') {
-        const content = line.message?.content;
-        if (!Array.isArray(content)) continue;
-        const textParts = content.filter(b => b.type === 'text' && b.text).map(b => b.text);
-        const toolUses = content.filter(b => b.type === 'tool_use').map(t => ({
-          name: t.name,
-          inputPreview: t.input ? JSON.stringify(t.input).substring(0, 200) : null,
-        }));
-        if (textParts.length > 0 || toolUses.length > 0) {
-          entries.push({
-            type: 'assistant',
-            text: textParts.join('\n'),
-            tools: toolUses,
-            timestamp: line.timestamp || null,
-            tokens: line.usage || null,
-          });
-        }
-      } else if (line.type === 'user') {
-        const content = line.message?.content;
-        let text = '';
-        if (typeof content === 'string') text = content;
-        else if (Array.isArray(content)) {
-          text = content.filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n');
-        }
-        if (text) entries.push({ type: 'user', text, timestamp: line.timestamp || null });
-      }
+      const e = lineToEntry(agent.logLines[i]);
+      if (e) entries.push(e);
     }
     return entries.reverse();
   }
@@ -858,7 +853,13 @@ class ClaudeMonitor extends EventEmitter {
           agent.status = 'terminated';
           agent.terminatedAt = Date.now();
           removed.push(agent);
-          if (this._watchers.has(pid)) { this._watchers.get(pid)(); this._watchers.delete(pid); }
+          if (this._watchers.has(pid)) {
+            const w = this._watchers.get(pid);
+            try { if (w.check) w.check(); } catch {}   // pick up the last lines before closing
+            w(); this._watchers.delete(pid);
+          }
+          // server/lib/insights-store.js saves the session's insights once when it ends
+          this.emit('agent-ended', { pid, sessionId: agent.sessionId || null, sessionFile: agent.sessionFile || null, cwd: agent.cwd || null });
         }
       }
 
@@ -868,6 +869,7 @@ class ClaudeMonitor extends EventEmitter {
       const unmatchedNew = added.filter(a => !a.sessionId);
       if (unmatchedNew.length > 0) await this._batchCorrelate(unmatchedNew);
       if (this._tickCount % 5 === 0) await this._retryUnmatchedCorrelations();
+      await this._attachPendingWatchers();
 
       // Broadcast when agents were added/removed, a session binding changed, or a
       // derived state (attention / idle) flipped.
@@ -997,6 +999,29 @@ class ClaudeMonitor extends EventEmitter {
     }
   }
 
+  /**
+   * Bug fix (logs empty for live sessions): Claude Code writes its statusline (and so
+   * Lumina binds the session) before the transcript file exists — the file appears with
+   * the first prompt. _bindSession then found no file, never bootstrapped and never
+   * started a watcher, and nothing retried, so logLines stayed [] for the whole session.
+   * Every tick: bound live agents without a watcher get one as soon as the file exists;
+   * agents with a watcher get a cheap stat check (fs.watch misses events on some drives).
+   */
+  async _attachPendingWatchers() {
+    for (const [pid, agent] of this._agents) {
+      if (agent.status === 'terminated' || !agent.sessionFile) continue;
+      const w = this._watchers.get(pid);
+      if (w) { try { if (w.check) w.check(); } catch {} continue; }
+      let exists = false;
+      try { exists = fs.statSync(agent.sessionFile).isFile(); } catch { exists = false; }
+      if (!exists) continue;
+      const file = agent.sessionFile;
+      await this._bootstrapLogLines(agent);
+      if (agent.sessionFile !== file || this._watchers.has(pid)) continue;   // rebound meanwhile
+      try { this._startWatching(agent); } catch { /* vanished */ }
+    }
+  }
+
   _unbindSession(agent) {
     if (this._watchers.has(agent.pid)) { try { this._watchers.get(agent.pid)(); } catch {} this._watchers.delete(agent.pid); }
     agent.sessionId = null;
@@ -1043,7 +1068,7 @@ class ClaudeMonitor extends EventEmitter {
   }
 
   _startWatching(agent) {
-    const cleanup = watchSession(agent.sessionFile, (line) => {
+    const cleanup = watchSession(agent.sessionFile, agent._bootSize, (line) => {
       if (!agent.logLines) agent.logLines = [];
       agent.logLines.push(line);
       if (agent.logLines.length > CONFIG.MAX_LOG_LINES_PER_SESSION) {
@@ -1069,18 +1094,38 @@ class ClaudeMonitor extends EventEmitter {
   async _bootstrapLogLines(agent) {
     if (!agent.sessionFile) return;
     try {
-      const stream = fs.createReadStream(agent.sessionFile, { encoding: 'utf8' });
+      const size = fs.statSync(agent.sessionFile).size;
+      agent._bootSize = 0;
+      if (!size) { agent.logLines = []; return; }
+      // Read up to the last complete line; the watcher continues from there.
+      const probe = Buffer.alloc(Math.min(65536, size));
+      const fd = fs.openSync(agent.sessionFile, 'r');
+      try { fs.readSync(fd, probe, 0, probe.length, size - probe.length); } finally { fs.closeSync(fd); }
+      const nl = probe.lastIndexOf(0x0a);
+      const end = nl >= 0 ? size - probe.length + nl + 1 : size;
+      const stream = fs.createReadStream(agent.sessionFile, { encoding: 'utf8', end: end - 1 });
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
-      const lines = [];
+      // Keep the last 20 raw lines (attention state) plus the last 200 user/assistant
+      // lines (before: only the last 20 raw lines, often all metadata -> "No messages yet").
+      const RAW_KEEP = 20, CONV_KEEP = 200;
+      const raw = [];    // [index, line]
+      const conv = [];   // [index, line]
       let model = null;
       let lastContextTokens = 0;
       let totalOutputTokens = 0;
+      let index = 0;
       for await (const line of rl) {
         const trimmed = line.trim();
         if (!trimmed) continue;
         try {
           const parsed = JSON.parse(trimmed);
-          lines.push(parsed);
+          const i = index++;
+          raw.push([i, parsed]);
+          if (raw.length > RAW_KEEP * 2) raw.splice(0, raw.length - RAW_KEEP);
+          if (parsed.type === 'user' || parsed.type === 'assistant') {
+            conv.push([i, parsed]);
+            if (conv.length > CONV_KEEP * 2) conv.splice(0, conv.length - CONV_KEEP);
+          }
           // Accumulate token info from ALL lines (not just last 20)
           if (parsed.message?.model && !model) model = parsed.message.model;
           const usage = parsed.usage || parsed.message?.usage;
@@ -1092,7 +1137,11 @@ class ClaudeMonitor extends EventEmitter {
           }
         } catch { /* skip */ }
       }
-      agent.logLines = lines.slice(-20);
+      const merged = new Map();
+      for (const [i, l] of conv.slice(-CONV_KEEP)) merged.set(i, l);
+      for (const [i, l] of raw.slice(-RAW_KEEP)) merged.set(i, l);
+      agent.logLines = [...merged.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1]);
+      agent._bootSize = end;
       agent.totalTokensCached = lastContextTokens + totalOutputTokens;
       agent.contextUsedCached = lastContextTokens;
       if (model) agent.model = model;

@@ -27,7 +27,7 @@
 
   /* ---------- Tab definitions ---------- */
   var TABS = [
-    { id: 'games', label: 'Games', icon: 'grid', module: 'GamesTab' },
+    { id: 'games', label: 'Main', icon: 'grid', module: 'GamesTab' },
     { id: 'pipeline', label: 'Pipeline', icon: 'pipeline', module: 'PipelineTab' },
     { id: 'claude', label: 'Claude Count', icon: 'claude', module: 'ClaudeTab' },
     { id: 'hunyuan', label: 'Hunyuan', icon: 'cube', module: 'HunyuanTab' },
@@ -119,7 +119,7 @@
   function openDetachMenu(anchor, id) {
     var items = [{ label: 'Open in new window', icon: 'external', onClick: function () { detach(id); } }];
     if (id !== 'games' && typeof window.luminaDockTab === 'function') {
-      items.unshift({ label: 'Dock beside Games', icon: 'grid', onClick: function () { window.luminaDockTab(id); } });
+      items.unshift({ label: 'Dock beside Main', icon: 'grid', onClick: function () { window.luminaDockTab(id); } });
     }
     L.menu(anchor, items);
   }
@@ -452,34 +452,105 @@
          comfyui: { online, queueRunning, queuePending, vramFree, vramTotal } }
      GET /api/devices/batocera/status → { state: 'ok'|'warn'|'off', ssh, claudeSession } */
   function level(pct) { return pct > 50 ? 'ok' : pct > 20 ? 'warn' : 'bad'; }
+  function usedLevel(pct) { return pct < 60 ? 'ok' : pct < 85 ? 'warn' : 'bad'; }
   function renderEnergy(id, cfg) {
     var el = document.getElementById(id);
     if (!el) return;
     var pct = cfg.pct;
-    var on = pct === null || pct === undefined ? 0 : Math.round(Math.max(0, Math.min(100, pct)) / 10);
+    var none = pct === null || pct === undefined;
+    var on = none ? 0 : Math.round(Math.max(0, Math.min(100, pct)) / 10);
     var segs = '';
     for (var i = 0; i < 10; i++) segs += '<span' + (i < on ? ' class="on"' : '') + '></span>';
     el.classList.toggle('is-off', !!cfg.off);
     el.title = cfg.title || '';
     if (cfg.href) el.dataset.href = cfg.href; else delete el.dataset.href;
     el.innerHTML =
-      '<span class="energy-head">' + cfg.icon + '<span>' + L.esc(cfg.name) + '</span><span class="energy-value">' + L.esc(cfg.value) + '</span></span>' +
-      '<span class="energy-bar" data-level="' + (pct === null || pct === undefined ? '' : level(pct)) + '" role="img" aria-label="' + L.esc(cfg.aria || cfg.title || cfg.name) + '">' + segs + '</span>' +
-      '<span class="energy-sub">' + L.esc(cfg.sub || '') + '</span>';
+      '<span class="energy-head">' + cfg.icon + '<span class="energy-name">' + L.esc(cfg.name) + '</span><span class="energy-value">' + L.esc(cfg.value) + '</span></span>' +
+      '<span class="energy-bar" data-level="' + (none ? '' : (cfg.used ? usedLevel(pct) : level(pct))) + '" role="img" aria-label="' + L.esc(cfg.aria || cfg.title || cfg.name) + '">' + segs + '</span>' +
+      (cfg.sub ? '<span class="energy-sub">' + L.esc(cfg.sub) + '</span>' : '');
   }
+
+  /* Claude usage popover (like claude.ai's usage page). Shows USED percentages. */
+  var claudeUsage = null, usagePop = null;
+  function resetText(iso, withDay) {
+    if (!iso) return 'Reset time not known yet';
+    var d = new Date(iso);
+    if (isNaN(d)) return 'Reset time not known yet';
+    var t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    var sameDay = d.toDateString() === new Date().toDateString();
+    if (sameDay && !withDay) return 'Resets at ' + t;
+    return 'Resets ' + (sameDay ? 'today' : d.toLocaleDateString([], { weekday: 'long' })) + ' ' + t;
+  }
+  function popRow(label, w, withDay) {
+    var has = w && w.usedPct !== null && w.usedPct !== undefined;
+    var pct = has ? Math.max(0, Math.min(100, Math.round(w.usedPct))) : 0;
+    return '<div class="cu-row"><div class="cu-line"><span class="cu-label">' + L.esc(label) + '</span><span class="cu-val">' + (has ? pct + '% used' : 'No data') + '</span></div>' +
+      '<div class="cu-bar" data-level="' + (has ? usedLevel(pct) : '') + '" role="progressbar" aria-label="' + L.esc(label) + '" aria-valuemin="0" aria-valuemax="100"' + (has ? ' aria-valuenow="' + pct + '"' : '') + '><span style="width:' + pct + '%"></span></div>' +
+      '<div class="cu-reset">' + L.esc(has ? resetText(w.resetsAt, withDay) : 'Not reported yet') + '</div></div>';
+  }
+  function closeUsagePop() {
+    if (!usagePop) return;
+    document.removeEventListener('mousedown', usagePop._out, true);
+    document.removeEventListener('keydown', usagePop._key, true);
+    if (usagePop.parentNode) usagePop.parentNode.removeChild(usagePop);
+    usagePop = null;
+    var b = document.getElementById('energy-claude');
+    if (b) b.setAttribute('aria-expanded', 'false');
+  }
+  function openUsagePop() {
+    var anchor = document.getElementById('energy-claude');
+    if (!anchor) return;
+    if (usagePop) { closeUsagePop(); return; }
+    if (L.closeMenu) L.closeMenu();
+    var c = claudeUsage || {};
+    var p = document.createElement('div');
+    p.className = 'cu-pop';
+    p.setAttribute('role', 'dialog');
+    p.setAttribute('aria-label', 'Claude usage');
+    p.tabIndex = -1;
+    var has = c.fiveHour || c.sevenDay;
+    p.innerHTML = '<div class="cu-title">' + L.icon('claude', 16) + '<span>Claude usage</span></div>' +
+      (has
+        ? popRow('Current session (5-hour window)', c.fiveHour, false) + popRow('This week', c.sevenDay, true) +
+          '<div class="cu-note">Numbers come from your Claude Code sessions' + (c.updatedAt ? ' and were updated at ' + L.fmt.time(c.updatedAt) : '') + '. They only change while Claude Code is running.</div>'
+        : '<div class="cu-empty">No usage data yet. It appears after a Claude Code session sends its first reply.</div>');
+    document.body.appendChild(p);
+    var r = anchor.getBoundingClientRect(), pr = p.getBoundingClientRect();
+    p.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pr.width - 8)) + 'px';
+    p.style.top = (r.bottom + 8) + 'px';
+    usagePop = p;
+    anchor.setAttribute('aria-expanded', 'true');
+    p._out = function (e) { if (!p.contains(e.target) && !anchor.contains(e.target)) closeUsagePop(); };
+    p._key = function (e) { if (e.key === 'Escape') { closeUsagePop(); anchor.focus(); } };
+    setTimeout(function () { document.addEventListener('mousedown', p._out, true); }, 0);
+    document.addEventListener('keydown', p._key, true);
+    p.focus();
+  }
+  (function () {
+    var b = document.getElementById('energy-claude');
+    if (!b) return;
+    b.setAttribute('aria-haspopup', 'dialog');
+    b.setAttribute('aria-expanded', 'false');
+    b.style.cursor = 'pointer';
+    b.addEventListener('click', openUsagePop);
+  })();
+
   function renderUsage(u) {
     u = u || {};
     var c = u.claude || {};
+    claudeUsage = c;
     var fh = c.fiveHour, sd = c.sevenDay;
-    if (fh && fh.usedPct !== null && fh.usedPct !== undefined) {
-      var left = 100 - fh.usedPct;
+    function has(w) { return w && w.usedPct !== null && w.usedPct !== undefined; }
+    if (has(fh) || has(sd)) {
+      var fu = has(fh) ? L.fmt.pct(fh.usedPct) : '—', su = has(sd) ? L.fmt.pct(sd.usedPct) : '—';
       renderEnergy('energy-claude', {
-        name: 'Claude', icon: L.icon('claude', 16), pct: left, value: L.fmt.pct(left),
-        sub: (sd && sd.usedPct !== undefined ? 'week ' + L.fmt.pct(100 - sd.usedPct) + ' · ' : '') + (fh.resetsAt ? 'resets ' + L.fmt.time(fh.resetsAt) : ''),
-        title: 'Claude plan: ' + L.fmt.pct(left) + ' of the 5-hour window left' + (sd ? ', ' + L.fmt.pct(100 - sd.usedPct) + ' of the week' : '') + (c.updatedAt ? ' (as of ' + L.fmt.time(c.updatedAt) + ')' : '')
+        name: 'Claude', icon: L.icon('claude', 16), pct: has(fh) ? fh.usedPct : null, used: true,
+        value: '5h ' + fu + ' · wk ' + su,
+        title: 'Claude plan, percent used. 5h = current 5-hour session: ' + fu + ' used. wk = this week: ' + su + ' used. Click for details.',
+        aria: 'Claude usage: ' + fu + ' of the 5-hour session used, ' + su + ' of the week used'
       });
     } else {
-      renderEnergy('energy-claude', { name: 'Claude', icon: L.icon('claude', 16), pct: null, value: '—', sub: 'waiting for a session', off: true, title: 'Plan usage appears after a Claude session sends its first reply' });
+      renderEnergy('energy-claude', { name: 'Claude', icon: L.icon('claude', 16), pct: null, value: 'no data', off: true, title: 'Usage appears after a Claude session sends its first reply. Click for details.' });
     }
     var g = u.chatgpt || {};
     renderEnergy('energy-chatgpt', g.connected && g.leftPct !== undefined ? {

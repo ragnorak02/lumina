@@ -2695,6 +2695,9 @@ const server = http.createServer(async (req, res) => {
     });
 });
 
+// Route modules that need the raw server (WebSocket upgrades, e.g. claude-terminal.js) get it in init(ctx)
+routeCtx.server = server;
+
 server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
         console.error(`\n  \u26A0 Port ${PORT} is already in use.`);

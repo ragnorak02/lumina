@@ -213,7 +213,7 @@ a { color: var(--accent); }
 .shell-claude { gap: 6px; }
 
 /* Energy bars */
-.energy { display: flex; flex-direction: column; gap: 4px; width: 176px; background: none; border: 0; padding: 0; text-align: left; cursor: default; }
+.energy { display: flex; flex-direction: column; gap: 4px; width: 124px; background: none; border: 0; padding: 0; text-align: left; cursor: default; }
 .energy[data-href] { cursor: pointer; }
 .energy-head { display: flex; align-items: center; gap: 7px; font-size: var(--fz-13); font-weight: 700; }
 .energy-head svg { flex: none; }
@@ -413,7 +413,7 @@ body.is-docked .mode-content { padding: 10px; }
 @media (max-width: 900px) {
   #app-shell { margin: 8px 8px 0; }
   .mode-content { padding: 10px 8px; }
-  .energy { width: 150px; }
+  .energy { width: 120px; }
 }
 
 /* ---------- Header: separators, search, theme switch ---------- */
@@ -462,14 +462,37 @@ body.is-docked .mode-content { padding: 10px; }
 @media (prefers-reduced-motion: reduce) { .theme-switch-knob { transition: none; } }
 @media (max-width: 1400px) { .shell-search kbd { display: none; } .shell-search { min-width: 160px; } }
 
+/* ---------- Claude usage item + popover ---------- */
+#energy-claude { width: 132px; }
+.usage-extra.energy { width: 104px; }
+.usage-extra .energy-head { font-size: var(--fz-12); }
+#energy-claude .energy-head { font-size: var(--fz-12); white-space: nowrap; }
+.energy-head .energy-name { overflow: hidden; text-overflow: ellipsis; }
+#energy-claude .energy-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+#energy-claude .energy-value { margin-left: 0; }
+button.energy[aria-haspopup]:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 6px; }
+.cu-pop { position: fixed; z-index: 4500; width: 340px; max-width: calc(100vw - 16px); padding: 14px 16px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop); outline: none; }
+.cu-title { display: flex; align-items: center; gap: 8px; font-size: var(--fz-14); font-weight: 800; margin-bottom: 10px; }
+.cu-row { padding: 8px 0; border-top: 1px solid var(--line); }
+.cu-row:first-of-type { border-top: 0; }
+.cu-line { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fz-13); font-weight: 700; }
+.cu-val { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.cu-bar { height: 10px; margin: 6px 0 4px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.cu-bar span { display: block; height: 100%; border-radius: 999px; background: var(--ok); }
+.cu-bar[data-level="warn"] span { background: var(--warn); }
+.cu-bar[data-level="bad"] span { background: var(--bad); }
+.cu-reset { font-size: var(--fz-12); color: var(--muted); }
+.cu-note, .cu-empty { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--fz-12); color: var(--muted); }
+.cu-empty { border-top: 0; margin: 0; font-size: var(--fz-13); }
+
 /* ---------- Header v3: compact tabs, collapsible usage, launchers, theme orb ---------- */
-#app-shell .shell-row { gap: 10px 14px; }
+#app-shell .shell-row { gap: 10px 9px; }
 #app-shell .l-tab { padding: 0 11px; height: 38px; }
 #app-shell .shell-brand img { width: 40px; height: 40px; }
 #app-shell .shell-wordmark { font-size: 20px; }
-#app-shell .shell-search { flex: 0 1 260px; min-width: 170px; }
+#app-shell .shell-search { flex: 0 1 260px; min-width: 120px; }
 
-.shell-usage { gap: 14px; flex-wrap: nowrap; }
+.shell-usage { gap: 8px; flex-wrap: nowrap; }
 .shell-usage.is-collapsed .usage-extra { display: none; }
 .usage-toggle {
   flex: none; display: inline-flex; align-items: center; justify-content: center; align-self: stretch;

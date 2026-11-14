@@ -321,6 +321,9 @@ async function serveStatic(req, res, url, ctx, sc) {
 const ACTIONS = new Set(['run', 'stop', 'claude', 'vscode', 'terminal', 'folder', 'open-url']);
 
 module.exports = {
+    // Shared project scanner (used by server/routes/claude-history.js to name sessions)
+    getScanner,
+
     init(ctx) {
         getScanner(ctx).start();
     },

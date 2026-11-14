@@ -60,6 +60,103 @@ async function openClaude(dir, opts = {}) {
     return { dir: abs };
 }
 
+const RESUME_SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Open a new console window in `dir` running `claude --resume <sessionId>`.
+ * Same command shape as openClaude so claude-monitor can read the folder.
+ */
+async function resumeClaude(dir, sessionId, opts = {}) {
+    const abs = assertDir(dir);
+    if (!RESUME_SID_RE.test(String(sessionId || ''))) throw new LaunchError('Invalid session id');
+    const flags = opts.skipPermissions ? ' --dangerously-skip-permissions' : '';
+    const title = safeTitle('Claude · ' + (opts.title || path.basename(abs)));
+    const cmd = `start "${title}" cmd /k "cd /d "${abs}" && claude --resume ${sessionId}${flags}"`;
+    console.log(`[LAUNCH] Claude --resume ${sessionId} in ${abs}`);
+    await run(cmd, 'claude-resume');
+    return { dir: abs, sessionId };
+}
+
+/* ---- Claude Code inside a pseudo-terminal (live terminal in Lumina) ----
+   node-pty 1.1.0 ships N-API prebuilds (prebuilds/win32-x64), so the same
+   binary loads in plain Node and in Electron's main process. Loaded lazily:
+   if it is missing, everything else in Lumina keeps working. */
+let ptyMod = null;
+let ptyLoadError = null;
+function loadPty() {
+    if (ptyMod || ptyLoadError) return ptyMod;
+    try { ptyMod = require('node-pty'); }
+    catch (err) { ptyLoadError = err; console.error('[LAUNCH] node-pty did not load:', err.message); }
+    return ptyMod;
+}
+function ptyStatus() {
+    loadPty();
+    return { available: !!ptyMod, error: ptyLoadError ? ptyLoadError.message : null };
+}
+
+// Variables that tie a process to the Claude session that started Lumina.
+// A pty child must not inherit them (nested-session refusal, wrong CLAUDE_PID
+// in the status line, messaging sockets of another session).
+const SESSION_ENV_RE = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|AI_AGENT|ELECTRON_RUN_AS_NODE|CLAUDE_CODE_(CHILD_SESSION|SESSION_ID|SESSION_ATTENDED|ENTRYPOINT|EXECPATH|MESSAGING_SOCKET|MESSAGING_TOKEN|SSE_PORT))$/i;
+function ptyEnv() {
+    const env = {};
+    for (const [k, v] of Object.entries(process.env)) if (!SESSION_ENV_RE.test(k) && typeof v === 'string') env[k] = v;
+    env.TERM = 'xterm-256color';
+    env.COLORTERM = 'truecolor';
+    return env;
+}
+
+/**
+ * Start Claude Code in `dir` inside a pseudo-terminal and return the IPty.
+ * Same command shape as openClaude (cmd ... "cd /d "<dir>" && claude ...") so
+ * claude-monitor reads the folder from the command line and reports the
+ * cmd.exe pid, which is pty.pid. `/c` ends the pty when claude exits.
+ * opts: { resume: sessionId, skipPermissions, cols, rows }
+ */
+function spawnClaudePty(dir, opts = {}) {
+    const abs = assertDir(dir);
+    const pty = loadPty();
+    if (!pty) throw new LaunchError('Live terminals are not available (node-pty did not load: ' + (ptyLoadError && ptyLoadError.message) + ')', 501);
+    const args = [];
+    if (opts.resume !== undefined && opts.resume !== null) {
+        if (!RESUME_SID_RE.test(String(opts.resume))) throw new LaunchError('Invalid session id');
+        args.push('--resume', String(opts.resume));
+    }
+    if (opts.skipPermissions) args.push('--dangerously-skip-permissions');
+    const cols = Math.max(20, Math.min(500, parseInt(opts.cols, 10) || 120));
+    const rows = Math.max(5, Math.min(200, parseInt(opts.rows, 10) || 32));
+    const cmdExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+    // abs passed assertDir (no cmd metacharacters); args are fixed words + a regex-checked id
+    const commandLine = `/d /s /c "cd /d "${abs}" && claude${args.length ? ' ' + args.join(' ') : ''}"`;
+    console.log(`[LAUNCH] Claude (Lumina terminal)${opts.resume ? ' --resume ' + opts.resume : ''} in ${abs}`);
+    return pty.spawn(cmdExe, commandLine, { name: 'xterm-256color', cols, rows, cwd: abs, env: ptyEnv() });
+}
+
+/**
+ * Run git non-interactively in `dir` and capture its output.
+ * execFile (no shell), fixed executable, timeout, bounded output.
+ * Resolves { ok, code, stdout, stderr, missing } — missing = git not installed.
+ */
+function gitCapture(dir, args, opts = {}) {
+    const abs = assertDir(dir);
+    if (!Array.isArray(args) || !args.every(a => typeof a === 'string' && ![...a].some(ch => ch.charCodeAt(0) < 32))) {
+        return Promise.reject(new LaunchError('Invalid git arguments'));
+    }
+    return new Promise((resolve) => {
+        execFile('git', args, {
+            cwd: abs,
+            timeout: opts.timeoutMs || 10000,
+            maxBuffer: opts.maxBuffer || 16 * 1024 * 1024,
+            windowsHide: true,
+            env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }
+        }, (err, stdout, stderr) => {
+            const missing = !!(err && err.code === 'ENOENT');
+            const code = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
+            resolve({ ok: !err, code, stdout: String(stdout || ''), stderr: String(stderr || ''), missing, timedOut: !!(err && err.killed) });
+        });
+    });
+}
+
 /** Open a plain cmd window in `dir`. */
 async function openTerminal(dir, opts = {}) {
     const abs = assertDir(dir);
@@ -139,6 +236,11 @@ function sshExec(user, host, remoteCommand, timeoutMs = 8000) {
 module.exports = {
     LaunchError,
     openClaude,
+    resumeClaude,
+    spawnClaudePty,
+    ptyStatus,
+    RESUME_SID_RE,
+    gitCapture,
     openTerminal,
     runInTerminal,
     openVSCode,
